@@ -248,6 +248,15 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(events[1]["accounts"], ACCOUNTS)
         self.assertEqual([e["mode"] for e in events if e["action"] == "start"], ["switch", "remaining", "switch"])
         self.assertIn("AccountSwitch", job["error"])
+        # A separate CLI process can collect the detached worker's failure
+        # even though no MCP session was connected while it ran.
+        alerts = self.call("wait_event", {"workflow_id": job["id"], "after": 0, "timeout": 3})
+        self.assertEqual([event["kind"] for event in alerts["events"]], ["task_failed"], alerts)
+        failure = alerts["events"][0]
+        self.assertEqual(failure["receipt_id"], job["failed_receipt"])
+        self.assertEqual(failure["workflow_id"], job["id"])
+        self.assertIn("maa_diagnose", failure["actions"])
+        self.assertFalse(any(name in json.dumps(failure) for name in ACCOUNTS))
 
     def test_duplicate_never_syncs_or_starts(self):
         self.assert_refused("duplicate")

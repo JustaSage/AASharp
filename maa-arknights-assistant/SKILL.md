@@ -26,6 +26,9 @@ description: 在 Windows、macOS 的明日方舟 MAA 桌面版里协作，复用
 
 ## 执行和排障
 
+- 提交任务后保存返回的 `id` 和 `event_cursor`。等待时调用 `wait_event`，传入 `workflow_id`、`after` 和 `timeout`（默认 20 秒）。用每次返回的 `next_cursor` 继续等待，同步用 `status` 核实是否已结束。空列表只表示这段时间没有新告警。观察玩家从 GUI 或定时器启动的任务时省略 `workflow_id`。宿主支持 MCP 日志通知时，收到 `logger=maa.monitor` 的告警也进入同样的排障流程。
+- 收到 `task_failed`、`workflow_failed` 或 `needs_attention`，先查 `status` 和 `diagnose`，对照任务、回执和已完成的部分。仅在确定连接故障且桌面空闲时按诊断重连；任务可能消耗过资源时不要自动重跑。收到 `bridge_unreachable` 先查 `doctor`，不要启动第二个 GUI。收到 `stalled` 表示一段时间缺少可识别进展；先观察现有 GUI、核对是否等待结算或用户输入，再决定是否需要停止。若随后收到 `progress_resumed`，继续跟踪原任务，不要重复干预。若 `cursor_lost` 为真，先核对当前 GUI、已完成项和现存告警，不猜测遗漏期间发生了什么。
+
 - 启动返回 queued 只代表已提交。持续用 `status` 跟踪同一个 workflow.id，先隔几秒，较长任务逐渐延长间隔。GUI 和 Agent 可以同时查看状态，但实际操作串行。尊重 GUI 中的手动停止、设备切换和其他操作，别在任务运行中抢点模拟器。
 - 多账号核对 workflow.total、index、completed 和 receipts。切号要求目标明确且唤醒成功，如有切号回调还要匹配目标。登录名与角色 UID 属于不同信息。遇到重名、截断、目标变化、认证或页面无法确认，先查截图和手册。仅遇到本人验证或无法消除的歧义时请玩家协助。勿要求密码、验证码或完整手机号。
 - **报错主动处理**。查 `diagnose`，核对 GUI 状态、时间、最近日志和 [排障手册](references/manual/05-troubleshooting.md)。工作流会在明确的本机连接故障下尝试恢复。若诊断建议 reconnect 且本次仍未恢复，可调用一次 `repair`，再用 doctor 验证。仅在能证明没有执行时补跑必要任务。任务超时、回执丢失、已部分消耗、身份不符或凭据失效时，不盲目重放日常或切到下一号。无关日志不外发。

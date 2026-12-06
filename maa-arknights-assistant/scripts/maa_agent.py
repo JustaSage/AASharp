@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import subprocess as sp
 import sys
 import tempfile
@@ -22,7 +23,7 @@ HOME = Path.home()
 MAC = HOME / "Library/Containers/com.hguandl.MeoAsstMac/Data/.maa-gui-bridge"
 DIR = Path(os.getenv("MAA_BRIDGE_DIR") or (MAC if sys.platform=="darwin" and (MAC.is_dir() or not (HOME/".maa-gui-bridge").is_dir()) else HOME/".maa-gui-bridge")).expanduser().resolve()
 JOB = DIR / "workflow.json"
-ACTIONS = ("doctor","status","settings","configure","plan","start","stop","shutdown","accounts","docs","diagnose","repair","catalog")
+ACTIONS = ("doctor","status","settings","configure","plan","start","stop","shutdown","accounts","docs","diagnose","repair","catalog","wait_event")
 TASKS = ("StartUp","Fight","Mall","Infrast","Recruit","Award","Roguelike")
 ACTIVE = ("queued","preparing","scanning","syncing","switch","remaining","daily","task","stopping")
 BOOL = set("IsEnable AccountSwitchEnabled EnableTimesLimit UseMedicine UseExpiringMedicine UseStone EnableTargetDrop UseWeeklySchedule UseOptionalStage UseExpedited RefreshLevel3 ForceRefresh Level3RecruitmentPermitReserveEnabled Level3Choose Level4Choose Level5Choose Level6Choose DormTrustEnabled SendClue ReceptionClueExchange OriginiumShardAutoReplenishment ContinueTraining Shopping CreditFight VisitFriends OnlyBuyDiscount ReserveMaxCredit ShoppingIgnoreBlackListWhenFull Award Mail SignInEvent Orundum Mining FreeGacha Investment".split())
@@ -391,10 +392,14 @@ def shutdown(p):
 
 
 def submit(p):
+    from maa_events import EventStore
+    from maa_monitor import terminal_event
     with lock():
         require(not active(),"已有任务未结束，请检查 status")
         s=connected(True)
         preview=safe_plan(s,p)
+        store=EventStore(DIR)
+        cursor=store.latest()
         job={"id":uuid.uuid4().hex,"state":"queued","scope":preview["scope"],"completed":[],
              "target":identity(s),"request":p,"created":time.time()}
         atomic(JOB,job)
@@ -403,19 +408,36 @@ def submit(p):
             sp.Popen([sys.executable,"-B",str(Path(__file__).resolve()),"_work",job["id"]],
                      stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL,**flags)
         except Exception as e:
-            atomic(JOB,dict(job,state="failed",error=str(e)))
+            failed=dict(job,state="failed",error=str(e))
+            atomic(JOB,failed)
+            terminal_event(store,failed)
             raise
-        return {"ok":True,"id":job["id"],"state":"queued","plan":preview}
+        return {"ok":True,"id":job["id"],"state":"queued","plan":preview,"event_cursor":cursor}
 
 
 def workflow(key):
+    from maa_monitor import Monitor, terminal_event
     job=current()
     require(job["id"]==key and job["state"]=="queued","此请求已失效")
     (DIR/("claim-"+key)).touch(exist_ok=False)
+    monitor=Monitor(DIR)
     p=job["request"]
+    def observe(s):
+        try:
+            monitor.observe(s,job)
+        except (OSError, ValueError, sqlite3.Error):
+            job["monitor_degraded"]=True
     def update(state,**extra):
         job.update(state=state,updated=time.time(),**extra)
         atomic(JOB,job)
+        if state in ("failed","needs_attention"):
+            # The terminal status is already durable; a connected monitor also
+            # reconciles it if the journal was temporarily unavailable.
+            try:
+                terminal_event(monitor.store,job)
+            except (OSError, ValueError, sqlite3.Error):
+                job["monitor_degraded"]=True
+                atomic(JOB,job)
     def cancel():
         if stop_path(job).exists():
             raise InterruptedError("已请求停止，未继续下一项")
@@ -427,6 +449,7 @@ def workflow(key):
         return s
     def run(mode,account=None):
         s=check()
+        observe(s)
         args={"mode":mode}
         if account:
             args["account"]=account
@@ -444,6 +467,7 @@ def workflow(key):
             state=rpc("status")
             run=state.get("run",{})
             require(run.get("id")==receipt and identity(s)==identity(state),"任务回执或 GUI 目标不一致，停止后续操作")
+            observe(state)
             if stop_path(job).exists():
                 if not state["idle"]:
                     rpc("stop",pid=s["pid"])
@@ -452,6 +476,8 @@ def workflow(key):
                 job.setdefault("receipts",[]).append({"id":receipt,"mode":mode,"evidence":run.get("evidence",[])})
                 return
             if run.get("state") in ("failed","unverified","stopped"):
+                if run.get("state") in ("failed","unverified"):
+                    job["failed_receipt"]=receipt
                 raise ValueError(run.get("reason") or run.get("error") or ("MAA 任务未成功 "+str(run.get("evidence",[]))))
             require(time.monotonic()<deadline,"等待回执超时，请核对 GUI。未重跑")
             time.sleep(1)
@@ -508,10 +534,16 @@ def workflow(key):
         except Exception:
             report={}
         update("stopped" if stop_path(job).exists() else "failed",error=msg,diagnosis=report)
+    finally:
+        monitor.close()
 
 
 def dispatch(action,p):
     require(isinstance(p,dict) and action in ACTIONS,"无效操作")
+    if action=="wait_event":
+        from maa_events import EventStore
+        require(set(p)<={"after","timeout","workflow_id"},"未知告警参数")
+        return EventStore(DIR).read(p.get("after",0),p.get("timeout",20),p.get("workflow_id"))
     if action=="catalog":
         return {"ok":True,"actions":ACTIONS,"tasks":TASKS,"examples":[{"scope":"all"},{"task":"Fight","overrides":{"Fight.StagePlan":["1-7"],"Fight.TimesLimit":3,"Fight.EnableTimesLimit":True}},{"changes":{"Infrast.DormThreshold":35}}]}
     if action=="docs":

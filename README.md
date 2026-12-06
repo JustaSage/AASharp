@@ -25,6 +25,14 @@
 
 全账号指当前设备和客户端的已保存登录记录。官服、B 服、繁中、韩服有切号路径。Windows 用独立配置保存各号，Mac 写入原生候选列表，轮换使用当前 GUI 的同一套计划。PlayCover 和 Windows 原生 PC 游戏不走安卓账号扫描。游戏版本、语言包、登录页变化可能影响识别。遇到验证码、重复掩码、账号列表不完整或失败回执时会停止。工具不会收集密码或验证码。
 
+## 运行中的异常怎样通知 AI
+
+保持本地 MCP 服务与宿主连接后，服务会观察现有 GUI 和新增的 MaaCore 回调。它可以报告游戏任务失败、工作流失败、需要人工处理、运行中桥接失联，以及肉鸽等任务长期没有可识别进展。默认 10 分钟无进展才提醒一次；有新进展时另发恢复事件。可在启动监视器或工作进程前设置 `MAA_STALL_SECONDS`（30～21600 秒）。截图耗时、一般心跳和重复的相同进度不会直接刷新计时。
+
+支持旧版 MCP 日志通知的宿主默认接收 warning 及以上告警；设置 `logging/setLevel` 为 `info` 可同时接收恢复消息。宿主若不把日志交给模型，或使用请求级协议，通过 `maa_wait_event` 等待。传入前次 `next_cursor` 即可补读，按工作流过滤时使用 `maa_start` 返回的 `id` 和 `event_cursor`。告警携带类型、任务和建议查询的工具，不包含截图或原始日志。最近 512 条保存在本机桥接目录。
+
+CLI 提交的工作流会在后台自行检测。只用 CLI 且要观察从 GUI 手动或定时启动的任务时，可另外常驻运行 `python scripts/maa_monitor.py`（在 Skill 目录下）。Windows 也可加 `--pid` 和当前桥接版 MAA 的进程号，使观察进程随该 GUI 一起退出。没有 MCP 客户端或其他宿主监听时，已记录的告警可稍后读取；监视器本身不会唤醒已关闭的 AI 聊天、停止游戏或重跑任务。
+
 ## 文档与开发
 
 - [双端接入和信任边界](maa-arknights-assistant/references/setup.md) · [任务参数与停止](maa-arknights-assistant/references/tasks.md) · [可检索的 MAA 手册](maa-arknights-assistant/references/manual/00-index.md) · [故障排查](maa-arknights-assistant/references/manual/05-troubleshooting.md)
