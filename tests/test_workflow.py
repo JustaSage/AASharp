@@ -137,7 +137,15 @@ real_run = subprocess.run
 
 def run(args, **kwargs):
     if isinstance(args, (list, tuple)) and args and Path(args[0]) == root / "adb.exe":
-        args = [sys.executable, "-B", str(root / "fake_adb.py"), *args[1:]]
+        command = list(args[1:])
+        # Each invocation is still a process. A detached worker has no console
+        # for these short-lived helpers to inherit; none of them need one.
+        kwargs["creationflags"] = kwargs.get("creationflags", 0) | subprocess.CREATE_NO_WINDOW
+        result = real_run([sys.executable, "-I", "-S", "-B", "-X", "utf8", str(root / "fake_adb.py"), *command], **kwargs)
+        expected = command == ["-s", "127.0.0.1:19999", "exec-out", "screencap", "-p"] and result.returncode == 1
+        if result.returncode and not expected and not result.stderr:
+            raise RuntimeError(f"fake adb {command!r} exited with {result.returncode:#x}; empty stderr")
+        return result
     return real_run(args, **kwargs)
 
 subprocess.run = run
