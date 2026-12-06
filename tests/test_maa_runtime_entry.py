@@ -112,10 +112,22 @@ class RuntimeEntry(unittest.TestCase):
                                ({"checked_at":990,"state":"busy","candidate":"123","retry_after":1010},False),
                                ({"checked_at":990,"state":"native_in_use","candidate":"123","retry_after":999},True),
                                ({},True)):
-            with self.subTest(record=record), patch.object(entry.time,"time",return_value=1000), \
+            with tempfile.TemporaryDirectory() as temp, patch.object(updater,"_root",return_value=Path(temp)), \
+                    self.subTest(record=record), patch.object(entry.time,"time",return_value=1000), \
                     patch.object(updater.ManagedInstall,"previous",return_value=record), patch.object(subprocess,"Popen") as child:
                 entry._background_update()
                 self.assertEqual(child.called, launch)
+
+    def test_fresh_mcp_install_adds_missing_cli_without_waiting_a_day(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(updater, "_root", return_value=Path(temp)), \
+                patch.object(entry.time, "time", return_value=1000), \
+                patch.object(updater.ManagedInstall, "previous", return_value={"checked_at":990}), \
+                patch.object(subprocess, "Popen") as child:
+            installer = updater.ManagedInstall().skill / "scripts/maa_install_cli.py"
+            installer.parent.mkdir(parents=True)
+            installer.touch()
+            entry._background_update()
+            self.assertTrue(child.called)
 
     def test_refresh_reloads_modules_imported_through_host_link(self):
         with tempfile.TemporaryDirectory() as tmp:

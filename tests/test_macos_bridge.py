@@ -5,6 +5,7 @@ profile storage and IPC are real. Replace the device boundary with deterministic
 callbacks before running the executable. No emulator or installed GUI is used.
 MAA_MAC_RUNTIME_ZIP may point to a cached official v6.23.3 universal runtime.
 """
+import hashlib
 import importlib.util
 import json
 import os
@@ -19,6 +20,22 @@ import uuid
 
 SKILL = Path(__file__).resolve().parents[1] / 'maa-arknights-assistant'
 MAC = SKILL / 'bridge/macos'
+
+
+class MacWindowTitle(unittest.TestCase):
+    def test_only_rename_main_scene_on_clean_or_existing_bridge(self):
+        spec = importlib.util.spec_from_file_location("mac_patcher", MAC / "apply.py")
+        patcher = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(patcher)
+        source = ('    var body: some Scene {\n        WindowGroup {\n            ContentView()\n'
+                  '        }\n        Settings { Preferences() }\n    }\n')
+        wanted = source.replace('WindowGroup {', 'WindowGroup("MAA with AA#") {')
+        with patch.dict(patcher.HASHES, {patcher.APP: hashlib.sha256(source.encode()).hexdigest()}):
+            self.assertEqual(patcher.brand_window(source), wanted)
+            self.assertEqual(patcher.brand_window(wanted), wanted)
+            with self.assertRaises(ValueError):
+                patcher.brand_window(source.replace('WindowGroup {', 'WindowGroup("Custom") {'))
+
 
 MAIN = r'''
 @main struct IsolatedGUI {

@@ -6,7 +6,10 @@ using MaaWpfGui.Configuration.Factory;
 // The real WPF assembly is mapped before the application is ready.
 Console.WriteLine(typeof(System.Windows.Application).Assembly.GetName().Name);
 await Task.Delay(500);
-System.Windows.Application.Initialize();
+if (args.Contains("--check-branded-labels"))
+    System.Windows.Application.Initialize("夜班 - MAA (主号) - v6.23.3 (已注入)","MaaAssistantArknights (已注入)");
+else
+    System.Windows.Application.Initialize();
 Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory,"debug"));
 File.Open(Path.Combine(AppContext.BaseDirectory,"debug","asst.log"),FileMode.OpenOrCreate,FileAccess.Write,FileShare.ReadWrite).Dispose();
 var window=System.Windows.Application.Current!.MainWindow;
@@ -20,10 +23,30 @@ if (args.Contains("--check-ordinary-labels")) {
         throw new Exception("Plain MAA was relabeled");
     return;
 }
+if (args.Contains("--check-branded-labels")) {
+    async Task ExpectLabels(string title) {
+        for (int i=0;i<100;i++) {
+            if (window.Title==title && window.Tray.Icon.Text=="MaaAssistantArknights with AA#") return;
+            await Task.Delay(20);
+        }
+        throw new Exception($"Unexpected labels: '{window.Title}', '{window.Tray.Icon.Text}'");
+    }
+    await ExpectLabels("MAA with AA# - 夜班 (主号) - v6.23.3");
+    foreach (var (input,expected) in new[] {
+        ("MAA","MAA with AA#"),
+        ("MAA (小号) - v6.23.3 - MuMu (16384)","MAA with AA# (小号) - v6.23.3 - MuMu (16384)"),
+        ("MAA with AA# - 已完成","MAA with AA# - 已完成"),
+        ("自定义标题","MAA with AA# 自定义标题"),
+    }) {
+        window.DataContext.WindowTitle=input;
+        await ExpectLabels(expected);
+    }
+    return;
+}
 var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 System.Windows.Application.Current!.MainWindow.Closed += () => {
     var folder=Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR")!;
-    if (window.Title!="MAA mock updated (已注入)" || window.Tray.Icon.Text!="MaaAssistantArknights (已注入)")
+    if (window.Title!="MAA with AA# mock updated" || window.Tray.Icon.Text!="MaaAssistantArknights with AA#")
         throw new Exception("Bridge label is missing, duplicated or replaced the original text");
     string id=File.ReadAllText(Path.Combine(folder,"mock-expected-close"));
     using var ack=System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder,"response-"+id+".json")));

@@ -14,13 +14,15 @@
 
 更新桥接时，先从 `status` 读取 `gui.pid`。如果当前加载的 DLL 支持 `shutdown`，用该 PID 请求正常退出，并确认返回 `exited`。普通版或旧版桥接可在任务空闲后正常关闭 MAA 窗口。MuMu 可以保持运行。把新 DLL 放在 Skill 的 `bridge/windows` 目录，再通过启动脚本打开原来的 MAA.exe。直接运行 MAA.exe 仍会启动普通版。
 
-核验截图接口时，在游戏已打开、MAA 已连接且空闲时调用 `maa_screenshot`，或运行 `python scripts/maa_agent.py screenshot` 并查看返回路径中的 PNG。MCP 会把图片返回给调用方。仅需验证账号列表时用 `accounts`，省略 `sync`，不会写入 GUI 或启动日常。
+核验截图接口时，在游戏已打开、MAA 已连接且空闲时调用 `maa_screenshot`，或运行 `aa# screenshot` 并查看返回路径中的 PNG。MCP 会把图片返回给调用方。仅需验证账号列表时用 `accounts`，省略 `sync`，不会写入 GUI 或启动日常。
 
-加载新版 DLL 后，Windows 的主窗口标题与托盘图标悬停文字都会显示 `(已注入)`，可在 `status.gui.injected_label` 查看两处的实际状态。标识只作用于本次进程，不修改标题偏好，也不会强制显示已禁用或折叠的托盘图标。
+加载新版 DLL 后，Windows 主窗口标题以 `MAA with AA#` 开头，保留原有的版本、配置和设备信息。托盘提示在原文后追加 `with AA#`。可在 `status.gui.injected_label` 查看两处的实际状态。标识只作用于本次进程，不修改标题偏好，也不会强制显示已禁用或折叠的托盘图标。
 
 ## macOS 原生版
 
 Apple Silicon、macOS 14 及以上可使用下方构建脚本生成本地开发测试版，直接运行生成的 .app，无需复制进“应用程序”。已有单独的本地测试包时，解压后可运行其中的 MAA.app。公开的 Skill 包不包含完整桌面应用。它基于官方 MaaMacGui 源码加入桥接，没有 Apple 公证或 Developer ID 分发签名。若系统不接受外来的测试包，使用下面的本地构建流程，不要关闭系统保护。接入版沿用原应用的标识和偏好，首次试用前备份原 GUI 配置，勿同时运行两个版本。普通版更新可能移除桥接。
+
+接入版的主窗口标题为 `MAA with AA#`。当前适配的 Mac 版没有菜单栏托盘图标。
 
 有完整 Xcode 的 Mac 可从 Skill 根目录执行下方命令。脚本下载并校验固定源码、头文件与运行包，在临时目录按本机架构构建。目标必须尚不存在。已有对应源码时也能用 `bridge/macos/apply.py <源码目录> --check` 做只读核对，再对临时副本应用。
 
@@ -33,13 +35,20 @@ python3 bridge/macos/build.py --output "$HOME/Applications/MAA-Bridge.app"
 
 ## 接入任意有本地能力的 Agent
 
-支持 Agent Skills 的宿主可以读取整个目录的 SKILL.md。也可只在项目对话中指定此文件，无需全局注册。不支持 Skill 但能运行 Python 的 Agent 可以直接通过脚本调用。使用 Python 3.9+ 标准库，Windows 以下命令可用 py -3 代替 python3。先用文档和状态命令完成无消耗检查。
+支持 Agent Skills 的宿主可以读取整个目录的 SKILL.md。也可只在项目对话中指定此文件，无需全局注册。不支持 Skill 但能运行本地命令的 Agent 可以调用 `aa#`。需要 Python 3.9 或更高版本。先用文档和状态命令完成无消耗检查。
 
 ```sh
-python3 scripts/maa_agent.py docs '{"query":"所有账号 清日常"}'
-python3 scripts/maa_agent.py doctor
-python3 scripts/maa_agent.py settings
-python3 scripts/maa_agent.py plan '{"scope":"current"}'
+aa# docs '{"query":"所有账号 清日常"}'
+aa# doctor
+aa# settings
+aa# plan '{"scope":"current"}'
+```
+
+在 Windows PowerShell 5.1 或使用源码的 `aa#.cmd` 时，建议通过标准输入传 JSON，以保留双引号和中文。以下设置只影响当前 PowerShell 会话。
+
+```powershell
+$OutputEncoding = [Text.UTF8Encoding]::new($false)
+'{"query":"所有账号 清日常"}' | aa# docs -
 ```
 
 支持 MCP 的宿主可使用下方 stdio 配置，在各自配置中替换两个绝对路径。也可运行 `python3 scripts/mcp_config.py` 输出本机配置，不写入任何 Agent。通过 `tools/list` 查看当前版本支持的工具。没有本机执行能力和 MCP 连接的远程聊天模型无法控制这台电脑。
@@ -48,7 +57,7 @@ python3 scripts/maa_agent.py plan '{"scope":"current"}'
 {"mcpServers":{"maa-gui":{"command":"/absolute/path/to/python3","args":["/absolute/path/to/maa-arknights-assistant/scripts/mcp_server.py"]}}}
 ```
 
-首次安装按[安装指南](https://github.com/JustaSage/maa-skill/blob/main/INSTALL.md)登记当前用户的 `MAA_SKILL_APP_PATH`。已打开的宿主也会重新读取登记。旧配置 `MAA_GUI_EXE` 只在尚未登记时作为启动备选。普通版已打开时先处理现有实例，不重复开。设置 MAA_BRIDGE_DIR 时两边必须一致，Mac 沙盒还必须可访问该目录。Windows 默认目录为用户主目录下的 .maa-gui-bridge，Mac 默认为 ~/Library/Containers/com.hguandl.MeoAsstMac/Data/.maa-gui-bridge。使用当前用户私有目录，不放在共享盘、同步盘或网络文件夹。该目录允许同一用户进程控制游戏，可能含本地截图和回执，只接入可信 Agent。
+首次安装按[安装指南](https://github.com/JustaSage/AASharp/blob/main/INSTALL.md)登记当前用户的 `MAA_SKILL_APP_PATH`。已打开的宿主也会重新读取登记。旧配置 `MAA_GUI_EXE` 只在尚未登记时作为启动备选。普通版已打开时先处理现有实例，不重复开。设置 MAA_BRIDGE_DIR 时两边必须一致，Mac 沙盒还必须可访问该目录。Windows 默认目录为用户主目录下的 .maa-gui-bridge，Mac 默认为 ~/Library/Containers/com.hguandl.MeoAsstMac/Data/.maa-gui-bridge。使用当前用户私有目录，不放在共享盘、同步盘或网络文件夹。该目录允许同一用户进程控制游戏，可能含本地截图和回执，只接入可信 Agent。
 
 上游资料见 [Windows 桌面版源码](https://github.com/MaaAssistantArknights/MaaAssistantArknights/tree/v6.23.3/src/MaaWpfGui)、[Mac GUI 源码](https://github.com/MaaAssistantArknights/MaaMacGui/tree/55ebcaf0f32be2df64b28405eed1bb4f6218fa34) 和 [官方远控协议](https://docs.maa.plus/zh-cn/protocol/remote-control-schema.html)。本项目没有把远控 SUCCESS 当成真实任务结果。
 

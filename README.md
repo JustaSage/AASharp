@@ -1,22 +1,30 @@
-# maa-skill
+# AA#
 
-让玩家直接对 AI 说“清一下日常”“所有账号都清一下日常”或“以后基建换班心情调到 35%”。任务由玩家正在看的 MAA 桌面版执行，可以从 GUI 查看进度或手动停止。Agent 不会再开一个 MaaCore。
+AA# 让玩家直接对 AI 说“清一下日常”“所有账号都清一下日常”或“以后基建换班心情调到 35%”。任务由玩家正在看的 MAA 桌面版执行，可以从 GUI 查看进度或手动停止。Agent 不会再开一个 MaaCore。
 
 **当前是预览版，适配 MAA v6.23.3。** 这是独立的社区项目。真实账号轮换仍需在模拟器上验证。建议先查设置、预览计划，再试单号。
+
+AA 取自 MaaArknightsAssistant，`#` 的灵感来自 LeagueSharp（L#）。
 
 ## 快速开始
 
 **让 AI 代装** · [安装指南](INSTALL.md)。复制下面这一行给能操作本机的 AI 即可。
 
 ```text
-请按 https://raw.githubusercontent.com/JustaSage/maa-skill/main/INSTALL.md 帮我装好 MAA Skill，自动检查并补齐 MAA、模拟器和明日方舟，只在确实需要我时再问，最后验证能用，不刷关、不消耗理智。
+请按 https://raw.githubusercontent.com/JustaSage/AASharp/main/INSTALL.md 帮我装好 AA#，自动检查并补齐 MAA、模拟器和明日方舟，只在确实需要我时再问，最后验证能用，不刷关、不消耗理智。
 ```
 
-1. 手动安装当前主线请按[安装指南](INSTALL.md)获取完整 Skill，准备 Python 3.9 或更高版本，从同一份源码构建 Windows 桥接。如果需要早期预览版，可从[发布页](https://github.com/JustaSage/maa-skill/releases)下载对应的 ZIP。
+1. 手动安装当前主线请按[安装指南](INSTALL.md)获取完整 Skill，准备 Python 3.9 或更高版本，从同一份源码构建 Windows 桥接。如果需要早期预览版，可从[发布页](https://github.com/JustaSage/AASharp/releases)下载对应的 ZIP。
 2. **Windows** 使用[官方 6.23.3](https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/tag/v6.23.3) 的 MAA.exe，待原任务完成后退出普通版，将 MAA.exe 拖到 `bridge/windows/Start-MAA.cmd` 上。启动钩子只对这次启动生效。
 3. **macOS** 使用完整 Xcode，按[接入说明](maa-arknights-assistant/references/setup.md)把带桥接的应用构建到用户的 `Applications` 目录。按 Apple Silicon、macOS 14 及以上验证。它沿用原应用标识和偏好，试用前请备份原有配置。请勿同时打开两份 MAA。
 4. 在 GUI 核对客户端、模拟器、连接地址和日常勾选。把 [SKILL.md](maa-arknights-assistant/SKILL.md) 所在目录交给支持 Agent Skills 的宿主，或用 `python3 scripts/mcp_config.py` 生成 MCP 接入配置。也可以让能运行本地脚本的 Agent 直接调用命令行。无需全局安装。纯云端聊天需要连接玩家电脑上的工具。
 5. 先说“检查 MAA 连接，告诉我清日常会做什么，先别执行”。看到正确的设备和任务后再下达执行指令。
+
+### 命令行
+
+安装后运行 `aa# catalog` 查看可用操作，或运行 `aa# doctor` 检查桌面版连接。直接从源码试用时，在仓库根目录运行 `./aa# catalog`（macOS）或 `.\aa#.cmd catalog`（Windows）。开启了 `EXTENDED_GLOB` 的 zsh 请给命令名加引号，例如 `'aa#' doctor`。
+
+接入 AA# 的 MAA 窗口标题以 `MAA with AA#` 开头，Windows 托盘提示以 `with AA#` 结尾。
 
 ## 玩家可以怎么说
 

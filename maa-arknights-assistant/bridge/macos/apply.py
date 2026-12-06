@@ -10,10 +10,14 @@ ROOT = Path(__file__).resolve().parent
 MODEL = "Model/MAAViewModel.swift"
 EVENTS = "Core/MaaMessage.swift"
 VIEW = "Navigation/ContentView.swift"
+APP = "MeoAsstMacApp.swift"
+WINDOW = "        WindowGroup {"
+BRANDED_WINDOW = '        WindowGroup("MAA with AA#") {'
 HASHES = {
     MODEL: "cc91ba84d073c050540018a8b9cf05a4d475b3db6d707b0fb631be78f4d76d00",
     EVENTS: "6b8bb3f0cd63d17c007eb734732a672dc4a94b3dafce207ebd4e189a88cff0bf",
     VIEW: "62b9effd90242265ba56125936ba672397835be5ac9ca4e90350b7ead647cf92",
+    APP: "5155f985260c761da0879d14f91493f55f3bde8fff48fcc3218b3c721459917a",
 }
 
 
@@ -21,6 +25,15 @@ def replace_once(text, original, patched):
     if text.count(original) != 1:
         raise ValueError("MaaMacGui source does not match the expected anchor: " + original)
     return text.replace(original, patched, 1)
+
+
+def brand_window(source):
+    # The pinned GUI has one untitled WindowGroup and no menu-bar status item.
+    # Keep the Settings scene, bundle name, identifier and preferences unchanged.
+    clean = source.replace(BRANDED_WINDOW, WINDOW, 1)
+    if hashlib.sha256(clean.encode()).hexdigest() != HASHES[APP]:
+        raise ValueError(f"{APP} 与 v6.23.3 子模块 55ebcaf0 不匹配，请使用干净的兼容源码")
+    return replace_once(clean, WINDOW, BRANDED_WINDOW)
 
 
 def transform(sources):
@@ -87,14 +100,25 @@ def main():
     if not (gui / "MeoAsstMac.xcodeproj/project.pbxproj").is_file():
         parser.error("请传入已初始化子模块的 MaaMacGui 源码目录")
     original = {name: (src / name).read_text(encoding="utf-8") for name in HASHES}
-    if all("MaaGUIBridge.shared" in text for text in original.values()) and original[MODEL].endswith(
+    try:
+        app = brand_window(original[APP])
+    except ValueError as exc:
+        parser.error(str(exc))
+    bridge_files = (MODEL, EVENTS, VIEW)
+    if all("MaaGUIBridge.shared" in original[name] for name in bridge_files) and original[MODEL].endswith(
             (ROOT / "MaaGUIBridge.swift").read_text(encoding="utf-8")):
+        # An older bridged checkout may only need the window title.
+        updated = {}
+    else:
+        for name in bridge_files:
+            if hashlib.sha256(original[name].encode()).hexdigest() != HASHES[name]:
+                parser.error(f"{name} 与 v6.23.3 子模块 55ebcaf0 不匹配，请使用干净的兼容源码")
+        updated = transform(original)
+    if original[APP] != app:
+        updated[APP] = app
+    if not updated:
         print("MaaGUIBridge 已接入")
         return
-    for name, value in original.items():
-        if hashlib.sha256(value.encode()).hexdigest() != HASHES[name]:
-            parser.error(f"{name} 与 v6.23.3 子模块 55ebcaf0 不匹配，请使用干净的兼容源码")
-    updated = transform(original)
     if not args.check:
         temps = {}
         try:
@@ -109,7 +133,7 @@ def main():
         finally:
             for tmp in temps.values():
                 tmp.unlink(missing_ok=True)
-    print("已核对三个源文件" if args.check else "MaaGUIBridge 已写入 MaaMacGui 源码，尚需构建")
+    print("已核对窗口标题和桥接源码" if args.check else "MaaGUIBridge 已写入 MaaMacGui 源码，尚需构建")
 
 
 if __name__ == "__main__":

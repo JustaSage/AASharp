@@ -106,6 +106,37 @@ class ManagedSkillTest(unittest.TestCase):
         self.assertEqual(manager.update(force=True)["state"], "foreign")
         self.assertEqual(git(manager.repo,"rev-parse","HEAD"), self.old)
 
+    def test_old_github_origin_is_validated_and_migrated_before_fetch(self):
+        manager = self.manager
+        manager.remote = updater.REMOTE
+        git(manager.repo, "remote", "set-url", "origin", updater.LEGACY_REMOTE)
+        self.assertEqual(manager.status()["revision"], self.old)
+        original = manager.git
+        def offline(*args, **kwargs):
+            if args[0] == "fetch":
+                self.assertEqual(git(manager.repo, "remote", "get-url", "origin"), updater.REMOTE)
+                raise updater.UpdateError("offline")
+            return original(*args, **kwargs)
+        with mock.patch.object(manager, "git", side_effect=offline):
+            self.assertEqual(manager.update(force=True)["state"], "offline")
+        git(manager.repo, "remote", "set-url", "origin", "https://example.invalid/maa-skill.git")
+        self.assertEqual(manager.update(force=True)["state"], "foreign")
+
+    def test_existing_install_gets_cli_once_and_remembers_explicit_directory(self):
+        manager = self.manager
+        self.write(updater.SKILL + "/scripts/maa_install_cli.py", "# CLI available")
+        self.commit("add CLI support")
+        manager.update(force=True)
+        with mock.patch.object(Path, "home", return_value=self.tmp / "fakehome"), \
+             mock.patch.object(updater, "is_managed", return_value=True), \
+             mock.patch.object(updater, "ManagedInstall", return_value=manager):
+            self.assertEqual(updater.bootstrap()["state"], "cached")
+            first = json.loads((manager.root / "cli.json").read_text())
+            self.assertTrue(Path(first["path"]).is_file())
+            self.assertIsNone(manager.provision_cli(once=True))
+            again = manager.provision_cli(str(self.tmp / "private cmds"))
+            self.assertEqual(manager.provision_cli()["path"], again["path"])
+
     def test_busy_before_fetch_and_during_external_staging(self):
         manager = self.manager
         self.advance()
@@ -268,7 +299,9 @@ class ManagedSkillTest(unittest.TestCase):
                 self.assertEqual(run(["auto"])["state"],"cached")
             bind=mock.Mock(return_value={"state":"pending"})
             with mock.patch.dict(sys.modules,{"maa_install_binding":types.SimpleNamespace(bind_for_install=bind)}):
-                self.assertEqual(run(["install","--app","explicit-app"])["app_registration"]["state"],"pending")
+                result = run(["install","--app","explicit-app","--bin-dir",str(self.tmp / "cli")])
+                self.assertEqual(result["app_registration"]["state"],"pending")
+                self.assertEqual(result["cli"]["state"],"installed")
                 bind.assert_called_once_with("explicit-app")
 
     def test_dev_bootstrap_does_not_check_or_write(self):

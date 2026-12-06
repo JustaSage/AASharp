@@ -49,12 +49,15 @@ def _background_update():
         from maa_skill_update import DAY, ManagedInstall
         # Avoid even starting a child when a different Agent already checked.
         # The child's auto command rechecks the shared throttle under its lock.
-        previous = ManagedInstall().previous()
+        manager = ManagedInstall()
+        previous = manager.previous()
         checked = previous.get("checked_at")
         now = time.time()
         retry = (previous.get("state") in ("busy", "native_in_use") and previous.get("candidate")
                  and type(previous.get("retry_after")) in (int, float) and now >= previous["retry_after"])
-        if not retry and type(checked) in (int, float) and 0 <= now - checked < DAY:
+        needs_cli = ((manager.skill / "scripts/maa_install_cli.py").is_file()
+                     and not (manager.root / "cli.json").exists())
+        if not needs_cli and not retry and type(checked) in (int, float) and 0 <= now - checked < DAY:
             return
         script = Path(__file__).resolve().with_name("maa_skill_update.py")
         flags = ({"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}

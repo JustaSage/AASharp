@@ -3,7 +3,12 @@ using System.ComponentModel;
 namespace System.Windows;
 public class Application {
     public static Application? Current { get; private set; }
-    public static void Initialize() => Current = new();
+    public static void Initialize(string title="MAA mock",string tray="MaaAssistantArknights") {
+        var app=new Application();
+        app.MainWindow.DataContext.WindowTitle=title;
+        app.MainWindow.Tray.Icon.Text=tray;
+        Current=app;
+    }
     public Application Dispatcher => this;
     public Window MainWindow { get; } = new();
     public void InvokeAsync(Action fn) => fn();

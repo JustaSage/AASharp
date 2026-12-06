@@ -180,6 +180,7 @@ class Tools(unittest.TestCase):
             self.assertFalse(list(Path(d).iterdir()))
         init,tools,reply,err,extra=[json.loads(line)["result"] for line in proc.stdout.splitlines()]
         self.assertEqual(init["protocolVersion"],"2025-11-25")
+        self.assertEqual(init["serverInfo"]["title"],"AA#")
         self.assertEqual({t["name"] for t in tools["tools"]},{"maa_"+a for a in agent.ACTIONS})
         shutdown=next(t for t in tools["tools"] if t["name"]=="maa_shutdown")
         self.assertFalse(shutdown["annotations"]["readOnlyHint"])

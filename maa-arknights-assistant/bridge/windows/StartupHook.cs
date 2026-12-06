@@ -153,7 +153,9 @@ public static class StartupHook
 // Only the view model and tooltip are changed in memory. Never persist an MAA preference.
 internal static class InjectionLabel
 {
-    const string Marker = "(已注入)";
+    const string Brand = "with AA#";
+    const string TitleBrand = "MAA " + Brand;
+    const string LegacyMarker = "(已注入)";
     static INotifyPropertyChanged? model;
 
     static object? Property(object? owner,string name) =>
@@ -163,17 +165,41 @@ internal static class InjectionLabel
     static object? FindName(object? obj,string name) =>
         obj?.GetType().GetMethod("FindName",[typeof(string)])?.Invoke(obj,[name]);
     static object? Tray(object? window) => FindName(FindName(window,"NotifyIcon"),"notifyIcon");
-    static bool Marked(object? value) => value is string s && s.EndsWith(Marker,StringComparison.Ordinal);
-    static void Append(object? owner,string name) {
+    static bool BrandedTitle(object? value) => value is string s &&
+        (s==TitleBrand || s.StartsWith(TitleBrand+" ",StringComparison.Ordinal));
+    static bool BrandedTray(object? value) => value is string s &&
+        (s==Brand || s.EndsWith(" "+Brand,StringComparison.Ordinal));
+    static string WithoutLegacyMarker(string value) {
+        while (value.EndsWith(LegacyMarker,StringComparison.Ordinal))
+            value=value[..^LegacyMarker.Length].TrimEnd();
+        return value;
+    }
+    static string FormatTitle(string value) {
+        value=WithoutLegacyMarker(value);
+        if (BrandedTitle(value)) return value;
+        // Upstream builds "[custom prefix - ]MAA (profile) - version - device ...".
+        // Move a custom prefix after our heading, preserving all the remaining fields.
+        var title=Regex.Match(value,@"^(?:(.+?) - )?MAA(?= |$)");
+        if (title.Success)
+            return TitleBrand+(title.Groups[1].Success ? " - "+title.Groups[1].Value : "")+value[title.Length..];
+        return value.Length==0 ? TitleBrand : TitleBrand+" "+value;
+    }
+    static string FormatTray(string value) {
+        value=WithoutLegacyMarker(value);
+        return BrandedTray(value) ? value : value.Length==0 ? Brand : value+" "+Brand;
+    }
+    static void Apply(object? owner,string name,Func<string,string> format) {
         var prop=owner?.GetType().GetProperty(name);
-        if (prop?.CanWrite==true && prop.GetValue(owner) is string value && !Marked(value))
-            prop.SetValue(owner,value.Length==0 ? Marker : value+" "+Marker);
+        if (prop?.CanWrite==true && prop.GetValue(owner) is string value) {
+            var formatted=format(value);
+            if (formatted!=value) prop.SetValue(owner,formatted);
+        }
     }
     static async void TitleChanged(object? sender,PropertyChangedEventArgs e) {
         if (!string.IsNullOrEmpty(e.PropertyName) && e.PropertyName!="WindowTitle") return;
         try {
             await StartupHook.OnUi(() => {
-                if (ReferenceEquals(model,sender)) Append(model,"WindowTitle");
+                if (ReferenceEquals(model,sender)) Apply(model,"WindowTitle",FormatTitle);
                 return true;
             });
         } catch (Exception) { /* The GUI may be shutting down. */ }
@@ -187,15 +213,15 @@ internal static class InjectionLabel
             model=next;
             model.PropertyChanged+=TitleChanged;
         }
-        Append(model,"WindowTitle");
+        Apply(model,"WindowTitle",FormatTitle);
         var tray=Tray(window);
-        Append(tray,"Text");
-        return Marked(Property(window,"Title")) && Marked(Property(tray,"Text"));
+        Apply(tray,"Text",FormatTray);
+        return BrandedTitle(Property(window,"Title")) && BrandedTray(Property(tray,"Text"));
     }
     public static object Status() {
         try {
             var owner=Window();
-            return new {window=Marked(Property(owner,"Title")),tray=Marked(Property(Tray(owner),"Text"))};
+            return new {window=BrandedTitle(Property(owner,"Title")),tray=BrandedTray(Property(Tray(owner),"Text"))};
         } catch (Exception) { return new {window=false,tray=false}; }
     }
 }

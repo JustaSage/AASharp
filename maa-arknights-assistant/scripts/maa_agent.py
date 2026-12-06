@@ -869,7 +869,7 @@ if __name__=="__main__":
     if len(sys.argv)==3 and sys.argv[1]=="_work":
         workflow(sys.argv[2])
     else:
-        parser=argparse.ArgumentParser(description="与正在运行的 MAA 桌面版协作")
+        parser=argparse.ArgumentParser(prog="aa#",description="AA# 与正在运行的 MAA 桌面版协作")
         parser.add_argument("action",choices=ACTIONS)
         parser.add_argument("payload",nargs="?",default="{}",help="JSON 对象或 - 读取标准输入")
         args=parser.parse_args()

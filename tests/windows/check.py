@@ -12,6 +12,7 @@ with tempfile.TemporaryDirectory(prefix='GUI hook ') as d:
     env=dict(os.environ, MAA_GUI_BRIDGE='1',DOTNET_STARTUP_HOOKS=str(hook))
     subprocess.run([sys.argv[1],sys.argv[2],"--check-ordinary-labels"],
                    env=dict(env,MAA_GUI_BRIDGE="0"),check=True,timeout=10)
+    subprocess.run([sys.argv[1],sys.argv[2],"--check-branded-labels"],env=env,check=True,timeout=15)
     proc=subprocess.Popen([sys.argv[1],sys.argv[2]],env=env)
     try:
         s=a.rpc('status',timeout=5)

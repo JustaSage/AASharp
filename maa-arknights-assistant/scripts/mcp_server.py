@@ -22,7 +22,7 @@ with execution_guard():
 MODERN = "2026-07-28"
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 NS = "io.modelcontextprotocol/"
-INFO = {"name": "maa-arknights-assistant", "version": "1.0.0"}
+INFO = {"name": "maa-arknights-assistant", "title": "AA#", "version": "1.0.0"}
 INSTRUCTIONS = ("通过 MAA 桌面版现有队列操作明日方舟。先查 maa_settings 和 maa_plan。"
                 "不清楚的功能、错误先问 maa_docs。当前日常用 scope=current，所有账号日常用 scope=all，"
                 "后者会自动启动模拟器、识别账号、录入 GUI、逐号切换并清日常。不要凭空提供登录名。"

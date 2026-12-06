@@ -1,4 +1,4 @@
 interface:
-  display_name: "MaaArknightsAssistant · 桌面版"
+  display_name: "AA#"
   short_description: "在 MAA 桌面版运行日常、切换已登录账号、调整设置和排查错误"
   default_prompt: "用 $maa-arknights-assistant 检查 MAA 桌面版连接，并预览当前日常。"

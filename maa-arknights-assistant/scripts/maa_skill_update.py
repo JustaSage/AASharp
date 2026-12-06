@@ -15,7 +15,8 @@ import time
 import zipfile
 
 
-REMOTE = "https://github.com/JustaSage/maa-skill.git"
+REMOTE = "https://github.com/JustaSage/AASharp.git"
+LEGACY_REMOTE = "https://github.com/JustaSage/maa-skill.git"
 SKILL = "maa-arknights-assistant"
 BRIDGE = SKILL + "/bridge/windows/"
 DLL = BRIDGE + "MaaGuiBridge.dll"
@@ -263,7 +264,8 @@ class ManagedInstall:
                    "branch.main.remote","branch.main.merge","remote.origin.tagopt"}
         if any(key not in allowed for key in keys):
             raise UpdateError("托管仓库含额外 Git 配置，未自动更新")
-        if (self.readgit("remote", "get-url", "--all", "origin") != self.remote or
+        origin = self.readgit("remote", "get-url", "--all", "origin")
+        if (not (origin == self.remote or (self.remote == REMOTE and origin == LEGACY_REMOTE)) or
                 self.readgit("symbolic-ref", "HEAD") != "refs/heads/main" or
                 Path(self.readgit("rev-parse", "--show-toplevel")).resolve() != self.repo):
             raise UpdateError("托管仓库的来源或当前分支不匹配")
@@ -275,6 +277,30 @@ class ManagedInstall:
         rev = self.verify()
         dirty = bool(self.readgit("status","--porcelain=v1","--untracked-files=normal"))
         return self.result("installed", revision=rev, dirty=dirty, last_check=self.previous() or None)
+
+    def provision_cli(self, bin_dir=None, *, once=False):
+        marker = self.root / "cli.json"
+        if once and marker.is_file():
+            return None
+        with _lease(self.root / "sync.lock", wait=0 if once else 10) as held:
+            if not held:
+                if once:
+                    return None
+                raise UpdateError("托管安装正在更新，请稍后再安装命令")
+            if once:
+                if marker.is_file() or not (self.skill / "scripts/maa_install_cli.py").is_file():
+                    return None
+                if self.status()["dirty"]:
+                    return None
+            elif marker.is_file() and bin_dir is None:
+                prior = json.loads(marker.read_text(encoding="utf-8"))
+                if not isinstance(prior, dict) or not isinstance(prior.get("bin_dir"), str):
+                    raise UpdateError("命令安装记录损坏，请用 --bin-dir 显式指定用户命令目录")
+                bin_dir = prior["bin_dir"]
+            from maa_install_cli import install_cli
+            result = install_cli(self.skill, bin_dir)
+            _json_file(marker, result)
+            return result
 
     def install(self):
         self.safe_root()
@@ -325,6 +351,10 @@ class ManagedInstall:
             if not pending:
                 self.record("checking", checked, revision=old)
                 try:
+                    # A GitHub redirect can disappear if the old name is reused.
+                    # Only rewrite the exact former URL on a verified checkout.
+                    if self.remote == REMOTE and self.readgit("remote", "get-url", "--all", "origin") == LEGACY_REMOTE:
+                        self.git("remote", "set-url", "origin", REMOTE)
                     self.git("fetch","--no-tags","--no-recurse-submodules","origin",
                              "refs/heads/main:refs/remotes/origin/main",timeout=12)
                 except (OSError, UpdateError, subprocess.TimeoutExpired):
@@ -391,7 +421,14 @@ def bootstrap(*, busy=None):
     if not is_managed():
         return {"ok": True, "state": "unmanaged"}
     try:
-        return ManagedInstall(busy=_busy if busy is None else busy).update()
+        manager = ManagedInstall(busy=_busy if busy is None else busy)
+        result = manager.update()
+        if result["state"] in {"cached", "current", "updated", "offline"}:
+            try:
+                manager.provision_cli(once=True)
+            except (OSError, ValueError, UpdateError, subprocess.TimeoutExpired):
+                pass  # A missing launcher must never prevent an existing task.
+        return result
     except (OSError, ValueError, UpdateError, subprocess.TimeoutExpired):
         return {"ok": False, "state": "error"}
 
@@ -401,6 +438,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     install = commands.add_parser("install")
     install.add_argument("--target", help="Host skill directory to link to the managed copy")
+    install.add_argument("--bin-dir", help="Absolute directory for the aa# command (default: a user bin directory)")
     install.add_argument("--app", help="Verified MAA executable or bridge .app to bind for this user")
     install.add_argument("--dotnet", help="Absolute path to a dotnet executable with SDK 10 installed")
     commands.add_parser("auto", help="Run the normal daily check only from a managed installation")
@@ -421,10 +459,17 @@ def main():
                 if args.target:
                     from maa_install_link import link_skill
                     result["host_link"] = str(link_skill(Path(result["skill_path"]), Path(args.target).expanduser()))
+                result["cli"] = manager.provision_cli(args.bin_dir)
+                if result["cli"]["state"] != "installed":
+                    result["ok"] = False
         elif args.command == "status":
             result = manager.status()
         else:
             result = manager.update(force=True)
+            if result["state"] in {"current", "updated"}:
+                cli = manager.provision_cli(once=True)
+                if cli is not None:
+                    result["cli"] = cli
     except (OSError, ValueError, UpdateError, subprocess.TimeoutExpired) as e:
         result = {"ok": False, "state": "error", "error": str(e)}
     print(json.dumps(result, ensure_ascii=True))
