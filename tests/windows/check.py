@@ -9,12 +9,20 @@ with tempfile.TemporaryDirectory(prefix='GUI hook ') as d:
     import maa_agent as a
     hook = Path(sys.argv[3]).resolve() if len(sys.argv)>3 else SKILL/'bridge/windows/MaaGuiBridge.dll'
     env=dict(os.environ, MAA_GUI_BRIDGE='1',DOTNET_STARTUP_HOOKS=str(hook))
+    subprocess.run([sys.argv[1],sys.argv[2],"--check-ordinary-labels"],
+                   env=dict(env,MAA_GUI_BRIDGE="0"),check=True,timeout=10)
     proc=subprocess.Popen([sys.argv[1],sys.argv[2]],env=env)
     try:
         s=a.rpc('status',timeout=5)
         assert s['pid']==proc.pid and s['idle'] and s['platform']=='windows',s
+        deadline=time.monotonic()+4
+        while not all(s['injected_label'].values()) and time.monotonic()<deadline:
+            time.sleep(.05)
+            s=a.rpc('status')
+        assert s['injected_label']=={'window':True,'tray':True}
         assert a.dispatch('configure',{'changes':{'Award.Mail':True}})['readback']=={'Award.Mail':True}
         assert a.rpc("detect",pid=proc.pid)["ok"]
+        assert a.rpc("status")['injected_label']=={'window':True,'tray':True}
         for value in (False,True):
             assert a.dispatch('configure',{'changes':{'Award.IsEnable':value}})['ok']
             assert a.rpc('status')['tasks'][1]['enabled']==value

@@ -1,5 +1,6 @@
 // .NET startup hook for the Windows GUI. No additional MaaCore handle is created.
 using System.Collections;
+using System.ComponentModel;
 using System.Reflection;
 using System.Linq.Expressions;
 using System.Security.Cryptography;
@@ -54,6 +55,7 @@ public static class StartupHook
     {
         Directory.CreateDirectory(Root);
         using var mutex = new FileStream(Path.Combine(Root, "windows.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        _ = AttachLabelsWhenReady();
         while (true)
         {
             try
@@ -95,7 +97,18 @@ public static class StartupHook
         }
     }
 
-    static Task<object> OnUi(Func<object> action)
+    // The application exists before the root XAML namescope and its view model.
+    // Retry only during startup; subsequent title changes use PropertyChanged.
+    static async Task AttachLabelsWhenReady()
+    {
+        for (int i=0;i<180;i++) {
+            try { if ((bool)await OnUi(InjectionLabel.Attach)) return; }
+            catch (Exception) { /* The root window may not exist yet. */ }
+            await Task.Delay(500);
+        }
+    }
+
+    internal static Task<object> OnUi(Func<object> action)
     {
         var app = Type.GetType("System.Windows.Application, PresentationFramework")?.GetProperty("Current")?.GetValue(null)
                   ?? throw new Exception("MAA GUI 尚未就绪");
@@ -104,6 +117,57 @@ public static class StartupHook
         Action body = () => { try { done.TrySetResult(action()); } catch (Exception e) { done.TrySetException(e); } };
         dispatcher.GetType().GetMethod("InvokeAsync", [typeof(Action)])!.Invoke(dispatcher, [body]);
         return done.Task.WaitAsync(TimeSpan.FromSeconds(15));
+    }
+}
+
+// All identifiers here refer to the v6.23.3 RootView/NotifyIcon XAML bindings.
+// Only the view model and tooltip are changed in memory. Never persist an MAA preference.
+internal static class InjectionLabel
+{
+    const string Marker = "(已注入)";
+    static INotifyPropertyChanged? model;
+
+    static object? Property(object? owner,string name) =>
+        owner?.GetType().GetProperty(name)?.GetValue(owner);
+    static object? Window() =>
+        Property(Type.GetType("System.Windows.Application, PresentationFramework")?.GetProperty("Current")?.GetValue(null),"MainWindow");
+    static object? FindName(object? obj,string name) =>
+        obj?.GetType().GetMethod("FindName",[typeof(string)])?.Invoke(obj,[name]);
+    static object? Tray(object? window) => FindName(FindName(window,"NotifyIcon"),"notifyIcon");
+    static bool Marked(object? value) => value is string s && s.EndsWith(Marker,StringComparison.Ordinal);
+    static void Append(object? owner,string name) {
+        var prop=owner?.GetType().GetProperty(name);
+        if (prop?.CanWrite==true && prop.GetValue(owner) is string value && !Marked(value))
+            prop.SetValue(owner,value.Length==0 ? Marker : value+" "+Marker);
+    }
+    static async void TitleChanged(object? sender,PropertyChangedEventArgs e) {
+        if (!string.IsNullOrEmpty(e.PropertyName) && e.PropertyName!="WindowTitle") return;
+        try {
+            await StartupHook.OnUi(() => {
+                if (ReferenceEquals(model,sender)) Append(model,"WindowTitle");
+                return true;
+            });
+        } catch (Exception) { /* The GUI may be shutting down. */ }
+    }
+    public static object Attach() {
+        var window=Window();
+        var next=Property(window,"DataContext") as INotifyPropertyChanged;
+        if (next?.GetType().GetProperty("WindowTitle")?.CanWrite!=true) return false;
+        if (!ReferenceEquals(model,next)) {
+            if (model!=null) model.PropertyChanged-=TitleChanged;
+            model=next;
+            model.PropertyChanged+=TitleChanged;
+        }
+        Append(model,"WindowTitle");
+        var tray=Tray(window);
+        Append(tray,"Text");
+        return Marked(Property(window,"Title")) && Marked(Property(tray,"Text"));
+    }
+    public static object Status() {
+        try {
+            var owner=Window();
+            return new {window=Marked(Property(owner,"Title")),tray=Marked(Property(Tray(owner),"Text"))};
+        } catch (Exception) { return new {window=false,tray=false}; }
     }
 }
 
@@ -206,6 +270,7 @@ internal static class Gui
 
         string dir = AppContext.BaseDirectory;
         return new { ok=true, platform="windows", pid=Environment.ProcessId, idle=Idle && !busy,
+            injected_label=InjectionLabel.Status(),
             profile=Get(Get(Factory,"Root"),"Current"), client=Client, connection=Pc ? "PC":"adb",
             adb=string.IsNullOrWhiteSpace(adb) ? "" : Path.GetFullPath(adb,dir), address=Get(Connect,"Address"), maa_dir=dir,
             emulator=Get(Startup,"EmulatorPath"), auto_detect=Get(Connect,"AlwaysAutoDetect"), detect_once=Get(Connect,"AutoDetect"),

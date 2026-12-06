@@ -7,9 +7,18 @@ using MaaWpfGui.Configuration.Factory;
 Console.WriteLine(typeof(System.Windows.Application).Assembly.GetName().Name);
 await Task.Delay(500);
 System.Windows.Application.Initialize();
+var window=System.Windows.Application.Current!.MainWindow;
+if (args.Contains("--check-ordinary-labels")) {
+    await Task.Delay(650);
+    if (window.Title!="MAA mock" || window.Tray.Icon.Text!="MaaAssistantArknights")
+        throw new Exception("Plain MAA was relabeled");
+    return;
+}
 var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 System.Windows.Application.Current!.MainWindow.Closed += () => {
     var folder=Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR")!;
+    if (window.Title!="MAA mock updated (已注入)" || window.Tray.Icon.Text!="MaaAssistantArknights (已注入)")
+        throw new Exception("Bridge label is missing, duplicated or replaced the original text");
     string id=File.ReadAllText(Path.Combine(folder,"mock-expected-close"));
     using var ack=System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder,"response-"+id+".json")));
     if (ack.RootElement.GetProperty("id").GetString()!=id ||
@@ -46,7 +55,11 @@ namespace MaaWpfGui.Configuration.Factory {
 }
 namespace MaaWpfGui.ViewModels.UI {
  public class SettingsViewModel { public static SettingsViewModel ConnectSettings {get;}=new(); public bool IsPCConnectConfig=>false; public bool AutoDetectConnection{get;set;}=true;
- public bool DetectAdbConfig(ref string error)=>true; }
+ public bool DetectAdbConfig(ref string error) {
+    // MAA refreshes the title after the device or profile changes.
+    System.Windows.Application.Current!.MainWindow.DataContext.WindowTitle="MAA mock updated";
+    return true;
+ } }
 }
 namespace MaaWpfGui.States {
  public class RunningState {
