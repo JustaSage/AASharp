@@ -55,6 +55,7 @@ TOOLS={x["name"]:x for x in (
     tool("accounts","打开目标模拟器和游戏，读取已保存账号列表。可能回到标题页，不运行日常或删除登录。仅录入账号时传 sync=true。",obj({"sync":{"type":"boolean","description":"核验完整列表后写入 MAA，不启动日常。默认 false。"}}),True),
     tool("status","读取当前 GUI 的真实运行状态、日志与本轮逐账号进度。"),
     tool("stop","取消余下账号并请求桌面版停止当前任务，再查 status 确认。",write=True),
+    tool("shutdown","仅在玩家明确要求退出 MAA 时，正常关闭指定的空闲 Windows GUI。等待原进程退出，不强制结束进程。",obj({"pid":{"type":"integer","minimum":1,"maximum":4294967295,"description":"从 maa_status 或 maa_doctor 返回的 gui.pid 获取。"}},"pid"),True),
     tool("diagnose","检查当前 GUI 日志并从本地手册定位原因和可行修复。"),
     tool("repair","仅向 GUI 所选模拟器重连 ADB，必要时启动模拟器，检查启动状态。不重放任务。",write=True)
 )}

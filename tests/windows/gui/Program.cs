@@ -7,7 +7,17 @@ using MaaWpfGui.Configuration.Factory;
 Console.WriteLine(typeof(System.Windows.Application).Assembly.GetName().Name);
 await Task.Delay(500);
 System.Windows.Application.Initialize();
-await Task.Delay(TimeSpan.FromMinutes(3));
+var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+System.Windows.Application.Current!.MainWindow.Closed += () => {
+    var folder=Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR")!;
+    string id=File.ReadAllText(Path.Combine(folder,"mock-expected-close"));
+    using var ack=System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder,"response-"+id+".json")));
+    if (ack.RootElement.GetProperty("id").GetString()!=id ||
+        ack.RootElement.GetProperty("state").GetString()!="close_requested")
+        throw new Exception("Window.Close ran without its acknowledgement");
+    closed.SetResult();
+};
+await Task.WhenAny(closed.Task,Task.Delay(TimeSpan.FromMinutes(3)));
 namespace MaaWpfGui.Configuration.Single.MaaTask {
  public class BaseTask { public bool? IsEnable {get;set;}=true; }
  public class StartUpTask:BaseTask { public bool? AccountSwitchEnabled {get;set;}=true; public string AccountName {get;set;}="original"; }
@@ -42,7 +52,16 @@ namespace MaaWpfGui.States {
  public class RunningState {
     public static RunningState Instance {get;}=new();
     public bool Idle {get;set;}=true;
-    public bool CanInterrupt()=>Idle;
+    public bool CanInterrupt(){
+        var folder=Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR")!;
+        if (File.Exists(Path.Combine(folder,"mock-busy"))) return false;
+        var control=Path.Combine(folder,"mock-busy-after-ack");
+        if (File.Exists(control) && File.Exists(Path.Combine(folder,"response-"+File.ReadAllText(control)+".json"))) {
+            File.WriteAllText(Path.Combine(folder,"mock-rechecked"),"");
+            return false;
+        }
+        return Idle;
+    }
  }
 }
 namespace MaaWpfGui.Helper {

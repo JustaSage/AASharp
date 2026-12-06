@@ -22,7 +22,7 @@ HOME = Path.home()
 MAC = HOME / "Library/Containers/com.hguandl.MeoAsstMac/Data/.maa-gui-bridge"
 DIR = Path(os.getenv("MAA_BRIDGE_DIR") or (MAC if sys.platform=="darwin" and (MAC.is_dir() or not (HOME/".maa-gui-bridge").is_dir()) else HOME/".maa-gui-bridge")).expanduser().resolve()
 JOB = DIR / "workflow.json"
-ACTIONS = ("doctor","status","settings","configure","plan","start","stop","accounts","docs","diagnose","repair","catalog")
+ACTIONS = ("doctor","status","settings","configure","plan","start","stop","shutdown","accounts","docs","diagnose","repair","catalog")
 TASKS = ("StartUp","Fight","Mall","Infrast","Recruit","Award","Roguelike")
 ACTIVE = ("queued","preparing","scanning","syncing","switch","remaining","daily","task","stopping")
 BOOL = set("IsEnable AccountSwitchEnabled EnableTimesLimit UseMedicine UseExpiringMedicine UseStone EnableTargetDrop UseWeeklySchedule UseOptionalStage UseExpedited RefreshLevel3 ForceRefresh Level3RecruitmentPermitReserveEnabled Level3Choose Level4Choose Level5Choose Level6Choose DormTrustEnabled SendClue ReceptionClueExchange OriginiumShardAutoReplenishment ContinueTraining Shopping CreditFight VisitFriends OnlyBuyDiscount ReserveMaxCredit ShoppingIgnoreBlackListWhenFull Award Mail SignInEvent Orundum Mining FreeGacha Investment".split())
@@ -345,6 +345,38 @@ def active():
     return current()["state"] in ACTIVE
 
 
+@contextlib.contextmanager
+def watch_windows_process(pid):
+    """Keep a wait-only handle to the exact process, even if its PID is reused."""
+    import _winapi
+    handle=_winapi.OpenProcess(_winapi.SYNCHRONIZE,False,pid)
+    try:
+        def exited(timeout_ms):
+            return _winapi.WaitForSingleObject(handle,timeout_ms)==_winapi.WAIT_OBJECT_0
+        yield exited
+    finally:
+        _winapi.CloseHandle(handle)
+
+
+def shutdown(p):
+    pid=p.get("pid")
+    require(set(p)=={"pid"} and type(pid) is int and 0<pid<=0xffffffff,
+            "请传入 status 或 doctor 返回的 GUI 进程号 pid")
+    require(sys.platform=="win32","仅支持 Windows GUI 正常退出")
+    with lock():
+        require(not active(),"工作流尚未结束，未退出 MAA")
+        s=connected()
+        require(s.get("platform")=="windows" and s.get("pid")==pid,"GUI 实例不匹配，未退出 MAA")
+        require(s.get("idle") is True,"GUI 正忙，未退出 MAA")
+        with watch_windows_process(pid) as exited:
+            # The bridge checks its PID and queue again on the GUI thread.
+            rpc("shutdown",pid=pid)
+            if exited(5000):
+                return {"ok":True,"pid":pid,"state":"exited"}
+            return {"ok":False,"pid":pid,"state":"still_running",
+                    "error":"已请求正常关闭，5 秒后原进程仍在运行。请核对窗口或托盘状态，未强制结束进程"}
+
+
 def submit(p):
     with lock():
         require(not active(),"已有任务未结束，请检查 status")
@@ -474,6 +506,8 @@ def dispatch(action,p):
         return knowledge.search(p["query"])
     if action=="start":
         return submit(p)
+    if action=="shutdown":
+        return shutdown(p)
     if action=="plan":
         return plan(connected(),p)
     if action=="configure":

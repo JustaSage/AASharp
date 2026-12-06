@@ -10,6 +10,8 @@
 
 提供预编译的 MaaGuiBridge.dll 及全部 C# 源码。需要重建时用 .NET 10 SDK 执行 `dotnet build bridge/windows/MaaGuiBridge.csproj -c Release` 并使用 bin/Release/net10.0 内的同名 DLL。组件依赖 WPF 对象公开成员，升级后应重新验证。只在可信的 MAA 目录内使用自己核对过的桥接文件。它不是官方内置插件。
 
+更新桥接时，先从 `status` 读取 `gui.pid`。如果当前加载的 DLL 支持 `shutdown`，用该 PID 请求正常退出，并确认返回 `exited`。普通版或旧版桥接可在任务空闲后正常关闭 MAA 窗口。MuMu 可以保持运行。把新 DLL 放在 Skill 的 `bridge/windows` 目录，再通过启动脚本打开原来的 MAA.exe。直接运行 MAA.exe 仍会启动普通版。
+
 ## macOS 原生版
 
 Apple Silicon、macOS 14 及以上可使用下方构建脚本生成本地开发测试版，直接运行生成的 .app，无需复制进“应用程序”。已有单独的本地测试包时，解压后可运行其中的 MAA.app。公开的 Skill 包不包含完整桌面应用。它基于官方 MaaMacGui 源码加入桥接，没有 Apple 公证或 Developer ID 分发签名。若系统不接受外来的测试包，使用下面的本地构建流程，不要关闭系统保护。接入版沿用原应用的标识和偏好，首次试用前备份原 GUI 配置，勿同时运行两个版本。普通版更新可能移除桥接。
@@ -33,7 +35,7 @@ python3 scripts/maa_agent.py settings
 python3 scripts/maa_agent.py plan '{"scope":"current"}'
 ```
 
-支持 MCP 的宿主可使用下方 stdio 配置，在各自配置中替换两个绝对路径。也可运行 `python3 scripts/mcp_config.py` 输出本机配置，不写入任何 Agent。接入后应列出 12 个工具。没有本机执行能力和 MCP 连接的远程聊天模型无法控制这台电脑。
+支持 MCP 的宿主可使用下方 stdio 配置，在各自配置中替换两个绝对路径。也可运行 `python3 scripts/mcp_config.py` 输出本机配置，不写入任何 Agent。通过 `tools/list` 查看当前版本支持的工具。没有本机执行能力和 MCP 连接的远程聊天模型无法控制这台电脑。
 
 ```json
 {"mcpServers":{"maa-gui":{"command":"/absolute/path/to/python3","args":["/absolute/path/to/maa-arknights-assistant/scripts/mcp_server.py"]}}}

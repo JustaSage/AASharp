@@ -22,6 +22,7 @@ description: 在 Windows、macOS 的明日方舟 MAA 桌面版里协作，复用
 3. **“这次刷 1-7 三次，不吃药不碎石”** 用 [任务示例](references/tasks.md) 的 task 加 overrides。普通“清日常”沿用玩家勾选的公招、信用和基建等设置。检查 `missing_allow`，只有当玩家已指定本轮授权和清楚的限额时才传 `allow`。未授权的用药、临期药、碎石和免费抽卡用临时覆盖关闭。多账号按每个账号计算，不能把总额分配给每个号。若无法按要求限制就停下说明。
 4. **“以后换班心情调到 35%”** 用 `configure {"changes":{"Infrast.DormThreshold":35}}`。仅永久偏好走 configure。检查 readback，并用 settings 核对是否影响相关开关。只改设置不提交任务。
 5. **“停一下”** 立即调用 `stop`，再查 `status`。同时检查 GUI 已空闲、后续账号已取消。不要把停止请求当作已停止，不恢复玩家手动停止的任务。
+6. **“退出 Windows 版 MAA”** 先查 `status`，将刚读到的 `gui.pid` 传给 `shutdown`。只在 GUI 和工作流都空闲时请求正常关闭。检查返回状态，只有 `exited` 表示已确认原进程退出。若进程仍在，不强杀，不重复提交。
 
 ## 执行和排障
 

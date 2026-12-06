@@ -1,12 +1,13 @@
 """Protocol and policy tests. Never opens an actual GUI or emulator."""
 import json
+from contextlib import nullcontext
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 SCRIPTS=Path(__file__).resolve().parents[1]/"maa-arknights-assistant/scripts"
 sys.path.insert(0,str(SCRIPTS))
@@ -29,6 +30,9 @@ class Tools(unittest.TestCase):
         init,tools,reply,err,extra=[json.loads(line)["result"] for line in proc.stdout.splitlines()]
         self.assertEqual(init["protocolVersion"],"2025-11-25")
         self.assertEqual({t["name"] for t in tools["tools"]},{"maa_"+a for a in agent.ACTIONS})
+        shutdown=next(t for t in tools["tools"] if t["name"]=="maa_shutdown")
+        self.assertFalse(shutdown["annotations"]["readOnlyHint"])
+        self.assertEqual(shutdown["inputSchema"]["required"],["pid"])
         self.assertIn("所有账号",reply["structuredContent"]["hits"][0]["section"])
         self.assertTrue(err["isError"] and extra["isError"])
 
@@ -45,6 +49,52 @@ class Tools(unittest.TestCase):
         s=dict(platform="windows",idle=True,pid=123,client="Official",address="127.0.0.1:8000",connection="adb",detect_once=True)
         with patch.object(agent,"rpc",side_effect=[{"ok":True},dict(s,address="127.0.0.1:9000")]):
             with self.assertRaisesRegex(ValueError,"另一设备"): agent.resolve_device(s)
+
+    def test_shutdown_waits_for_the_original_process(self):
+        s=dict(platform="windows",idle=True,pid=123)
+        for finished in (True,False):
+            with self.subTest(finished=finished), patch.object(sys,"platform","win32"), \
+                 patch.object(agent,"lock",return_value=nullcontext()), patch.object(agent,"active",return_value=False), \
+                 patch.object(agent,"connected",return_value=s) as connect, patch.object(agent,"rpc") as rpc:
+                wait=Mock(return_value=finished)
+                with patch.object(agent,"watch_windows_process",return_value=nullcontext(wait)) as watch:
+                    result=agent.dispatch("shutdown",{"pid":123})
+                connect.assert_called_once_with()
+                watch.assert_called_once_with(123)
+                rpc.assert_called_once_with("shutdown",pid=123)
+                wait.assert_called_once_with(5000)
+                self.assertEqual(result["ok"],finished)
+                self.assertEqual(result["pid"],123)
+                self.assertEqual(result["state"],"exited" if finished else "still_running")
+
+    def test_shutdown_rejects_unsafe_targets_without_sending_close(self):
+        s=dict(platform="windows",idle=True,pid=123)
+        cases=[({},False,s,"win32"), ({"pid":True},False,s,"win32"),
+               ({"pid":0},False,s,"win32"), ({"pid":123,"force":True},False,s,"win32"),
+               ({"pid":123},True,s,"win32"), ({"pid":123},False,s,"darwin"),
+               ({"pid":123},False,dict(s,platform="macos"),"win32"),
+               ({"pid":124},False,s,"win32"), ({"pid":123},False,dict(s,idle=False),"win32")]
+        for args,active,snapshot,platform in cases:
+            with self.subTest(args=args,active=active,snapshot=snapshot,platform=platform), \
+                 patch.object(sys,"platform",platform), patch.object(agent,"lock",return_value=nullcontext()), \
+                 patch.object(agent,"active",return_value=active), patch.object(agent,"connected",return_value=snapshot), \
+                 patch.object(agent,"watch_windows_process") as watch, patch.object(agent,"rpc") as rpc:
+                with self.assertRaises(ValueError):
+                    agent.dispatch("shutdown",args)
+                watch.assert_not_called()
+                rpc.assert_not_called()
+
+    @unittest.skipUnless(sys.platform=="win32","requires Windows process handles")
+    def test_wait_handle_observes_process_exit(self):
+        with subprocess.Popen([sys.executable,"-c","input()"],stdin=subprocess.PIPE) as proc:
+            try:
+                with agent.watch_windows_process(proc.pid) as exited:
+                    self.assertFalse(exited(0))
+                    proc.communicate(b"\n",timeout=5)
+                    self.assertTrue(exited(0))
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
 
     def test_stop_marks_workflow_and_stops_own_receipt(self):
         with tempfile.TemporaryDirectory() as d, patch.object(agent,"DIR",Path(d)),patch.object(agent,"JOB",Path(d)/"workflow.json"):

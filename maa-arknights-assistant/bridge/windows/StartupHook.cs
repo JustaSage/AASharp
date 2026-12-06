@@ -65,6 +65,7 @@ public static class StartupHook
                     string claimed = file + ".claimed";
                     try { File.Move(file, claimed); } catch (IOException) { continue; }
                     object reply;
+                    Gui.CloseRequest? close = null;
                     try
                     {
                         if (new FileInfo(claimed).Length > 131072) throw new Exception("Request too large");
@@ -73,12 +74,20 @@ public static class StartupHook
                         double until = req.GetProperty("expires").GetDouble();
                         if (until <= Now || until > Now + 120) throw new Exception("Expired request");
                         reply = await OnUi(() => until > Now ? Gui.Handle(req) : throw new Exception("Expired request"));
+                        if (reply is Gui.CloseRequest accepted) {
+                            close = accepted;
+                            reply = new { ok=true, id, pid=accepted.Pid, state="close_requested" };
+                        }
                     }
                     catch (Exception ex) { reply = new { ok = false, error = ex.GetBaseException().Message }; }
                     finally { File.Delete(claimed); }
                     var path = Path.Combine(Root, $"response-{id}.json");
                     File.WriteAllBytes(path + ".tmp", JsonSerializer.SerializeToUtf8Bytes(reply));
                     File.Move(path + ".tmp", path, true);
+                    // A normal window close may exit the process before the dispatcher returns.
+                    // Publish the acknowledgement first. A cancelled close leaves MAA running.
+                    if (close is not null)
+                        await OnUi(() => Gui.CloseIfStillIdle(close));
                 }
             }
             catch (Exception) { await Task.Delay(500); }
@@ -114,6 +123,18 @@ internal static class Gui
     static string Kind(object item) => Regex.Replace(item.GetType().Name, "Task$", "");
     static bool Enabled(object item) => (bool)Call(Queue.GetType(), "IsTaskEnable", item)!;
     static bool Idle => (bool)Call(State, "CanInterrupt")!;
+    internal sealed record CloseRequest(int Pid, object Window, double Expires);
+    static object MainWindow() {
+        var app=Get(Type.GetType("System.Windows.Application, PresentationFramework",true)!, "Current");
+        return Get(app,"MainWindow");
+    }
+    internal static bool CloseIfStillIdle(CloseRequest req) {
+        if (req.Pid != Environment.ProcessId ||
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()/1000.0 >= req.Expires ||
+            !Idle || busy || !ReferenceEquals(MainWindow(),req.Window)) return false;
+        Call(req.Window,"Close");
+        return true;
+    }
     static string Client => Get(Runtime, "ClientType").ToString() switch {
         "EN" => "YoStarEN", "JP" => "YoStarJP", "KR" => "YoStarKR", "Txwy" => "txwy", var x => x! };
     static bool Pc => (bool)Get(Get(T("ViewModels.UI.SettingsViewModel"), "ConnectSettings"), "IsPCConnectConfig");
@@ -340,6 +361,10 @@ internal static class Gui
             return new {ok=true};
         }
         if (!Idle || busy) throw new Exception("GUI 正忙，不能覆盖当前操作");
+        if (action=="shutdown") {
+            if (pid.ValueKind != JsonValueKind.Number) throw new Exception("关闭 MAA 需要明确的目标 PID");
+            return new CloseRequest(pid.GetInt32(),MainWindow(),req.GetProperty("expires").GetDouble());
+        }
         if (action=="sync") return Sync(req.GetProperty("accounts").Deserialize<string[]>()!);
         if (action=="emulator") {
             if (Pc || !File.Exists((string)Get(Startup,"EmulatorPath"))) throw new Exception("请先在 GUI 设置有效的模拟器路径");

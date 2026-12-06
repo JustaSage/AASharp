@@ -1,5 +1,5 @@
 """Exercise a compiled hook against a stand-in for the public .NET GUI types."""
-import os,sys,time,tempfile,subprocess
+import json,os,sys,time,tempfile,subprocess,uuid
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
 SKILL=ROOT/'maa-arknights-assistant'
@@ -7,7 +7,8 @@ sys.path.insert(0,str(SKILL/'scripts'))
 with tempfile.TemporaryDirectory(prefix='GUI hook ') as d:
     os.environ['MAA_BRIDGE_DIR']=d
     import maa_agent as a
-    env=dict(os.environ, MAA_GUI_BRIDGE='1',DOTNET_STARTUP_HOOKS=str(SKILL/'bridge/windows/MaaGuiBridge.dll'))
+    hook = Path(sys.argv[3]).resolve() if len(sys.argv)>3 else SKILL/'bridge/windows/MaaGuiBridge.dll'
+    env=dict(os.environ, MAA_GUI_BRIDGE='1',DOTNET_STARTUP_HOOKS=str(hook))
     proc=subprocess.Popen([sys.argv[1],sys.argv[2]],env=env)
     try:
         s=a.rpc('status',timeout=5)
@@ -29,7 +30,43 @@ with tempfile.TemporaryDirectory(prefix='GUI hook ') as d:
             print(mode,r['run'])
             assert r['run']['id']==receipt['id'] and r['run']['state']==status,r
             assert r['tasks'][0]['settings']['AccountName']=='original'
-        print('Windows adapter mock passed')
+        folder=Path(d)
+        def refused(**args):
+            try: a.rpc('shutdown',**args)
+            except ValueError: pass
+            else: raise AssertionError("unexpected shutdown acceptance")
+            assert proc.poll() is None
+        refused()
+        refused(pid=proc.pid+1)
+        (folder/'mock-busy').touch()
+        refused(pid=proc.pid)
+        (folder/'mock-busy').unlink()
+
+        # Keep each acknowledgement in the mailbox so the GUI can check ordering.
+        def request_close(control):
+            key=uuid.uuid4().hex
+            (folder/control).write_text(key,encoding='ascii')
+            a.atomic(folder/('request-'+key+'.json'),dict(action='shutdown',pid=proc.pid,id=key,expires=time.time()+8))
+            return key
+        def wait_file(path):
+            end=time.monotonic()+5
+            while not path.is_file() and time.monotonic()<end:
+                assert proc.poll() is None
+                time.sleep(.02)
+            assert path.is_file(),path
+        key=request_close('mock-busy-after-ack')
+        response=folder/('response-'+key+'.json')
+        wait_file(folder/'mock-rechecked')
+        assert json.loads(response.read_bytes())['state']=='close_requested'
+        assert not a.rpc('status')['idle']
+        (folder/'mock-busy-after-ack').unlink()
+        assert a.rpc('status')['idle']
+        key=request_close('mock-expected-close')
+        assert proc.wait(timeout=5)==0
+        assert json.loads((folder/('response-'+key+'.json')).read_bytes())==dict(
+            ok=True,id=key,pid=proc.pid,state='close_requested')
+        print('Windows adapter mock passed, including graceful close')
     finally:
-        proc.terminate()
-        proc.wait(timeout=5)
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=5)
