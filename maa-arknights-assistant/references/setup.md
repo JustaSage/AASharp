@@ -50,6 +50,12 @@ python3 scripts/maa_agent.py plan '{"scope":"current"}'
 
 上游资料见 [Windows 桌面版源码](https://github.com/MaaAssistantArknights/MaaAssistantArknights/tree/v6.23.3/src/MaaWpfGui)、[Mac GUI 源码](https://github.com/MaaAssistantArknights/MaaMacGui/tree/55ebcaf0f32be2df64b28405eed1bb4f6218fa34) 和 [官方远控协议](https://docs.maa.plus/zh-cn/protocol/remote-control-schema.html)。本项目没有把远控 SUCCESS 当成真实任务结果。
 
+## 读取更新状态
+
+托管 Skill 的 `maa_skill_update.py status` 给出当前提交和上一次检查结果，无需联网。`dirty` 表示保留了本地修改，`offline` 表示这次没有连上仓库。在玩家要立即获取新版时使用 `update`，不要执行强制重置或删除旧安装。
+
+MAA 的两个字段分别对应程序和资源。`available` 表示日志明确提到了可用更新，`latest` 表示 MAA 明确报告已经最新，`applied` 表示有更新已应用的记录。`failed` 指 MAA 自身的更新流程报告失败。`in_progress` 暂缓提交，`unknown` 指缺少近期明确结论。单独的 HTTP 成功响应不会被当成“已经最新”。
+
 ## 版本和源码
 
 本地开发测试包使用 [MAA v6.23.3](https://github.com/MaaAssistantArknights/MaaAssistantArknights/tree/v6.23.3) 的运行库、资源与配套的 [MaaMacGui 源码](https://github.com/MaaAssistantArknights/MaaMacGui/tree/55ebcaf0f32be2df64b28405eed1bb4f6218fa34)，版权归各自贡献者。本项目对 Mac GUI 的改动包括请求处理、任务启动和回调接入，全部列在 bridge/macos/apply.py 与 MaaGUIBridge.swift。build.py 记录原始文件来源、版本、校验值和构建步骤。Windows 启动钩子源码与 DLL 同目录。MAA 许可文本见 [AGPL-3.0](notices/MAA-AGPL-3.0.txt)。Swift 依赖见 [JBird](notices/JBird.txt)、[Sparkle](notices/Sparkle.txt)、[ZIPFoundation](notices/ZIPFoundation.txt)。包含上游运行库的完整 Mac 开发测试版未向外发布。
