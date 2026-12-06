@@ -45,7 +45,9 @@ class Monitor:
         self.root = Path(root if root is not None else agent.DIR)
         self.store = EventStore(self.root)
         self.tracker = tracker if tracker is not None else Tracker(stall_after=stall_seconds())
-        self.rpc = rpc or agent.rpc
+        def registered_status(*args, **kwargs):
+            return agent.verified_app(agent.rpc(*args, **kwargs), agent.get_app_path())
+        self.rpc = rpc or registered_status
         self.clock = clock
         self.lease = self.disconnected = self.busy = None
         self.lost_reported = False

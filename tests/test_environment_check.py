@@ -54,6 +54,13 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(report[key]["paths"], [str(path)])
         self.assertEqual(self.inventory(adb=exe)["adb"]["paths"], [])
 
+    def test_registered_maa_precedes_process_and_legacy_locations(self):
+        shared = self.file("first agent/MAA.exe")
+        other = self.file("another installation/MAA.exe")
+        report = self.inventory(registered_maa=shared, hints=[("maa", other)], env={"MAA_GUI_EXE": str(other)})
+        self.assertEqual(report["maa"], {"status": "found", "paths": [str(shared)],
+                                         "searched": ["MAA_SKILL_APP_PATH"]})
+
     def test_macos_bundles_and_explicit_android_sdk(self):
         gui = self.file("My Apps/MAA-Bridge.app/Contents/Info.plist").parents[1]
         mumu = self.file("My Apps/MuMuPlayer Pro.app/Contents/Info.plist").parents[1]

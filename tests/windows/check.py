@@ -7,6 +7,7 @@ sys.path.insert(0,str(SKILL/'scripts'))
 with tempfile.TemporaryDirectory(prefix='GUI hook ') as d:
     os.environ['MAA_BRIDGE_DIR']=d
     import maa_agent as a
+    a.get_app_path = lambda: None  # This fixture is a dotnet test host, not the user's registered MAA.
     hook = Path(sys.argv[3]).resolve() if len(sys.argv)>3 else SKILL/'bridge/windows/MaaGuiBridge.dll'
     env=dict(os.environ, MAA_GUI_BRIDGE='1',DOTNET_STARTUP_HOOKS=str(hook))
     subprocess.run([sys.argv[1],sys.argv[2],"--check-ordinary-labels"],

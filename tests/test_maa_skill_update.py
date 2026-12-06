@@ -1,0 +1,285 @@
+"""Managed installs update only a temporary local Git repository; no network."""
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import types
+import unittest
+from unittest import mock
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "maa-arknights-assistant/scripts"
+sys.path.insert(0, str(SCRIPTS))
+import maa_skill_update as updater
+
+
+def git(cwd, *args):
+    env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_AUTHOR_NAME="Fixture", GIT_AUTHOR_EMAIL="test@example.invalid",
+               GIT_COMMITTER_NAME="Fixture", GIT_COMMITTER_EMAIL="test@example.invalid")
+    return subprocess.check_output(["git", *args], cwd=cwd, env=env, stderr=subprocess.PIPE).decode().strip()
+
+
+@unittest.skipUnless(shutil.which("git"), "Git is required")
+class ManagedSkillTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.tmp = Path(temp.name).resolve()
+        self.upstream = self.tmp / "upstream"
+        self.upstream.mkdir()
+        git(self.upstream, "init", "-b", "main")
+        self.write(updater.SKILL + "/SKILL.md", "initial")
+        for f in ("maa_skill_update.py","maa_agent.py","mcp_server.py"):
+            self.write(updater.SKILL + "/scripts/" + f, "# fixture")
+        self.write(updater.BRIDGE+"MaaGuiBridge.csproj", "<Project/>")
+        self.write(updater.BRIDGE+"StartupHook.cs", "old native")
+        self.write(".gitignore", updater.DLL+"\n**/bin/\n")
+        self.old = self.commit("initial version")
+        self.clock = 10 * updater.DAY
+        self.manager = updater.ManagedInstall(self.tmp / "managed", remote=self.upstream.as_uri(),
+                                             now=lambda: self.clock, busy=lambda: False)
+        installed = self.manager.install()
+        self.assertEqual(installed["revision"], self.old)
+        self.assertTrue(self.manager.layout(Path(installed["skill_path"]).parent))
+
+    def write(self, path, content):
+        file = self.upstream / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(content, encoding="utf-8")
+
+    def commit(self, message):
+        git(self.upstream,"add","--all")
+        git(self.upstream,"commit","-m",message)
+        return git(self.upstream, "rev-parse", "HEAD")
+
+    def advance(self, native=False):
+        self.write(updater.SKILL+"/SKILL.md", "new docs")
+        if native:
+            self.write(updater.BRIDGE+"StartupHook.cs", "new native")
+        return self.commit("updated version")
+
+    def test_daily_cache_offline_status_manually_check_and_fast_forward(self):
+        manager = self.manager
+        tip = self.advance()
+        with mock.patch.object(manager, "git", side_effect=AssertionError("cached bootstrap must not call git")):
+            self.assertEqual(manager.update()["state"], "cached")
+        self.assertEqual(manager.status()["revision"], self.old)
+        self.assertEqual(manager.update(force=True)["revision"], tip)
+        self.assertEqual(git(manager.repo,"rev-parse","HEAD"), tip)
+        self.assertEqual(manager.update(force=True)["state"], "current")
+        self.clock += updater.DAY
+        self.assertEqual(manager.update()["state"], "current")
+        self.assertEqual(manager.install()["state"], "installed")
+
+    def test_dirty_untracked_and_local_history_survive(self):
+        manager = self.manager
+        self.advance()
+        extra = manager.repo / "hand-written.txt"
+        extra.write_text("keep",encoding="utf-8")
+        self.assertEqual(manager.update(force=True)["state"], "dirty")
+        self.assertEqual(extra.read_text(encoding="utf-8"), "keep")
+        git(manager.repo,"add",extra.name)
+        git(manager.repo,"commit","-m","user commit")
+        before = git(manager.repo,"rev-parse","HEAD")
+        self.assertEqual(manager.update(force=True)["state"], "diverged")
+        self.assertEqual(git(manager.repo,"rev-parse","HEAD"), before)
+
+    def test_unavailable_remote_throttles_and_keeps_old_install(self):
+        self.upstream.rename(self.tmp / "offline upstream")
+        manager = self.manager
+        self.assertEqual(manager.update(force=True)["state"], "offline")
+        self.assertEqual(manager.update()["last_state"], "offline")
+        self.assertEqual(git(manager.repo,"rev-parse","HEAD"), self.old)
+
+    def test_changed_remote_and_git_hook_settings_are_not_used(self):
+        manager = self.manager
+        git(manager.repo,"remote","set-url","origin","file:///wrong")
+        self.assertEqual(manager.update(force=True)["state"], "foreign")
+        git(manager.repo,"remote","set-url","origin", manager.remote)
+        git(manager.repo,"config","core.hooksPath","untrusted")
+        self.assertEqual(manager.update(force=True)["state"], "foreign")
+        self.assertEqual(git(manager.repo,"rev-parse","HEAD"), self.old)
+
+    def test_busy_before_fetch_and_during_external_staging(self):
+        manager = self.manager
+        self.advance()
+        manager.busy = lambda: True
+        with mock.patch.object(manager, "git", side_effect=AssertionError("busy must not fetch")):
+            self.assertEqual(manager.update(force=True)["state"], "busy")
+        checks = iter((False, True))
+        manager.busy = lambda: next(checks)
+        self.assertEqual(manager.update(force=True)["state"], "busy")
+        self.assertEqual(git(manager.repo,"rev-parse","HEAD"), self.old)
+        manager.busy = lambda: False
+        original = manager.git
+        def only_local(*args, **kwargs):
+            self.assertNotEqual(args[0], "fetch", "retry an already downloaded candidate without network")
+            return original(*args, **kwargs)
+        with mock.patch.object(manager,"git",side_effect=only_local):
+            self.assertEqual(manager.update()["state"],"updated")
+        with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, MAA_BRIDGE_DIR=root):
+            (Path(root)/"workflow.json").write_text(json.dumps({"state":"queued"}), encoding="utf-8")
+            self.assertTrue(updater._busy())
+
+    def test_shared_execution_leases_and_single_updater(self):
+        manager = self.manager
+        with updater._lease(manager.root/"execution.lock", exclusive=False) as guard1, \
+             updater._lease(manager.root/"execution.lock", exclusive=False) as guard2:
+            self.assertTrue(guard1 and guard2)
+            self.assertEqual(manager.update(force=True)["state"], "busy")
+        entered, release = threading.Event(), threading.Event()
+        original = manager.git
+        def block(*args, **kwargs):
+            if args[0] == "fetch":
+                entered.set()
+                if not release.wait(10): raise AssertionError("fetch wasn't released")
+            return original(*args, **kwargs)
+        with mock.patch.object(manager, "git", side_effect=block):
+            res = []
+            thread = threading.Thread(target=lambda: res.append(manager.update(force=True)))
+            thread.start()
+            try:
+                self.assertTrue(entered.wait(10))
+                self.assertEqual(manager.update(force=True)["state"], "busy")
+                with updater._lease(manager.root/"execution.lock", exclusive=False) as emergency:
+                    self.assertTrue(emergency, "the fetch must not block stop/status")
+            finally:
+                release.set()
+                thread.join(10)
+            self.assertEqual(res[0]["state"], "current")
+
+    def test_native_staging_failure_and_success(self):
+        manager = self.manager
+        tip = self.advance(native=True)
+        dll = manager.repo / updater.DLL
+        dll.write_bytes(b"MZ working DLL")
+        target = self.tmp/"host"/"skills"/updater.SKILL
+        shutil.copytree(manager.skill, target)
+        def fail(project, output):
+            self.assertEqual((project.parent/"StartupHook.cs").read_text(), "new native")
+            self.assertEqual((manager.repo/updater.BRIDGE/"StartupHook.cs").read_text(), "old native")
+            raise updater.UpdateError("no SDK")
+        manager.build=fail
+        self.assertEqual(manager.update(force=True)["state"], "build_failed")
+        self.assertEqual(git(manager.repo,"rev-parse","HEAD"), self.old)
+        self.assertEqual(dll.read_bytes(), b"MZ working DLL")
+        def good(project, output):
+            output.mkdir()
+            (output/"MaaGuiBridge.dll").write_bytes(b"MZ new DLL")
+        manager.build=good
+        self.assertEqual(manager.update(force=True)["revision"], tip)
+        self.assertEqual(dll.read_bytes(), b"MZ new DLL")
+        self.assertEqual((manager.repo/updater.BUILT_DLL).read_bytes(),dll.read_bytes())
+        import maa_install_link
+        with mock.patch.object(maa_install_link,"ManagedInstall",return_value=manager):
+            self.assertEqual(maa_install_link.link_skill(manager.skill,target),target)
+        self.assertEqual(target.resolve(),manager.skill)
+
+    def test_fast_forward_conflict_preserves_ignored_user_file_and_dll(self):
+        manager = self.manager
+        # The old checkout has an ignored local file. Upstream later starts
+        # tracking the same path; --no-overwrite-ignore must abort the merge.
+        self.write(".gitignore", updater.DLL+"\n**/bin/\nplayer-note.local\n")
+        baseline = self.commit("ignore player's local note")
+        self.assertEqual(manager.update(force=True)["revision"], baseline)
+        (manager.repo / "player-note.local").write_text("my note", encoding="utf-8")
+        dll = manager.repo / updater.DLL
+        dll.write_bytes(b"old DLL")
+        built = manager.repo/updater.BUILT_DLL
+        built.parent.mkdir(parents=True)
+        built.write_bytes(b"old Release artifact")
+        self.write("player-note.local","upstream file")
+        git(self.upstream,"add","-f","player-note.local")
+        self.advance(native=True)
+        def build(project, output):
+            output.mkdir()
+            (output/"MaaGuiBridge.dll").write_bytes(b"new DLL")
+        manager.build = build
+        self.assertEqual(manager.update(force=True)["state"],"apply_failed")
+        self.assertEqual(git(manager.repo,"rev-parse","HEAD"),baseline)
+        self.assertEqual((manager.repo/"player-note.local").read_text(),"my note")
+        self.assertEqual(dll.read_bytes(),b"old DLL")
+        self.assertEqual(built.read_bytes(),b"old Release artifact")
+
+    def test_deferred_native_release_retry_uses_cached_objects(self):
+        manager=self.manager
+        tip=self.advance(native=True)
+        dll=manager.repo/updater.DLL
+        dll.write_bytes(b"old")
+        def build(project, output):
+            output.mkdir()
+            (output/"MaaGuiBridge.dll").write_bytes(b"new")
+        manager.build=build
+        replace=os.replace
+        def locked(src,dst):
+            if Path(dst)==manager.repo/updater.BUILT_DLL:
+                raise PermissionError("fixture locked file")
+            return replace(src,dst)
+        with mock.patch.object(os,"replace",side_effect=locked):
+            self.assertEqual(manager.update(force=True)["state"],"native_in_use")
+        self.assertEqual(dll.read_bytes(),b"old")
+        self.assertEqual(git(manager.repo,"rev-parse","HEAD"),self.old)
+        self.assertFalse((manager.repo/updater.BUILT_DLL).parent.exists())
+        self.assertEqual(manager.update()["state"],"cached")
+        self.clock+=301
+        self.upstream.rename(self.tmp/"now offline")
+        self.assertEqual(manager.update()["revision"],tip)
+        self.assertEqual((manager.repo/updater.BUILT_DLL).read_bytes(),b"new")
+
+    def test_user_sdk_override_is_validated_and_reused_without_path_changes(self):
+        manager=self.manager
+        exe=self.tmp/("dotnet.exe" if os.name=="nt" else "dotnet")
+        exe.write_bytes(b"fixture")
+        exe.chmod(0o700)
+        def version(stdout):
+            return subprocess.CompletedProcess([],0,stdout,b"")
+        with mock.patch.object(subprocess,"run",return_value=version(b"8.0.400 [older]")):
+            with self.assertRaises(updater.UpdateError):
+                manager.remember_sdk(exe)
+        self.assertFalse((manager.root/"dotnet.json").exists())
+        with mock.patch.object(subprocess,"run",return_value=version(b"8.0.400 [older]\n10.0.404 [sdk]")) as sdk:
+            self.assertEqual(manager.remember_sdk(exe),str(exe))
+            self.assertEqual(sdk.call_args.args[0],[str(exe),"--list-sdks"])
+        other=updater.ManagedInstall(manager.root)
+        with mock.patch.object(updater,"_sdk_build") as build:
+            other._build("project","output")
+            build.assert_called_once_with("project","output",str(exe))
+        exe.unlink()
+        with self.assertRaises(updater.UpdateError):
+            other._build("project","output")
+
+    def test_cli_auto_respects_scope_and_interval_and_install_passes_app(self):
+        def run(args):
+            out=io.StringIO()
+            with mock.patch.object(sys,"argv",["maa_skill_update.py",*args]),contextlib.redirect_stdout(out):
+                self.assertEqual(updater.main(),0)
+            return json.loads(out.getvalue())
+        with mock.patch.object(updater,"is_managed",return_value=False):
+            self.assertEqual(run(["auto"])["state"],"unmanaged")
+        with mock.patch.object(updater,"ManagedInstall",return_value=self.manager), \
+             mock.patch.object(updater,"is_managed",return_value=True):
+            with mock.patch.object(self.manager,"git",side_effect=AssertionError("auto must respect 24h")):
+                self.assertEqual(run(["auto"])["state"],"cached")
+            bind=mock.Mock(return_value={"state":"pending"})
+            with mock.patch.dict(sys.modules,{"maa_install_binding":types.SimpleNamespace(bind_for_install=bind)}):
+                self.assertEqual(run(["install","--app","explicit-app"])["app_registration"]["state"],"pending")
+                bind.assert_called_once_with("explicit-app")
+
+    def test_dev_bootstrap_does_not_check_or_write(self):
+        with mock.patch.object(updater, "_root", return_value=self.tmp/"other"), \
+             mock.patch.object(updater.ManagedInstall, "update", side_effect=AssertionError("dev checkout must not sync")):
+            self.assertFalse(updater.is_managed())
+            self.assertEqual(updater.bootstrap()["state"], "unmanaged")
+            with updater.execution_guard():
+                pass
+        self.assertFalse((self.tmp/"other").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

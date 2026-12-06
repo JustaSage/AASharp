@@ -23,7 +23,8 @@ Apple Silicon、macOS 14 及以上可使用下方构建脚本生成本地开发�
 有完整 Xcode 的 Mac 可从 Skill 根目录执行下方命令。脚本下载并校验固定源码、头文件与运行包，在临时目录按本机架构构建。目标必须尚不存在。已有对应源码时也能用 `bridge/macos/apply.py <源码目录> --check` 做只读核对，再对临时副本应用。
 
 ```sh
-python3 bridge/macos/build.py --output "$PWD/MAA-Bridge.app"
+mkdir -p "$HOME/Applications"
+python3 bridge/macos/build.py --output "$HOME/Applications/MAA-Bridge.app"
 ```
 
 安卓模拟器使用 GUI 配置的地址和应用内 ADB。若无法判断要开哪一个模拟器，在启动 GUI 的环境中设置 MAA_EMULATOR 为指定模拟器 .app 的绝对路径。账号识别优先使用包内 arm64 的 MAAVision 和系统 Vision，缺少可执行文件时才使用本机 Swift 工具链。可用 `python3 bridge/macos/build_vision.py` 从 scripts/accounts.py 的内嵌源码重建。PlayCover 可使用 GUI 现有日常，但不走安卓 ADB 全账号采集。详情见 [原生版说明](manual/06-macos.md)。
@@ -45,7 +46,7 @@ python3 scripts/maa_agent.py plan '{"scope":"current"}'
 {"mcpServers":{"maa-gui":{"command":"/absolute/path/to/python3","args":["/absolute/path/to/maa-arknights-assistant/scripts/mcp_server.py"]}}}
 ```
 
-只有明确需要自动打开 GUI 时，才在宿主环境中设置 MAA_GUI_EXE 指向 Windows MAA.exe 或 Mac 桥接版 .app。普通版已打开时先处理现有实例，不重复开。设置 MAA_BRIDGE_DIR 时两边必须一致，Mac 沙盒还必须可访问该目录。Windows 默认目录为用户主目录下的 .maa-gui-bridge，Mac 默认为 ~/Library/Containers/com.hguandl.MeoAsstMac/Data/.maa-gui-bridge。使用当前用户私有目录，不放在共享盘、同步盘或网络文件夹。该目录允许同一用户进程控制游戏，可能含本地截图和回执，只接入可信 Agent。
+首次安装按[安装指南](https://github.com/JustaSage/maa-skill/blob/main/INSTALL.md)登记当前用户的 `MAA_SKILL_APP_PATH`。已打开的宿主也会重新读取登记。旧配置 `MAA_GUI_EXE` 只在尚未登记时作为启动备选。普通版已打开时先处理现有实例，不重复开。设置 MAA_BRIDGE_DIR 时两边必须一致，Mac 沙盒还必须可访问该目录。Windows 默认目录为用户主目录下的 .maa-gui-bridge，Mac 默认为 ~/Library/Containers/com.hguandl.MeoAsstMac/Data/.maa-gui-bridge。使用当前用户私有目录，不放在共享盘、同步盘或网络文件夹。该目录允许同一用户进程控制游戏，可能含本地截图和回执，只接入可信 Agent。
 
 上游资料见 [Windows 桌面版源码](https://github.com/MaaAssistantArknights/MaaAssistantArknights/tree/v6.23.3/src/MaaWpfGui)、[Mac GUI 源码](https://github.com/MaaAssistantArknights/MaaMacGui/tree/55ebcaf0f32be2df64b28405eed1bb4f6218fa34) 和 [官方远控协议](https://docs.maa.plus/zh-cn/protocol/remote-control-schema.html)。本项目没有把远控 SUCCESS 当成真实任务结果。
 

@@ -11,6 +11,8 @@ description: 在 Windows、macOS 协助安装 MAA、模拟器和明日方舟，�
 
 玩家要安装、首次接入或补齐环境时，执行[新电脑和缺件环境配置](references/environment.md)。先盘点并复用已有软件，代做下载、安装、启动和验证。只在目标服或设备确实有歧义、系统需要本人授权或游戏需要本人登录时打断玩家。普通的状态查询或临时断连依旧走下面的只读诊断流程。
 
+首次接入时用 `scripts/maa_app_path.py register` 登记实际应用。之后以当前用户的 `MAA_SKILL_APP_PATH` 为准。托管 Skill 在使用时自动更新，AI 无需定期查询 GitHub。每次 `start` 还会自动读取 MAA 本体和资源的更新日志，返回 `updates.program` 和 `updates.resources`。正常提交无需再调用 `updates` 或读取日志。`unknown` 表示缺少近期明确记录，按原任务继续，不要为此轮询。`update_in_progress` 表示这次没有提交，请等 MAA 完成更新后再执行。
+
 如果已经接入 MCP，使用 `maa_<操作>`。否则执行 `python3 "<本文件所在目录>/scripts/maa_agent.py" 操作 'JSON'`，Windows 也可用 `py -3`。输入也可用 `-` 从标准输入读取 UTF-8 JSON。用参数数组传值，不把玩家原话拼成 shell 命令。无参数时省略 JSON。不要让玩家手写命令。
 
 - 不了解的功能、平台差异、错误码，先用 `docs {"query":"…"}` 查内置 [MAA 手册](references/manual/00-index.md)。仍不确定时沿结果的官方链接查对应版本，搜索仅用通用词。查不到参数时不要试填或修改用户文件。

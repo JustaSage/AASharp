@@ -1,11 +1,13 @@
 """Protocol and policy tests. Never opens an actual GUI or emulator."""
 import json
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from threading import Barrier, Event
 import unittest
 from unittest.mock import Mock, patch
 
@@ -15,6 +17,108 @@ import maa_agent as agent
 
 
 class Tools(unittest.TestCase):
+    def test_shared_app_must_match_bridge_on_both_platforms(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d).resolve()
+            for platform,app,actual in [("windows",folder/"MAA.exe",folder),
+                                        ("macos",folder/"MAA.app",folder/"MAA.app/Contents/Resources")]:
+                s={"platform":platform,"maa_dir":str(actual)}
+                self.assertIs(agent.verified_app(s,app),s)
+                for wrong in (dict(s,maa_dir=str(folder/"other")),dict(s,maa_dir=""),dict(s,maa_dir="relative")):
+                    with self.subTest(platform=platform), patch.object(agent,"get_app_path",return_value=app), \
+                         patch.object(agent,"rpc",return_value=wrong) as rpc, patch.object(agent,"launch_app") as launch:
+                        with self.assertRaisesRegex(ValueError,"MAA_SKILL_APP_PATH"):
+                            agent.connected(True)
+                        launch.assert_not_called()
+                        rpc.assert_called_once_with("status",timeout=2)
+
+    def test_offline_launch_prefers_registration_and_checks_for_running_gui(self):
+        with tempfile.TemporaryDirectory() as d:
+            app=Path(d)/"registered"/"MAA.exe"
+            with patch.dict(os.environ,{"MAA_GUI_EXE":str(Path(d)/"old"/"MAA.exe")}), \
+                 patch.object(agent,"get_app_path",return_value=app), patch.object(agent,"HOME",Path(d)), \
+                 patch.object(agent,"rpc",side_effect=TimeoutError), patch.object(agent,"gui_running") as running, \
+                 patch.object(agent,"launch_app",return_value="launched") as launch:
+                running.return_value=True
+                with self.assertRaisesRegex(ValueError,"第二个实例"):
+                    agent.connected(True)
+                launch.assert_not_called()
+                running.return_value=False
+                self.assertEqual(agent.connected(True),"launched")
+                launch.assert_called_once_with(app.resolve(),app)
+
+    def test_updates_offline_uses_registration_without_launching(self):
+        with tempfile.TemporaryDirectory() as d:
+            app=Path(d)/"MAA.exe"
+            states={"program":"unknown","resources":"latest"}
+            with patch.object(agent,"get_app_path",return_value=app), patch.object(agent,"DIR",Path(d)), \
+                 patch.object(agent,"rpc",side_effect=TimeoutError), patch.object(agent,"launch_app") as launch, \
+                 patch.object(agent,"check_updates",return_value=states) as check:
+                self.assertEqual(agent.dispatch("updates",{}),{"ok":True,"updates":states})
+                check.assert_called_once_with({"platform":"windows","maa_dir":str(app.parent)},cache_dir=Path(d))
+                launch.assert_not_called()
+
+    def test_concurrent_agent_launches_reuse_one_gui(self):
+        with tempfile.TemporaryDirectory() as d:
+            app=Path(d)/"MAA.exe"
+            gui={"platform":"windows","maa_dir":d,"pid":456}
+            initial_requests=Barrier(2)
+            running=Event()
+            def status(action,timeout):
+                self.assertEqual(action,"status")
+                if timeout==2:
+                    initial_requests.wait(timeout=3)
+                    raise TimeoutError
+                if not running.is_set():
+                    raise TimeoutError
+                return gui
+            def start(path,shared):
+                self.assertEqual(path,shared)
+                running.set()
+                return gui
+            with patch.object(agent,"HOME",Path(d)), patch.object(agent,"get_app_path",return_value=app), \
+                 patch.object(agent,"rpc",side_effect=status), patch.object(agent,"gui_running",side_effect=running.is_set), \
+                 patch.object(agent,"launch_app",side_effect=start) as launch, ThreadPoolExecutor(max_workers=2) as pool:
+                futures=[pool.submit(agent.connected,True) for _ in range(2)]
+                self.assertEqual([f.result(timeout=8) for f in futures],[gui,gui])
+                launch.assert_called_once_with(app.resolve(),app)
+
+    def test_update_gate_only_blocks_recent_in_progress(self):
+        s={"idle":True,"platform":"windows","maa_dir":"unused","client":"Official","pid":1,"tasks":[
+            {"type":"Award","enabled":True,"settings":{}}]}
+        for program,resource,blocked in [("in_progress","latest",True),("latest","in_progress",True),
+                                         ("available","failed",False),("unknown","unknown",False)]:
+            states={"program":program,"resources":resource}
+            with self.subTest(states=states),tempfile.TemporaryDirectory() as d, \
+                 patch.object(agent,"DIR",Path(d)), patch.object(agent,"JOB",Path(d)/"workflow.json"), \
+                 patch.object(agent,"connected",return_value=s), patch.object(agent,"check_updates",return_value=states) as check, \
+                 patch.object(agent.sp,"Popen") as worker:
+                result=agent.submit({"task":"Award"})
+                self.assertEqual(result["updates"],states)
+                self.assertEqual(result["ok"],not blocked)
+                check.assert_called_once_with(s,cache_dir=Path(d))
+                if blocked:
+                    self.assertEqual(result["state"],"update_in_progress")
+                    self.assertFalse(agent.JOB.exists())
+                    worker.assert_not_called()
+                else:
+                    self.assertEqual(agent.current()["updates"],states)
+                    worker.assert_called_once()
+
+    def test_stop_rejects_another_app_without_cancelling_local_job(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(agent,"DIR",Path(d)),patch.object(agent,"JOB",Path(d)/"workflow.json"):
+            job={"id":"a"*32,"state":"task"}
+            agent.atomic(agent.JOB,job)
+            with patch.object(agent,"connected",side_effect=ValueError("MAA 不一致")), patch.object(agent,"rpc") as rpc:
+                with self.assertRaises(ValueError):
+                    agent.dispatch("stop",{})
+                self.assertFalse(agent.stop_path(job).exists())
+                rpc.assert_not_called()
+            with patch.object(agent,"connected",side_effect=TimeoutError):
+                with self.assertRaises(TimeoutError):
+                    agent.dispatch("stop",{})
+                self.assertTrue(agent.stop_path(job).exists())
+
     def test_atomic_replace_retries_only_windows_contention(self):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/"workflow.json"

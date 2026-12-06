@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """Control the player's *existing GUI*. This process never loads MaaCore."""
+if __name__=="__main__":
+    from maa_runtime_entry import prepare_cli
+    prepare_cli()
+
 import argparse
 import contextlib
 import json
@@ -17,13 +21,14 @@ import uuid
 sys.dont_write_bytecode = True
 import accounts
 import knowledge
+from maa_app_path import get_app_path
 
 SKILL = Path(__file__).resolve().parents[1]
 HOME = Path.home()
 MAC = HOME / "Library/Containers/com.hguandl.MeoAsstMac/Data/.maa-gui-bridge"
 DIR = Path(os.getenv("MAA_BRIDGE_DIR") or (MAC if sys.platform=="darwin" and (MAC.is_dir() or not (HOME/".maa-gui-bridge").is_dir()) else HOME/".maa-gui-bridge")).expanduser().resolve()
 JOB = DIR / "workflow.json"
-ACTIONS = ("doctor","status","settings","configure","plan","start","stop","shutdown","accounts","docs","diagnose","repair","catalog","wait_event")
+ACTIONS = ("doctor","status","settings","configure","plan","start","stop","shutdown","accounts","docs","diagnose","repair","catalog","wait_event","updates")
 TASKS = ("StartUp","Fight","Mall","Infrast","Recruit","Award","Roguelike")
 ACTIVE = ("queued","preparing","scanning","syncing","switch","remaining","daily","task","stopping")
 BOOL = set("IsEnable AccountSwitchEnabled EnableTimesLimit UseMedicine UseExpiringMedicine UseStone EnableTargetDrop UseWeeklySchedule UseOptionalStage UseExpedited RefreshLevel3 ForceRefresh Level3RecruitmentPermitReserveEnabled Level3Choose Level4Choose Level5Choose Level6Choose DormTrustEnabled SendClue ReceptionClueExchange OriginiumShardAutoReplenishment ContinueTraining Shopping CreditFight VisitFriends OnlyBuyDiscount ReserveMaxCredit ShoppingIgnoreBlackListWhenFull Award Mail SignInEvent Orundum Mining FreeGacha Investment".split())
@@ -36,6 +41,12 @@ STR = {"AccountName","DropId","FirstList","BlackList","Squad","Roles","UsesOfDro
 def require(value, message):
     if not value:
         raise ValueError(message)
+
+
+def check_updates(snapshot, *, cache_dir):
+    # Status polling and unrelated tools never need to load the log reader.
+    from maa_updates import check_updates as read_updates
+    return read_updates(snapshot,cache_dir=cache_dir)
 
 
 def atomic(path, value):
@@ -66,9 +77,9 @@ def read(path, default=None):
 
 
 @contextlib.contextmanager
-def lock():
-    DIR.mkdir(0o700,parents=True,exist_ok=True)
-    with (DIR/"workflow.lock").open("a+b") as f:
+def file_lock(path):
+    path.parent.mkdir(0o700,parents=True,exist_ok=True)
+    with path.open("a+b") as f:
         if os.name=="nt":
             import msvcrt
             if not f.tell():
@@ -80,6 +91,10 @@ def lock():
             import fcntl
             fcntl.flock(f,fcntl.LOCK_EX)
         yield
+
+
+def lock():
+    return file_lock(DIR/"workflow.lock")
 
 
 def rpc(action, timeout=8, **kwargs):
@@ -103,14 +118,60 @@ def rpc(action, timeout=8, **kwargs):
         res.unlink(missing_ok=True)
 
 
+def verified_app(s, shared):
+    """The GUI reports its actual application directory, independent of the caller's environment."""
+    if shared is None:
+        return s
+    folder=s.get("maa_dir")
+    require(isinstance(folder,str) and bool(folder) and Path(folder).is_absolute(),
+            "桥接未能证明当前应用是 MAA_SKILL_APP_PATH 登记的 MAA")
+    platform=s.get("platform")
+    expected=(shared.parent if platform=="windows" and shared.name.lower()=="maa.exe" else
+              shared/"Contents"/"Resources" if platform=="macos" and shared.suffix.lower()==".app" else None)
+    require(expected is not None and Path(folder).resolve()==expected.resolve(),
+            "当前桥接与 MAA_SKILL_APP_PATH 登记的 MAA 不一致，未操作或启动另一实例")
+    return s
+
+
+def gui_running():
+    """Don't start another GUI just because a running ordinary/busy copy cannot answer IPC."""
+    if sys.platform=="win32":
+        import ctypes
+        session=ctypes.c_ulong()
+        if not ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(),ctypes.byref(session)):
+            raise OSError("无法确认当前 Windows 会话，未启动 MAA")
+        tool=Path(os.environ["SystemRoot"])/"System32"/"tasklist.exe"
+        args=[str(tool),"/NH","/FO","CSV","/FI","IMAGENAME eq MAA.exe","/FI",f"SESSION eq {session.value}"]
+        rows=sp.check_output(args,stdin=sp.DEVNULL,stderr=sp.DEVNULL,timeout=8,creationflags=sp.CREATE_NO_WINDOW)
+        return any(row.lower().startswith(b'"maa.exe",') for row in rows.splitlines())
+    if sys.platform=="darwin":
+        rows=sp.check_output(["/bin/ps","-U",str(os.getuid()),"-o","comm="],stdin=sp.DEVNULL,
+                             stderr=sp.DEVNULL,timeout=8,text=True,errors="replace")
+        return any(Path(row.strip()).name in ("MAA","MaaMacGui","MeoAsstMac") for row in rows.splitlines())
+    return False
+
+
 def connected(launch=False):
+    shared=get_app_path()
     try:
-        return rpc("status",timeout=2)
+        return verified_app(rpc("status",timeout=2),shared)
     except TimeoutError:
-        exe=os.getenv("MAA_GUI_EXE")
+        exe=shared or os.getenv("MAA_GUI_EXE")
         if not launch or not exe:
             raise
-    gui=Path(exe).expanduser().resolve()
+    # Agent installations and custom mailboxes all share this user's launch lock.
+    with file_lock(HOME/".maa-skill"/"launch.lock"):
+        latest=get_app_path()
+        require(latest==shared,"共享 MAA 路径在启动期间发生变化，未启动程序")
+        try:
+            return verified_app(rpc("status",timeout=1),shared)
+        except TimeoutError:
+            pass
+        require(not gui_running(),"当前会话已有 MAA 进程，但桥接未响应。未启动第二个实例")
+        return launch_app(Path(exe).expanduser().resolve(), shared)
+
+
+def launch_app(gui, shared):
     if os.name=="nt" and gui.name.lower()=="maa.exe" and gui.is_file():
         hook=SKILL/"bridge/windows/MaaGuiBridge.dll"
         require(hook.is_file() and (gui.parent/"MAA.dll").is_file(),"缺少 MAA.dll 或 MaaGuiBridge.dll")
@@ -120,11 +181,11 @@ def connected(launch=False):
     elif sys.platform=="darwin" and gui.suffix==".app" and gui.is_dir():
         sp.run(["/usr/bin/open",str(gui)],check=True,timeout=10)
     else:
-        raise ValueError("MAA_GUI_EXE 应指向支持桥接的桌面应用")
+        raise ValueError("已登记的 MAA 路径或 MAA_GUI_EXE 应指向支持桥接的桌面应用")
     for _ in range(12):
         try:
-            return rpc("status",timeout=2)
-        except (TimeoutError, ValueError):
+            return verified_app(rpc("status",timeout=2),shared)
+        except TimeoutError:
             time.sleep(.5)
     raise TimeoutError("GUI 未连接，请检查是否有普通版已运行或启动时出现弹窗")
 
@@ -398,10 +459,14 @@ def submit(p):
         require(not active(),"已有任务未结束，请检查 status")
         s=connected(True)
         preview=safe_plan(s,p)
+        updates=check_updates(s,cache_dir=DIR)
+        if "in_progress" in updates.values():
+            return {"ok":False,"state":"update_in_progress","updates":updates,
+                    "error":"MAA 本体或资源更新正在进行，任务未提交。请在更新结束后再执行"}
         store=EventStore(DIR)
         cursor=store.latest()
         job={"id":uuid.uuid4().hex,"state":"queued","scope":preview["scope"],"completed":[],
-             "target":identity(s),"request":p,"created":time.time()}
+             "target":identity(s),"request":p,"updates":updates,"created":time.time()}
         atomic(JOB,job)
         flags={"creationflags":sp.CREATE_NEW_PROCESS_GROUP|sp.DETACHED_PROCESS} if os.name=="nt" else {"start_new_session":True}
         try:
@@ -412,7 +477,7 @@ def submit(p):
             atomic(JOB,failed)
             terminal_event(store,failed)
             raise
-        return {"ok":True,"id":job["id"],"state":"queued","plan":preview,"event_cursor":cursor}
+        return {"ok":True,"id":job["id"],"state":"queued","plan":preview,"event_cursor":cursor,"updates":updates}
 
 
 def workflow(key):
@@ -443,7 +508,7 @@ def workflow(key):
             raise InterruptedError("已请求停止，未继续下一项")
     def check():
         cancel()
-        s=rpc("status")
+        s=verified_app(rpc("status"),get_app_path())
         require(identity(s)==job["target"],"GUI 实例、配置或设备发生变化，暂停后续操作")
         safe_plan(s,p)
         return s
@@ -527,6 +592,7 @@ def workflow(key):
             report=diagnosis(s,job["created"])
             if report.get("repair")=="reconnect" and not stop_path(job).exists() and identity(s)==job["target"]:
                 try:
+                    verified_app(s,get_app_path())
                     emulator(s,cancel)
                     report["recovery"]="已确认指定模拟器重新在线，未重跑可能已消耗资源的任务"
                 except Exception as recovery_error:
@@ -549,6 +615,17 @@ def dispatch(action,p):
     if action=="docs":
         require(set(p)=={"query"} and isinstance(p["query"],str) and 0<len(p["query"].strip())<=160,"请提供 query")
         return knowledge.search(p["query"])
+    if action=="updates":
+        require(not p,"此操作不需要参数")
+        shared=get_app_path()
+        try:
+            s=verified_app(rpc("status",timeout=2),shared)
+        except TimeoutError:
+            if shared is None:
+                raise
+            s=({"platform":"windows","maa_dir":str(shared.parent)} if shared.suffix.lower()==".exe" else
+               {"platform":"macos","maa_dir":str(shared/"Contents"/"Resources")})
+        return {"ok":True,"updates":check_updates(s,cache_dir=DIR)}
     if action=="start":
         return submit(p)
     if action=="shutdown":
@@ -595,9 +672,16 @@ def dispatch(action,p):
     require(not p,"此操作不需要参数")
     if action=="stop":
         j=current()
+        try:
+            s=connected()
+        except TimeoutError:
+            # Preserve a stop request if the bridge went offline. A positively
+            # identified *different* GUI must not cause cancellation here.
+            if active():
+                stop_path(j).touch()
+            raise
         if active():
             stop_path(j).touch()
-        s=connected()
         if not s["idle"] and (j["state"] not in ACTIVE or s["run"].get("id")==j.get("receipt")):
             rpc("stop",pid=s["pid"])
         return {"ok":True,"state":"stopping" if not s["idle"] or active() else "idle"}

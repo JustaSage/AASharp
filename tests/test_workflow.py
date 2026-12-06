@@ -31,7 +31,8 @@ while not (root/"quit").exists():
         if path.name in seen: continue
         try:
             request=json.loads(path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
+        except (FileNotFoundError, PermissionError):
+            # Another client may already be deleting an answered status request on Windows.
             continue
         seen.add(path.name)
         key=request["id"]
@@ -126,8 +127,32 @@ else:
 '''
 
 
-# Windows cannot execute a shebang. Both the CLI and its detached worker load
-# this test-only shim via PYTHONPATH. Redirect only our temporary adb.exe.
+# Both the CLI and its detached worker load this test-only shim via PYTHONPATH.
+SHARED_PATH_SHIM = r'''
+import os, sys, types
+from pathlib import Path
+import maa_app_path
+
+# Process-local injection only. Never read or change the player's persisted
+# MAA location while exercising the CLI or its detached child.
+fixture = Path(os.environ["MAA_BRIDGE_DIR"])
+maa_app_path.get_app_path = lambda: fixture / "gui" / "MAA.exe"
+# Do not inspect or update the installation under test. The managed
+# installation lifecycle has its own coverage outside this GUI fixture.
+runtime_entry=types.ModuleType("maa_runtime_entry")
+runtime_entry.prepare_cli=lambda: None
+sys.modules["maa_runtime_entry"]=runtime_entry
+if os.getenv("COUNT_FIXTURE_UPDATE_CHECKS"):
+    import maa_updates
+    real_check = maa_updates.check_updates
+    def count_check(*args, **kwargs):
+        with (fixture/"update-checks").open("a",encoding="utf-8") as f:
+            print("checked", file=f)
+        return real_check(*args, **kwargs)
+    maa_updates.check_updates = count_check
+'''
+
+# Windows cannot execute a shebang. Redirect only our temporary adb.exe.
 WINDOWS_SHIM = r'''
 import os, subprocess, sys
 from pathlib import Path
@@ -160,11 +185,15 @@ class WorkflowTest(unittest.TestCase):
         self.env = {**os.environ, "MAA_BRIDGE_DIR": str(self.folder), "MAA_GUI_EXE": "",
                     "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
         self.env["PATH"] = str(self.folder) + os.pathsep + self.env.get("PATH", "")
+        self.env["PYTHONPATH"] = os.pathsep.join((str(self.folder),str(CLI.parent)))
+        (self.folder/"sitecustomize.py").write_text(
+            SHARED_PATH_SHIM + (WINDOWS_SHIM if os.name=="nt" else ""), encoding="utf-8")
+        (self.folder/"gui").mkdir()
+        for name in ("MAA.exe","MAA.dll"):
+            (self.folder/"gui"/name).touch()
         if os.name == "nt":
             (self.folder / "adb.exe").touch()  # Resolved by shutil.which in the CLI.
             (self.folder / "fake_adb.py").write_text(ADB, encoding="utf-8")
-            (self.folder / "sitecustomize.py").write_text(WINDOWS_SHIM, encoding="utf-8")
-            self.env["PYTHONPATH"] = str(self.folder)
         else:
             (self.folder / "adb").write_text("#!/usr/bin/env python3\n" + ADB, encoding="utf-8")
             (self.folder / "adb").chmod(0o700)
@@ -201,19 +230,23 @@ class WorkflowTest(unittest.TestCase):
         self.open_gui(mode)
         result = self.call("start", {"scope": scope})
         self.assertEqual(result["state"], "queued")
+        self.assertEqual(result["updates"], {"program": "unknown", "resources": "unknown"})
         deadline = time.monotonic() + 45
         while time.monotonic() < deadline:
             self.assertIsNone(self.gui.poll(), "GUI stub terminated")
             current = self.call("status")
             job = current["workflow"]
             self.assertEqual(job["id"], result["id"])
+            self.assertEqual(job["updates"],result["updates"])
             if job["state"] in ("completed", "failed", "needs_attention", "stopped"):
                 return job, self.log("gui")
             time.sleep(.1)
         self.fail("workflow did not finish: " + repr(job))
 
     def test_all_accounts_boot_discover_sync_switch_and_run(self):
+        self.env["COUNT_FIXTURE_UPDATE_CHECKS"]="1"
         job, events = self.execute()
+        self.assertEqual((self.folder/"update-checks").read_text().splitlines(),["checked"])
         self.assertEqual(job["state"], "completed", job)
         self.assertEqual(job["completed"], [1, 2])
         self.assertEqual([e["action"] for e in events], ["emulator", "sync"] + ["start"] * 4)

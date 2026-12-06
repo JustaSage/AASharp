@@ -58,7 +58,8 @@ def windows_hints(env):
     return found
 
 
-def inventory(maa=None, mumu=None, adb=None, *, platform=None, env=None, home=None, hints=None, which=None):
+def inventory(maa=None, mumu=None, adb=None, *, platform=None, env=None, home=None, hints=None, which=None,
+              registered_maa=None):
     platform = sys.platform if platform is None else platform
     env = os.environ if env is None else env
     home = Path.home() if home is None else Path(home)
@@ -66,10 +67,10 @@ def inventory(maa=None, mumu=None, adb=None, *, platform=None, env=None, home=No
     result = {"platform": platform}
     candidates = {k: [] for k in ("maa", "mumu", "adb")}
     sources = {k: [] for k in candidates}
-    explicit = {"maa": maa, "mumu": mumu, "adb": adb}
+    explicit = {"maa": registered_maa or maa, "mumu": mumu, "adb": adb}
 
     def add(kind, source, paths):
-        if explicit[kind] and source != "explicit":
+        if explicit[kind] and source not in ("explicit", "MAA_SKILL_APP_PATH"):
             return
         if source not in sources[kind]:
             sources[kind].append(source)
@@ -81,7 +82,7 @@ def inventory(maa=None, mumu=None, adb=None, *, platform=None, env=None, home=No
                 "mumu": MUMU_EXE if win else MAC_MUMU}
     for k in candidates:
         if explicit[k]:
-            add(k, "explicit", [explicit[k]])
+            add(k, "MAA_SKILL_APP_PATH" if k == "maa" and registered_maa else "explicit", [explicit[k]])
     add("maa", "MAA_GUI_EXE", [env.get("MAA_GUI_EXE")])
     add("mumu", "MAA_EMULATOR", [env.get("MAA_EMULATOR")])
     if win:
@@ -102,7 +103,10 @@ def inventory(maa=None, mumu=None, adb=None, *, platform=None, env=None, home=No
     for k in appnames:
         paths = []
         for p in candidates[k]:
-            if win:
+            if k == "maa" and registered_maa:
+                # The user registration has already validated even renamed app bundles.
+                paths.append(p)
+            elif win:
                 parents = ("",) if k == "maa" else ("", "nx_main", "shell", "EmulatorShell")
                 options = ([p] if p.name.lower() in {v.lower() for v in appnames[k]} else
                            [p / parent / n for parent in parents
@@ -211,10 +215,21 @@ def main():
     args = parser.parse_args()
     if args.serial is not None and (not args.probe_adb or not args.serial.strip() or any(c.isspace() for c in args.serial)):
         parser.error("--serial requires --probe-adb and a nonempty exact serial with no whitespace")
-    report = inventory(args.maa, args.mumu, args.adb)
+    from maa_app_path import get_app_path
+    try:
+        shared = get_app_path()
+    except (OSError, ValueError) as exc:
+        print(json.dumps({"ok": False, "shared_app": "invalid", "error": str(exc)}, ensure_ascii=True))
+        return 1
+    if shared and args.maa and Path(args.maa).expanduser().resolve() != shared:
+        print(json.dumps({"ok": False, "shared_app": "conflict",
+                          "error": "候选路径与当前用户已登记的 MAA 不一致，未切换应用。"}, ensure_ascii=True))
+        return 1
+    report = inventory(args.maa, args.mumu, args.adb, registered_maa=shared)
+    report["shared_app"] = "configured" if shared else "unset"
     check_device(report, args.probe_adb, args.serial)
     print(json.dumps(report, ensure_ascii=True, indent=2))
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

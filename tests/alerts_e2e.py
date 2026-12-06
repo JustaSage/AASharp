@@ -71,10 +71,14 @@ def fake_gui(folder):
 class Client:
     def __init__(self, folder):
         self.inbox = queue.Queue()
+        # The simulated GUI must never acquire or depend on the user's real registration.
+        (folder / "sitecustomize.py").write_text(
+            "import sys, types\nm = types.ModuleType('maa_app_path')\n"
+            "m.get_app_path = lambda: None\nsys.modules['maa_app_path'] = m\n", encoding="utf-8")
         self.proc = subprocess.Popen(
             [sys.executable, "-B", str(SERVER)], encoding="utf-8", stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, env=dict(os.environ, MAA_BRIDGE_DIR=str(folder), MAA_GUI_EXE="",
-                                            MAA_STALL_SECONDS="30", PYTHONUTF8="1"), bufsize=1)
+                                            MAA_STALL_SECONDS="30", PYTHONPATH=str(folder), PYTHONUTF8="1"), bufsize=1)
         def read():
             for line in self.proc.stdout:
                 self.inbox.put(json.loads(line))
