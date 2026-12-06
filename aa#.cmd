@@ -1,4 +1,5 @@
 @echo off
+@rem SPDX-License-Identifier: CC0-1.0
 setlocal DisableDelayedExpansion
 where.exe py.exe >nul 2>nul
 if errorlevel 1 goto python

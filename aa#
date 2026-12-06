@@ -1,2 +1,3 @@
 #!/bin/sh
+# SPDX-License-Identifier: CC0-1.0
 exec python3 -B "$(dirname "$0")/maa-arknights-assistant/scripts/maa_agent.py" "$@"

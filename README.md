@@ -4,7 +4,7 @@ AA# 让玩家直接对 AI 说“清一下日常”“所有账号都清一下日
 
 **当前是预览版，适配 MAA v6.23.3。** 这是独立的社区项目。真实账号轮换仍需在模拟器上验证。建议先查设置、预览计划，再试单号。
 
-AA 取自 MaaArknightsAssistant，`#` 的灵感来自 LeagueSharp（L#）。
+AA 取自 MaaArknightsAssistant，`#` 的灵感来自 LeagueSharp（L#）。AA# 的独立原创代码和文档采用 [CC0-1.0](LICENSE)。桌面桥接、上游材料和第三方组件的许可见[按文件划分的许可说明](maa-arknights-assistant/references/licensing.md)。
 
 ## 快速开始
 
@@ -66,4 +66,4 @@ CLI 提交的工作流会在后台自行检测。只用 CLI 且要观察从 GUI 
 - [Python 入口](maa-arknights-assistant/scripts/maa_agent.py) · [MCP 服务](maa-arknights-assistant/scripts/mcp_server.py) · [WPF 钩子](maa-arknights-assistant/bridge/windows/StartupHook.cs) · [Swift 桥接](maa-arknights-assistant/bridge/macos/MaaGUIBridge.swift)
 - 基础测试使用 `python3 -B -m unittest discover -s tests -v`。Mac 可设置 `MAA_TEST_VISION=1` 检查合成画面的离线 OCR。执行 `MAA_MAC_INTEGRATION=1 python3 tests/test_macos_bridge.py` 会下载固定版本的源码与运行库、构建隔离的 GUI 模型，使用模拟设备回调。Windows 的 .NET 测试步骤见[可选的 GitHub Actions 示例](tests/check.yml.example)。当前仓库未启用自动工作流。
 - Windows 与 macOS 适配的是两套不同的官方 GUI。普通版启动后不能直接附加本项目。上游升级后需要重新核对接口并构建。
-- 项目使用 [AGPL-3.0](LICENSE)。上游和第三方组件的来源与许可见[版本和源码](maa-arknights-assistant/references/setup.md#版本和源码)。
+- 复用文件请查看[许可范围](maa-arknights-assistant/references/licensing.md)。构建所用的 MAA 版本、源码和第三方依赖列在[版本和源码](maa-arknights-assistant/references/setup.md#版本和源码)。

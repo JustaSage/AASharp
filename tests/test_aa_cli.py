@@ -63,6 +63,27 @@ class CommandTest(unittest.TestCase):
         self.assertTrue(result["path"].endswith(".cmd"))
         proc = subprocess.run([result["path"], "plan", "-"], input=b'{"a":"b & c"}', capture_output=True)
         self.assertEqual(json.loads(proc.stdout), [42, ["plan", "-"], '{"a":"b & c"}'])
+        self.assertNotIn("launcher_license", result)
+
+    @unittest.skipUnless(os.name == "nt", "Windows native launcher")
+    def test_windows_launcher_notice_preserves_existing_exe_and_unrelated_sidecar(self):
+        with patch.object(cli, "_windows_exe", return_value=b"existing native launcher"):
+            self.bin.mkdir(parents=True)
+            exe = self.bin / "aa#.exe"
+            exe.write_bytes(b"existing native launcher")
+            before = exe.stat().st_mtime_ns
+            result = cli.install_cli(self.skill, self.bin)
+            sidecar = Path(result["launcher_license"])
+            source = SCRIPTS.parent / "references/notices/SimpleLauncher.txt"
+            self.assertEqual(sidecar.parent, self.bin)
+            self.assertEqual(sidecar.read_bytes(), source.read_bytes())
+            self.assertIn("Vinay Sajip", sidecar.read_text(encoding="ascii"))
+            self.assertEqual(exe.stat().st_mtime_ns, before)
+            sidecar.write_text("user's file", encoding="ascii")
+            again = cli.install_cli(self.skill, self.bin)
+            self.assertEqual(again["state"], "installed")
+            self.assertEqual(again["launcher_license"], str(source))
+            self.assertEqual(sidecar.read_text(encoding="ascii"), "user's file")
 
     @unittest.skipUnless(os.name == "nt" and shutil.which("git"), "Git for Windows shell")
     def test_repository_posix_launcher_works_in_github_checkout(self):

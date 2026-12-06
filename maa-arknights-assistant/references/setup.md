@@ -69,4 +69,6 @@ MAA 的两个字段分别对应程序和资源。`available` 表示日志明确�
 
 ## 版本和源码
 
+AA# 源文件、桌面桥接和本机构建产物的授权范围见[按文件划分的许可说明](licensing.md)。
+
 本地开发测试包使用 [MAA v6.23.3](https://github.com/MaaAssistantArknights/MaaAssistantArknights/tree/v6.23.3) 的运行库、资源与配套的 [MaaMacGui 源码](https://github.com/MaaAssistantArknights/MaaMacGui/tree/55ebcaf0f32be2df64b28405eed1bb4f6218fa34)，版权归各自贡献者。本项目对 Mac GUI 的改动包括请求处理、任务启动和回调接入，全部列在 bridge/macos/apply.py 与 MaaGUIBridge.swift。build.py 记录原始文件来源、版本、校验值和构建步骤。Windows 启动钩子源码与 DLL 同目录。MAA 许可文本见 [AGPL-3.0](notices/MAA-AGPL-3.0.txt)。Swift 依赖见 [JBird](notices/JBird.txt)、[Sparkle](notices/Sparkle.txt)、[ZIPFoundation](notices/ZIPFoundation.txt)。包含上游运行库的完整 Mac 开发测试版未向外发布。

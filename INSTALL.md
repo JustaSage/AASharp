@@ -10,6 +10,8 @@
 
 先找本机可用的 Git 和 Python 3.9+，缺少时由 Agent 从 [Git 官网](https://git-scm.com/downloads)和 [Python 官网](https://www.python.org/downloads/)补齐。临时执行 `git clone --depth 1 https://github.com/JustaSage/AASharp.git` 并进入 `AASharp/maa-arknights-assistant`。也可以下载 [main 源码 ZIP](https://github.com/JustaSage/AASharp/archive/refs/heads/main.zip)取得同一个安装器。自动更新需要 Git。
 
+Windows 安装复用玩家的官方 MAA，在本机编译 AA# 桥接 DLL。macOS 安装在玩家的 Mac 上从固定版本的上游 GUI 源码构建应用，并使用官方预编译运行库。生成的程序包含的组件及其许可见[许可范围](maa-arknights-assistant/references/licensing.md)。
+
 当前主线包含异常告警和 AA# 窗口标识。早期发布包 `v0.1.0-preview.1` 没有这两项更新，Windows 桥接 DLL 请从同一份源码构建。
 
 ## 2. 安装到当前 AI 宿主

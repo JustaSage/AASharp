@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: CC0-1.0
 """Control the player's *existing GUI*. This process never loads MaaCore."""
 if __name__=="__main__":
     from maa_runtime_entry import prepare_cli

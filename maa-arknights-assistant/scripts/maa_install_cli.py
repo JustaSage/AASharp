@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: CC0-1.0
 """Install per-user AA# launchers without changing PATH or shell profiles."""
 import importlib.util
 import io
@@ -103,6 +104,22 @@ def install_cli(skill, bin_dir=None):
     found = next((hit for d in path_dirs if (hit := shutil.which(str(d / "aa#")))), None)
     on_path = bool(found and Path(found).resolve() in files and folder in path_dirs)
     result = {**info, "state": "installed", "on_path": on_path}
+    if command.name == "aa#.exe":
+        # A sidecar keeps previously generated executables byte-identical,
+        # including one currently in use. Never replace the user's files.
+        notice = Path(__file__).resolve().parents[1] / "references/notices/SimpleLauncher.txt"
+        sidecar = folder / "aa#.exe.LICENSE.txt"
+        content = notice.read_bytes()
+        result["launcher_license"] = str(notice)
+        try:
+            if not os.path.lexists(sidecar):
+                with sidecar.open("xb") as out:
+                    out.write(content)
+            if (not sidecar.is_symlink() and sidecar.is_file() and
+                    sidecar.stat().st_size == len(content) and sidecar.read_bytes() == content):
+                result["launcher_license"] = str(sidecar)
+        except OSError:
+            pass  # The Skill already contains the identical notice.
     if not on_path:
         result["hint"] = (f"当前 PATH 优先命中 {found}。" if found else "") + (
             f"可直接运行 {command}，或将 {folder} 加入用户 PATH 并重新打开终端。")

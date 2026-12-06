@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: CC0-1.0
 """Local stdio MCP adapter. All operations share maa_agent's policy and state."""
 import json
 import math
