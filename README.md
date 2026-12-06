@@ -6,7 +6,13 @@
 
 ## 快速开始
 
-1. 从 [预览版下载页](https://github.com/JustaSage/maa-skill/releases) 下载 `MaaArknightsAssistant-GUI-Skill.zip`，完整解压。有 Python 3.9 或更高版本即可运行工具。直接克隆源码时需自行编译 Windows 桥接，步骤见[接入说明](maa-arknights-assistant/references/setup.md)。
+**让 AI 代装** · [安装指南](INSTALL.md)。复制下面这一行给能操作本机的 AI 即可。
+
+```text
+请按 https://raw.githubusercontent.com/JustaSage/maa-skill/main/INSTALL.md 帮我装好 MAA Skill，自动检查并补齐 MAA、模拟器和明日方舟，只在确实需要我时再问，最后验证能用，不刷关、不消耗理智。
+```
+
+1. 手动安装当前主线请按[安装指南](INSTALL.md)获取完整 Skill，准备 Python 3.9 或更高版本，从同一份源码构建 Windows 桥接。如果需要早期预览版，可从[发布页](https://github.com/JustaSage/maa-skill/releases)下载对应的 ZIP。
 2. **Windows** 使用[官方 6.23.3](https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/tag/v6.23.3) 的 MAA.exe，待原任务完成后退出普通版，将 MAA.exe 拖到 `bridge/windows/Start-MAA.cmd` 上。启动钩子只对这次启动生效。
 3. **macOS** 使用完整 Xcode，在解压后的 `maa-arknights-assistant` 目录执行 `python3 bridge/macos/build.py --output "$PWD/MAA-Bridge.app"`。运行生成的本地测试版。按 Apple Silicon、macOS 14 及以上验证。它沿用原应用标识和偏好，试用前请备份原有配置。请勿同时打开两份 MAA。
 4. 在 GUI 核对客户端、模拟器、连接地址和日常勾选。把 [SKILL.md](maa-arknights-assistant/SKILL.md) 所在目录交给支持 Agent Skills 的宿主，或用 `python3 scripts/mcp_config.py` 生成 MCP 接入配置。也可以让能运行本地脚本的 Agent 直接调用命令行。无需全局安装。纯云端聊天需要连接玩家电脑上的工具。

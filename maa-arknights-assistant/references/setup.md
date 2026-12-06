@@ -4,11 +4,13 @@
 
 ## Windows 官方桌面版
 
+如果尚未安装 MAA、模拟器或游戏，让 Agent 先按[新电脑和缺件环境配置](environment.md)盘点并补齐，再继续本页。
+
 1. 使用正常可运行的 v6.23.3 Windows WPF 安装目录，保留原配置。解压整个 Skill，保持 bridge/windows 下的启动脚本和 DLL 在一起。
 2. 退出空闲的普通版后，将该目录的 `MAA.exe` 拖到 `bridge/windows/Start-MAA.cmd` 上。也可以把这两个桥接文件放到 MAA.exe 同目录再双击脚本。启动脚本仅在这一进程设置 .NET 启动钩子，不改系统环境，不替换官方文件。以后直接双击原来的 MAA.exe 会运行无桥接的普通版。
 3. 打开 GUI 的连接和启动设置，核对客户端、ADB、明确的设备地址、模拟器程序路径及多开参数。多账号请固定实例，关闭每次自动检测。首次连接若开启单次检测且缺少 ADB 路径或地址，工具会调用 GUI 自带的设备检测。多开时注意 GUI 的选择窗口，检测目标与原地址不同时会暂停。只启用需要的日常，检查脚本和结束后动作。执行 doctor，确认返回 platform 为 windows 以及当前 GUI 的实际配置。
 
-提供预编译的 MaaGuiBridge.dll 及全部 C# 源码。需要重建时用 .NET 10 SDK 执行 `dotnet build bridge/windows/MaaGuiBridge.csproj -c Release` 并使用 bin/Release/net10.0 内的同名 DLL。组件依赖 WPF 对象公开成员，升级后应重新验证。只在可信的 MAA 目录内使用自己核对过的桥接文件。它不是官方内置插件。
+早期预览 ZIP 提供了对应版本的预编译 DLL。通过当前源码安装时，用 .NET 10 SDK 执行 `dotnet build bridge/windows/MaaGuiBridge.csproj -c Release`，再把 `bridge/windows/bin/Release/net10.0/MaaGuiBridge.dll` 复制到 `bridge/windows/`。组件依赖 WPF 对象公开成员，升级后应重新验证。只在可信的 MAA 目录内使用自己核对过的桥接文件。它不是官方内置插件。
 
 更新桥接时，先从 `status` 读取 `gui.pid`。如果当前加载的 DLL 支持 `shutdown`，用该 PID 请求正常退出，并确认返回 `exited`。普通版或旧版桥接可在任务空闲后正常关闭 MAA 窗口。MuMu 可以保持运行。把新 DLL 放在 Skill 的 `bridge/windows` 目录，再通过启动脚本打开原来的 MAA.exe。直接运行 MAA.exe 仍会启动普通版。
 
