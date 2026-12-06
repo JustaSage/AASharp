@@ -149,12 +149,14 @@ def _json_file(path, value):
 
 
 @contextlib.contextmanager
-def _promote_native(compiled, targets, temp):
+def _promote_native(compiled, targets, temp, *, create_only=False):
     # Both files are swapped under the execution and update locks. The launcher
     # needs the first; migration authenticates it against the Release artifact.
     replaced, made_dirs = [], []
     try:
         for i, dest in enumerate(targets):
+            if create_only and os.path.lexists(dest):
+                raise UpdateError("构建期间出现了已有 DLL，已保留原文件")
             if dest.resolve() != dest or (dest.exists() and not dest.is_file()):
                 raise OSError("托管构建产物路径异常")
             missing = []
@@ -170,7 +172,12 @@ def _promote_native(compiled, targets, temp):
                 shutil.copy2(dest, backup)
             stage = temp / ("next-" + str(i))
             shutil.copy2(compiled, stage)
-            os.replace(stage, dest)
+            if not create_only:
+                os.replace(stage, dest)
+            elif os.name == "nt":
+                os.rename(stage, dest)  # Windows rename fails if dest appeared.
+            else:
+                os.link(stage, dest)  # POSIX rename would overwrite dest.
             replaced.append((dest, backup))
         yield
     except BaseException:
@@ -226,6 +233,57 @@ class ManagedInstall:
         except ValueError as e:
             raise UpdateError("已登记的 .NET SDK 位置损坏") from e
         _sdk_build(project, output, exe)
+
+    def _build_revision(self, revision, stage):
+        # Do not let ignored local MSBuild inputs participate in the build.
+        with (stage / "code.zip").open("wb") as f:
+            self.git("archive", "--format=zip", revision, output=f)
+        src = stage / "src"
+        with zipfile.ZipFile(stage / "code.zip") as z:
+            z.extractall(src)
+        self.build(src / BRIDGE / "MaaGuiBridge.csproj", stage / "out")
+
+    def ensure_windows_bridge(self, revision):
+        """First install only creates missing artifacts. Updates own replacements."""
+        from maa_install_link import _native_ready
+
+        self.safe_root()
+        paths = [self.repo / DLL, self.repo / BUILT_DLL]
+        with _lease(self.root / "sync.lock", wait=10) as held:
+            if not held:
+                raise UpdateError("托管安装正在更新，请稍后重试")
+            if (self.verify() != revision or self._dirty()
+                    or self.git("merge-base", "--is-ancestor", revision, "refs/remotes/origin/main",
+                                check=False).returncode
+                    or self.git("ls-files", "--", DLL, BUILT_DLL).stdout):
+                raise UpdateError("无法核实托管安装版本，未构建 Windows 桥接")
+            if any(os.path.lexists(p) for p in paths):
+                try:
+                    _native_ready(self.skill)
+                except ValueError as exc:
+                    raise UpdateError("已有 DLL 和 Release 产物不完整或不一致，已保留现有文件，未自动覆盖") from exc
+                return {"state": "reused", "path": str(paths[0])}
+            if self.busy():
+                raise UpdateError("MAA 任务进行中，暂不安装 Windows 桥接")
+            with tempfile.TemporaryDirectory(dir=self.root) as temp:
+                stage = Path(temp)
+                try:
+                    self._build_revision(revision, stage)
+                except FileNotFoundError as exc:
+                    raise UpdateError("请安装 .NET 10 SDK 或用 --dotnet 指定 dotnet.exe 的完整路径") from exc
+                except zipfile.BadZipFile as exc:
+                    raise UpdateError("托管源码解包失败，未安装 Windows 桥接") from exc
+                with _lease(self.root / "execution.lock") as idle:
+                    if not idle or self.busy():
+                        raise UpdateError("MAA 任务进行中，暂不安装 Windows 桥接")
+                    if self.verify() != revision or self._dirty():
+                        raise UpdateError("构建期间安装目录发生变化，未安装 Windows 桥接")
+                    with _promote_native(stage / "out/MaaGuiBridge.dll", paths, stage, create_only=True):
+                        try:
+                            _native_ready(self.skill)
+                        except ValueError as exc:
+                            raise UpdateError("Windows 桥接构建产物校验失败，已撤销此次安装的 DLL") from exc
+            return {"state": "built", "path": str(paths[0])}
 
     def result(self, state, **extra):
         return {"ok": state not in {"error", "foreign", "not_installed", "offline", "build_failed", "apply_failed"},
@@ -427,12 +485,7 @@ class ManagedInstall:
                             or self.git("ls-tree",candidate,"--",DLL,BUILT_DLL).stdout):
                         return self.record("foreign",checked,revision=old)
                     try:
-                        with (stage / "code.zip").open("wb") as f:
-                            self.git("archive","--format=zip",candidate,output=f)
-                        src = stage / "src"
-                        with zipfile.ZipFile(stage / "code.zip") as z:
-                            z.extractall(src)
-                        self.build(src / BRIDGE / "MaaGuiBridge.csproj", stage / "out")
+                        self._build_revision(candidate, stage)
                         shutil.copyfile(binary, stage / "previous.dll")
                     except (OSError, UpdateError, subprocess.TimeoutExpired, zipfile.BadZipFile):
                         return self.record("build_failed", checked, revision=old)
@@ -487,6 +540,7 @@ def main():
     install.add_argument("--bin-dir", help="Absolute directory for the aa# command (default: a user bin directory)")
     install.add_argument("--app", help="Verified MAA executable or bridge .app to bind for this user")
     install.add_argument("--dotnet", help="Absolute path to a dotnet executable with SDK 10 installed")
+    install.add_argument("--build-windows", action="store_true", help="Build or verify the Windows bridge before linking")
     commands.add_parser("auto", help="Run the normal daily check only from a managed installation")
     commands.add_parser("status", help="Offline status of the managed copy")
     commands.add_parser("update", help="Check now, regardless of the daily interval")
@@ -496,10 +550,14 @@ def main():
         if args.command == "auto":
             result = bootstrap()
         elif args.command == "install":
+            if args.build_windows and sys.platform != "win32":
+                raise UpdateError("--build-windows 仅用于 Windows")
             result = manager.install()
             if result["state"] == "installed":
                 if args.dotnet:
                     result["dotnet"] = manager.remember_sdk(args.dotnet)
+                if args.build_windows:
+                    result["windows_bridge"] = manager.ensure_windows_bridge(result["revision"])
                 from maa_install_binding import bind_for_install
                 result["app_registration"] = bind_for_install(args.app)
                 if args.target:

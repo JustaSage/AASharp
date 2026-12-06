@@ -12,7 +12,9 @@
 
 **先查现有安装。** 豆包 Windows 桌面版通常使用 `~/Doubao/skills/maa-arknights-assistant`，以玩家桌面宿主实际登记的目录为准。豆包 CLI 的 `workspace/.skills` 可能只供本次隔离会话使用。即使它为空，也不要向其中复制 Skill 或 DLL、创建目录链接或改用它作为桌面安装目标。
 
-若桌面技能目录已有 `SKILL.md` 和 `scripts/maa_skill_update.py`，先在该目录用本机 Python 3.9+ 执行 `python scripts/maa_skill_update.py status`。返回 `state: installed` 时，解析目录链接（包括 Windows Junction），核对桌面技能目录与 `skill_path` 是否指向同一目录。若一致且现有工具入口指向同一份脚本，**直接进入第 3 节验收**，无需下载、重装、重建链接或复制 DLL。需要更新时按第 2 节更新这一份。
+**已安装的豆包 Windows 桌面版优先走这条短路径。** 在实际技能目录内先执行 `py -3 -B scripts/verify_install.py --doubao`。它只做本机盘点，不连接 ADB、不发桥接请求。若返回 `inventory_only` 且宿主已允许本机桥接读写和设备查询，执行 `py -3 -B scripts/verify_install.py --doubao --live`。返回 `verified` 时直接按第 5 节报告，无需重装、重启或重复截图。自定义目录把 `--doubao` 换为 `--host "<宿主实际技能目录的绝对路径>"`。
+
+旧版没有这个脚本时，在已有 `SKILL.md` 和 `scripts/maa_skill_update.py` 的目录执行 `python -B scripts/maa_skill_update.py status`。若 `state: installed` 且解析目录链接（包括 Windows Junction）后与 `skill_path` 一致，按第 2 节更新这一份。其他宿主也先核对原安装，已接入时直接进入第 3 节。
 
 **遇到权限拒绝时**，停止被拒绝的操作，说明受限的路径或命令、已验证的结果和未验证的项目。不要修改权限、绕过限制或改装到隔离工作区。安装和自检过程中不要终止 Python 进程（包括疑似孤儿进程）、删除锁文件或清空请求目录。超时后先核对已有操作的状态。
 
@@ -38,7 +40,7 @@ Windows 安装复用玩家的官方 MAA，在本机编译 AA# 桥接 DLL。macOS
 先用安装器执行 `python scripts/maa_skill_update.py status`，核对 `skill_path`、`revision` 和宿主实际加载的 `SKILL.md`。
 
 - **已接入。** 目录匹配时沿用原链接。需要更新到主线时执行 `python scripts/maa_skill_update.py update`，再核对 `revision`。`install` 会复用已有版本。若返回 `busy`，等待正在运行的操作结束。`native_in_use` 时按第 3 节确认 MAA 空闲并正常退出后重试更新。`dirty` 时保留本地修改，报告仍在使用的版本。
-- **首次安装或缺少宿主链接。** 确认目标目录后执行 `python scripts/maa_skill_update.py install --target "<宿主技能目录下的 maa-arknights-assistant 绝对路径>"`。已有托管副本时会链接到它。若只有 CLI 入口缺失，在托管目录运行不带 `--target` 的 `install` 即可。
+- **首次安装或缺少宿主链接。** Windows 首装先确认有 .NET 10 SDK，缺少时按[环境配置](maa-arknights-assistant/references/environment.md)补齐。执行 `python scripts/maa_skill_update.py install --build-windows --target "<宿主技能目录下的 maa-arknights-assistant 绝对路径>"`。自定义 SDK 路径加 `--dotnet "<dotnet.exe 绝对路径>"`。安装器先构建或核对 DLL（`windows_bridge.state` 为 `built` 或 `reused`），再接入宿主。已有 DLL 与 Release 产物不一致时保留原文件，按第 3 节核对。macOS 去掉 `--build-windows`。只缺 CLI 入口时，在托管目录执行不带参数的 `install` 即可。
 - **迁移独立旧副本。** 仅当目标是尚未链接的独立目录时，才考虑迁移。安装器会备份可迁移的旧目录。若其中带有旧 Windows DLL，先执行不带 `--target` 的 `install`，核对托管 DLL 与对应的 Release 产物是否一致。若缺失或不一致，按第 3 节在 `skill_path` 构建，再执行带 `--target` 的命令。不要搬用旧 DLL。遇到本地修改、陌生文件或 MAA.app 时保留原目录，可通过托管安装的 MCP 或 CLI 接入。
 
 重新加载宿主后，确认它实际打开的 `maa-arknights-assistant` 指向安装器返回的 `skill_path`。若宿主通过 MCP 或命令行调用，核对其脚本或启动器指向同一版本。只在临时下载目录跑通命令，不能证明宿主已经接入。
@@ -100,6 +102,12 @@ Windows 登记在当前用户的环境变量 `MAA_SKILL_APP_PATH`。macOS 使用
 ## 5. 从宿主实际使用的入口验收
 
 首次安装、复用和更新都按下列项目分别报告结果。给出安装位置、实际版本和仍待验证的部分。若只能从豆包 CLI 调用托管入口，说明 CLI 验收结果，并将桌面版是否已加载技能列为待验证。保留玩家已有的配置、保活开关与登录记录。安装验收不需要 `accounts`、`sync` 或 `start`，不切号、不刷关、不消耗理智。
+
+Windows 的固定安卓目标优先用上面的 `verify_install.py --doubao --live` 汇总下列检查。它只向空闲 GUI 读取状态、配置清单和一帧 MaaCore 截图，用 GUI 选定的 ADB 查询对应设备。只输出页面类别和尺寸，不输出截图、账号或配置名。
+
+- `inventory_only` 表示目录与脚本盘点完成，`ok: false`、`live_bridge: unverified` 表示连通性仍待验证。遇到权限拒绝就报告该限制，不换命令重试。
+- `verified` 表示已核对目标、游戏包和游戏主界面。MuMu 保活时还核对增强截图、游戏显示屏和触控就绪记录。只读取状态，没有实际点击。
+- `check_screen` 时按实际页面报告，登录验证交由玩家完成。`busy` 时等待任务结束。其余情况按缺项检查，修复后再验收。其他平台或无法自动识别的画面按下面的步骤分项核对。
 
 1. **Skill 和桌面桥接。** 复查 `catalog` 和 `doctor`，核对平台、正在运行的 MAA 与登记的应用。Windows 再用 `aa# profiles` 只读核对当前配置和配置数量。若脚本有新命令、GUI 却回复“未知请求”，按第 3 节重建并加载同版桥接，保留原有 Profile。
 2. **模拟器和游戏包。** 对安卓目标，用 GUI 已选定的 ADB 和地址运行 `python scripts/environment_check.py --adb "<ADB 路径>" --probe-adb --serial "<目标地址>"`。检查 `device.status` 为 `ready`，再看 `game.clients` 是否包含 MAA 所选客户端。设备离线时，游戏安装状态仍待核实。

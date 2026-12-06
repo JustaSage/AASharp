@@ -16,13 +16,13 @@ MUMU_EXE = ("MuMuNxMain.exe", "MuMuNxLauncher.exe", "MuMuPlayer.exe", "NemuPlaye
 MAC_MUMU = ("MuMuPlayer.app", "MuMuPlayer Pro.app", "MuMu模拟器.app", "MuMu模拟器 Pro.app")
 
 
-def portable_maas(roots):
+def portable_maas(roots, *, include_incomplete=False):
     # A portable copy may have no registry entry and no running process.
     # Check only these named folders directly on local fixed drives.
     for root in roots:
         for name in ("MAA", "MaaAssistantArknights"):
             folder = root / name
-            if (folder / "MAA.exe").is_file() and (folder / "MAA.dll").is_file():
+            if (folder / "MAA.exe").is_file() and (include_incomplete or (folder / "MAA.dll").is_file()):
                 yield folder / "MAA.exe"
 
 
@@ -33,12 +33,12 @@ def windows_hints(env):
     kernel = ctypes.windll.kernel32
     mask = kernel.GetLogicalDrives()
     roots = [Path(chr(65 + i) + ":/") for i in range(26) if mask & (1 << i)]
-    found = [("portable_maa", path) for path in portable_maas(
-        root for root in roots if kernel.GetDriveTypeW(ctypes.c_wchar_p(str(root))) == 3)]
+    fixed = (root for root in roots if kernel.GetDriveTypeW(ctypes.c_wchar_p(str(root))) == 3)
+    found = [("portable_maa", path) for path in portable_maas(fixed, include_incomplete=True)]
     if env.get("SystemRoot"):
         ps = Path(env["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
         cmd = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); " + (
-            "$s=(Get-Process -Id $PID).SessionId; (Get-Process -Name MAA,MuMuNxMain,MuMuPlayer,NemuPlayer "
+            "$s=(Get-Process -Id $PID).SessionId; (Get-Process -Name MAA,MuMuNxMain,MuMuNxLauncher,MuMuPlayer,NemuPlayer "
             "-ErrorAction SilentlyContinue | Where-Object {$_.SessionId -eq $s}).Path")
         try:
             p = subprocess.run([str(ps), "-NoProfile", "-NonInteractive", "-Command", cmd],
@@ -132,6 +132,18 @@ def inventory(maa=None, mumu=None, adb=None, *, platform=None, env=None, home=No
             elif mac and p.name.casefold() in {n.casefold() for n in appnames[k]} and (p / "Contents/Info.plist").is_file():
                 paths.append(p)
         result[k] = _finding(paths, sources[k])
+        if win and k == "maa" and not registered_maa:
+            # Registration and launch both require the sibling DLL. Keep the
+            # partial location visible for repair even if no usable copy exists.
+            found = result[k]
+            missing = [p for p in found["paths"] if not Path(p).with_name("MAA.dll").is_file()]
+            if missing:
+                found["incomplete_paths"] = missing
+                complete = [p for p in found["paths"] if p not in missing]
+                if complete:
+                    found["paths"] = complete
+                else:
+                    found["status"] = "incomplete"
 
     name = "adb.exe" if win else "adb"
     add("adb", "PATH", [which(name)])
@@ -142,6 +154,8 @@ def inventory(maa=None, mumu=None, adb=None, *, platform=None, env=None, home=No
     elif mac:
         add("adb", "Android SDK", [home / "Library/Android/sdk/platform-tools/adb"])
     for k in appnames:
+        if result[k]["status"] != "found":
+            continue
         for value in result[k]["paths"]:
             p = Path(value)
             choices = ([p.parent / "adb.exe", p.parent / "platform-tools/adb.exe"]
@@ -223,6 +237,27 @@ def check_device(report, probe=False, serial=None, call=adb_call):
             device["status"] = "probe_failed"
 
 
+def inspect_environment(maa=None, mumu=None, adb=None, *, probe=False, serial=None):
+    """Read the registration without changing it, then inventory independent components."""
+    from maa_app_path import get_app_path
+    try:
+        shared = get_app_path()
+    except (OSError, ValueError, RuntimeError) as exc:
+        shared = None
+        binding = {"ok": False, "shared_app": "invalid", "error": str(exc)}
+    else:
+        binding = {"ok": True, "shared_app": "configured" if shared else "unset"}
+        if shared and maa and Path(maa).expanduser().resolve() != shared:
+            binding = {"ok": False, "shared_app": "conflict",
+                       "error": "候选路径与当前用户已登记的 MAA 不一致，未切换应用。"}
+    report = inventory(maa, mumu, adb, registered_maa=shared)
+    report.update(binding)
+    # An unusable registration does not imply a missing emulator or game.
+    # Do not probe a fallback ADB/serial on the user's behalf in that case.
+    check_device(report, probe and (binding["ok"] or bool(adb and serial)), serial)
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("maa", "mumu", "adb"):
@@ -232,20 +267,9 @@ def main():
     args = parser.parse_args()
     if args.serial is not None and (not args.probe_adb or not args.serial.strip() or any(c.isspace() for c in args.serial)):
         parser.error("--serial requires --probe-adb and a nonempty exact serial with no whitespace")
-    from maa_app_path import get_app_path
-    try:
-        shared = get_app_path()
-    except (OSError, ValueError) as exc:
-        print(json.dumps({"ok": False, "shared_app": "invalid", "error": str(exc)}, ensure_ascii=True))
-        return 1
-    if shared and args.maa and Path(args.maa).expanduser().resolve() != shared:
-        print(json.dumps({"ok": False, "shared_app": "conflict",
-                          "error": "候选路径与当前用户已登记的 MAA 不一致，未切换应用。"}, ensure_ascii=True))
-        return 1
-    report = inventory(args.maa, args.mumu, args.adb, registered_maa=shared)
-    report["shared_app"] = "configured" if shared else "unset"
-    check_device(report, args.probe_adb, args.serial)
+    report = inspect_environment(args.maa, args.mumu, args.adb, probe=args.probe_adb, serial=args.serial)
     print(json.dumps(report, ensure_ascii=True, indent=2))
+    return 0 if report["ok"] else 1
 
 
 if __name__ == "__main__":

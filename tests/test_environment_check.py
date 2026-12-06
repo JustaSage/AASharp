@@ -4,9 +4,11 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "maa-arknights-assistant/scripts"))
 import environment_check as check
+import maa_app_path
 
 
 class InventoryTests(unittest.TestCase):
@@ -44,16 +46,81 @@ class InventoryTests(unittest.TestCase):
         self.file("other/MAA/MAA.exe")
         hits=list(check.portable_maas([self.root]))
         self.assertEqual(hits,[gui])
+        self.assertEqual(list(check.portable_maas([self.root],include_incomplete=True)),
+                         [gui, self.root/"MaaAssistantArknights/MAA.exe"])
         self.assertEqual(self.inventory(hints=[("portable_maa",gui)])["maa"]["paths"],[str(gui)])
 
     def test_partial_portable_and_explicit_path_override(self):
         gui = self.file("portable version/MAA.exe")
         report = self.inventory(hints=[("maa", gui)])
         self.assertEqual(report["maa"]["paths"], [str(gui)])
+        self.assertEqual(report["maa"]["status"], "incomplete")
+        self.assertEqual(report["maa"]["incomplete_paths"], [str(gui)])
         self.assertEqual(report["mumu"]["paths"], [])
         other = self.inventory(maa=self.root / "missing", env={"MAA_GUI_EXE": str(gui)})
         self.assertEqual(other["maa"]["paths"], [])
         self.assertEqual(other["maa"]["searched"], ["explicit"])
+
+    def test_incomplete_copy_does_not_hide_usable_copy_or_supply_an_adb(self):
+        partial = self.file("partial/MAA.exe")
+        self.file("partial/adb.exe")
+        good = self.file("good/MAA.exe")
+        self.file("good/MAA.dll")
+        for hints in ([("maa",partial)], [("maa",partial),("portable_maa",good)]):
+            result = self.inventory(hints=hints)
+            self.assertEqual(result["adb"]["paths"], [])
+            self.assertEqual(result["maa"]["incomplete_paths"], [str(partial)])
+            if len(hints)>1:
+                self.assertEqual(result["maa"]["status"], "found")
+                self.assertEqual(result["maa"]["paths"], [str(good)])
+
+    def test_stale_registration_preserves_independent_facts_without_changing_target(self):
+        mumu=self.file("mumu/nx_main/MuMuNxMain.exe")
+        adb=self.file("mumu/nx_main/adb.exe")
+        real_inventory=check.inventory
+        real_check=check.check_device
+        def fake_inventory(*args,**kwargs):
+            return real_inventory(*args,platform="win32",home=self.root,env={},hints=[],
+                                  which=lambda _:None,**kwargs)
+        seen=[]
+        def query(executable,*args):
+            seen.append((executable,*args))
+            if args==("devices",):
+                return "List of devices attached\ntarget\tdevice"
+            self.assertEqual(args[:3],("-s","target","shell"))
+            return "1" if args[3]=="getprop" else "package:com.hypergryph.arknights"
+        def probe(*args):
+            return real_check(*args,call=query)
+        with patch.object(check,"inventory",fake_inventory), patch.object(check,"check_device",probe), \
+                patch.object(maa_app_path,"get_app_path",side_effect=ValueError("invalid registration")), \
+                patch.object(maa_app_path,"register_app_path") as register:
+            for kwargs in ({},{"serial":"target"},{"adb":adb}):
+                r=check.inspect_environment(mumu=mumu,probe=True,**kwargs)
+                self.assertFalse(r["ok"])
+                self.assertEqual(r["shared_app"],"invalid")
+                self.assertEqual(r["mumu"]["paths"],[str(mumu)])
+                self.assertEqual(r["adb"]["paths"],[str(adb)])
+                self.assertEqual(r["game"]["status"],"unknown")
+            self.assertEqual(seen,[])
+            r=check.inspect_environment(mumu=mumu,adb=adb,probe=True,serial="target")
+            self.assertEqual(r["game"]["clients"],["Official"])
+            self.assertEqual(r["shared_app"],"invalid")
+            self.assertFalse(r["ok"])
+            register.assert_not_called()
+
+    def test_conflicting_explicit_maa_keeps_valid_registration(self):
+        active=self.file("registered/MAA.exe")
+        alternate=self.file("other/MAA.exe")
+        real_inventory=check.inventory
+        def isolated(*args,**kwargs):
+            return real_inventory(*args,platform="win32",home=self.root,env={},hints=[],
+                                  which=lambda _:None,**kwargs)
+        with patch.object(maa_app_path,"get_app_path",return_value=active), patch.object(check,"inventory",isolated):
+            report=check.inspect_environment(maa=alternate)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["shared_app"],"conflict")
+        self.assertEqual(report["maa"]["paths"],[str(active)])
+        self.assertEqual(report["device"]["status"],"not_probed")
 
     def test_full_mumu_installation_and_bundled_adb(self):
         gui = self.file("maa/MAA.exe")
