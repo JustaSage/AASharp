@@ -17,6 +17,52 @@ import maa_agent as agent
 
 
 class Tools(unittest.TestCase):
+    def test_doctor_denied_before_request_does_not_probe_or_repair(self):
+        with patch.object(agent,"get_app_path",return_value=None), \
+             patch.object(agent,"atomic",side_effect=PermissionError("private mailbox")) as write, \
+             patch.object(agent,"current",side_effect=AssertionError("read after denial")), \
+             patch.object(agent,"launch_app") as launch:
+            result=agent.dispatch("doctor",{})
+        self.assertEqual(result,agent.doctor_denied())
+        self.assertFalse(result["ok"])
+        self.assertIsNone(result["connected"])
+        self.assertEqual((result["reason"],result["live_bridge"]),("permission_denied","unverified"))
+        self.assertNotIn("private mailbox",json.dumps(result))
+        self.assertNotIn("help",result)
+        write.assert_called_once()
+        launch.assert_not_called()
+
+    def test_windows_receipt_distinguishes_denial_from_timeout_and_temporary_lock(self):
+        denied=PermissionError("receipt")
+        denied.winerror=5
+        for replies, error in (([denied,denied],PermissionError),([None,None],TimeoutError),
+                               ([denied,None],TimeoutError),([denied,{"ok":True}],None)):
+            with self.subTest(replies=replies), tempfile.TemporaryDirectory() as d, \
+                 patch.object(agent,"DIR",Path(d)), patch.object(sys,"platform","win32"), \
+                 patch.object(agent,"atomic") as write, patch.object(agent,"read",side_effect=replies) as read, \
+                 patch.object(agent.time,"time",side_effect=[0,0,.05,.2]), patch.object(agent.time,"sleep"):
+                if error:
+                    with self.assertRaises(error):
+                        agent.rpc("status",timeout=.2)
+                else:
+                    self.assertTrue(agent.rpc("status",timeout=.2)["ok"])
+                write.assert_called_once()
+                self.assertEqual(read.call_count,2)
+                self.assertEqual(read.call_args_list[0],read.call_args_list[1])
+
+    def test_managed_doctor_denied_execution_lock_is_json_and_exits(self):
+        program = """import runpy,sys
+from unittest.mock import patch
+sys.path.insert(0,sys.argv[1])
+sys.argv=[sys.argv[1]+'/maa_agent.py','doctor']
+with patch('maa_runtime_entry.prepare_cli',side_effect=PermissionError('private lock')):
+    runpy.run_path(sys.argv[0],run_name='__main__')
+"""
+        proc=subprocess.run([sys.executable,"-B","-c",program,str(SCRIPTS)],capture_output=True,timeout=8)
+        self.assertEqual(proc.returncode,1)
+        self.assertEqual(json.loads(proc.stdout),agent.doctor_denied())
+        self.assertEqual(proc.stderr,b"")
+
     def test_all_fight_plan_checks_only_selected_task_and_preserves_targets(self):
         s={"platform":"windows","client":"Official","idle":True,"address":"127.0.0.1:16384","connection":"adb",
            "tasks":[{"type":"StartUp","enabled":False,"settings":{}},

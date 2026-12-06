@@ -1,21 +1,36 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: CC0-1.0
 """Control the player's *existing GUI*. This process never loads MaaCore."""
+import json
+import sys
+
+
+def doctor_denied():
+    return {"ok":False, "connected":None, "reason":"permission_denied", "live_bridge":"unverified",
+            "error":"当前执行环境拒绝访问诊断所需的本地文件，未能核实桌面桥接是否在线。"}
+
+
 if __name__=="__main__":
     from maa_runtime_entry import prepare_cli
-    prepare_cli()
+    try:
+        prepare_cli()
+    except PermissionError:
+        # A managed checkout can deny the execution lock before dispatch.
+        # Never continue without it, or claim that the GUI is offline.
+        if sys.argv[1:2] != ["doctor"]:
+            raise
+        print(json.dumps(doctor_denied()))
+        sys.exit(1)
 
 import argparse
 import contextlib
 import hashlib
-import json
 import os
 from pathlib import Path
 import re
 import shutil
 import sqlite3
 import subprocess as sp
-import sys
 import tempfile
 import time
 import uuid
@@ -110,15 +125,18 @@ def rpc(action, timeout=8, **kwargs):
     res=DIR/("response-"+key+".json")
     until=time.time()+timeout
     atomic(req,dict(kwargs,id=key,expires=until,action=action))
+    denied=None
     try:
         while time.time()<until:
             try:
                 reply=read_reply(res)
+                denied=None
             except PermissionError as err:
                 # A Windows file move/scan can briefly deny readers. Poll the
                 # same receipt until its deadline. Never replay the request.
                 if sys.platform!="win32" or getattr(err,"winerror",None) not in (None,5,32,33):
                     raise
+                denied=err
                 time.sleep(.05)
                 continue
             if reply is not None:
@@ -133,6 +151,8 @@ def rpc(action, timeout=8, **kwargs):
                     require(reply.get("id")==key,"操作回执 ID 不匹配，请核对 GUI")
                 return reply
             time.sleep(.10)
+        if denied is not None:
+            raise denied
         raise TimeoutError("GUI 桥接无响应。请确认桌面版已通过桥接入口启动。若命令已被接收，先核对 GUI，勿重复提交")
     finally:
         req.unlink(missing_ok=True)
@@ -892,6 +912,8 @@ def dispatch(action,p,*,inline_image=False):
         try:
             s=connected(action=="repair")
         except (ValueError,OSError) as e:
+            if action=="doctor" and isinstance(e,PermissionError):
+                return doctor_denied()
             failed={"ok":False,"connected":False,"error":str(e),"workflow":current(),
                     "help":knowledge.search("GUI 桥接 启动 日志")}
             if action in ("doctor","diagnose") and sys.platform=="win32":
