@@ -24,6 +24,60 @@ class OfficialListVision(unittest.TestCase):
     def page(self,data):
         return accounts._visual_page(data,"Official",1280,720)
 
+    def stage(self):
+        # Full-frame Windows OCR may miss a character of the blue start button.
+        labels=[("敌方情报",1010,382),("地图",1136,382),("代理指挥",1184,592),("开始动",1175,658)]
+        return {"hits":{"StageReturn":[89,37],"StageMenu":[269,36]},
+                "lines":[{"words":[{"x":x,"y":y,"text":t}]} for t,x,y in labels]}
+
+    def test_stage_menu_needs_all_landmarks_and_windows_official(self):
+        self.assertEqual(self.page(self.stage())["tap"],(267,34,271,38))
+        for change in (lambda d:d["hits"].pop("StageReturn"),lambda d:d["hits"].pop("StageMenu"),
+                       lambda d:d["hits"].update(StageMenu=[269,36,271,70]),
+                       lambda d:d["hits"].update(ReturnConfirm=[952,492]),
+                       lambda d:d["lines"].pop(0),lambda d:d["lines"].pop(1),lambda d:d["lines"].pop(2),
+                       lambda d:d["lines"][2]["words"][0].update(x=350),
+                       lambda d:d.update(platform="macOS"),lambda d:d.update(ocr_error=True)):
+            data=self.stage()
+            change(data)
+            self.assertNotIn("tap",self.page(data))
+        self.assertNotIn("tap",accounts._visual_page(self.stage(),"Bilibili",1280,720))
+
+    def test_stage_returns_via_menu_only_then_checks_home_before_normal_scan(self):
+        stage=self.page(self.stage())
+        menu=self.page({"hits":{"StageHome":[93,277]}})
+        home=self.page({"hits":{"MainUI":[310,400],"Settings":[42,39]}})
+        title=self.page({"hits":{"BackToTitle":[73,647]}})
+        confirm=self.page({"hits":{"ReturnConfirm":[952,492]},"lines":[
+            {"words":[{"x":640,"y":303,"text":"即将返回登录界面，是否继续？"}]}]})
+        start=self.page({"hits":{"GameStart":[640,650]}})
+        manager=self.page({"hits":{"AccountManager":[846,681]}})
+        expand=self.page({"hits":{"AccountManagerOfficial":[640,203],"AccountManagerListAccount":[812,346]}})
+        names,data=self.sample()
+        roster=self.page(data)
+        dev=Mock()
+        dev.page.side_effect=[stage,stage,menu,home,title,confirm,start,manager,expand]+[roster]*6
+        with patch.object(accounts.time,"sleep"):
+            result=accounts._scan(dev,"Official",2,True,False)
+        self.assertEqual(result["accounts"],names)
+        taps=[c.args[1] for c in dev.act.call_args_list if c.args[0]=="tap"]
+        self.assertEqual(taps,[p["tap"] for p in (stage,menu,home,title,confirm,start,manager,expand)])
+
+    def test_stage_never_taps_unrelated_menu_or_unverified_intermediate_frame(self):
+        stage=self.page(self.stage())
+        menu=self.page({"hits":{"StageHome":[93,277]}})
+        other=self.page({"hits":{"AccountManager":[846,681]}})
+        roster=self.page(self.sample()[1])
+        for pages,navigate,count in (([stage],False,0),([menu],True,0),([stage,other],True,1),
+                                     ([stage,menu,other],True,2),([stage,menu,roster],True,2),
+                                     ([stage,menu,{"sensitive":True,"blocked":"提示"}],True,2)):
+            dev=Mock()
+            dev.page.side_effect=pages
+            result=accounts._scan(dev,"Official",2,navigate,False)
+            self.assertIn("reason",result)
+            self.assertNotIn("accounts",result)
+            self.assertEqual(dev.act.call_count,count)
+
     def discover_page(self,data):
         device=Mock()
         device.page.side_effect=lambda: self.page(data)

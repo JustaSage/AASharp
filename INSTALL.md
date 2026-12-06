@@ -8,6 +8,8 @@
 
 从旧链接 `JustaSage/maa-skill/main/INSTALL.md` 到这里的用户也按下文操作。MAA Skill 已更名为 AA#，原来的技能标识和安装目录仍然有效。
 
+在豆包中，请把提示词发到已连接这台电脑的桌面工作任务。若当前只有网页版普通对话或云电脑，请说明需要切到桌面版的「工作任务 → 本地电脑」，保留同一条提示词。安装到云电脑无法验证玩家电脑上的模拟器。
+
 ## 1. 获取安装器
 
 先找本机可用的 Git 和 Python 3.9+，缺少时由 Agent 从 [Git 官网](https://git-scm.com/downloads)和 [Python 官网](https://www.python.org/downloads/)补齐。临时执行 `git clone --depth 1 https://github.com/JustaSage/AASharp.git` 并进入 `AASharp/maa-arknights-assistant`。也可以下载 [main 源码 ZIP](https://github.com/JustaSage/AASharp/archive/refs/heads/main.zip)取得同一个安装器。自动更新需要 Git。

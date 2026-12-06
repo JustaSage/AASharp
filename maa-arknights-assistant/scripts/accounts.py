@@ -303,6 +303,17 @@ try {
     }
   }
   if($env:MAA_VISION_CLIENT -eq 'Official' -and $resp.hits.AccountManagerOfficial.Count -eq 2) {
+    # The width of a three-digit prefix depends on its glyphs. In particular
+    # a narrow prefix can truncate the final digit in every proportional crop.
+    # Read the expanded header at the caret's height, aligned with the history
+    # text below. Only exact masks are retained, never a guessed suffix.
+    $caret=$resp.hits.OfficialCollapse
+    if ($caret.Count -eq 2) {
+      foreach($width in @(120,122,132,136)) {
+        $name=Read-Login 494 ($caret[1]-17) $width 35
+        if ($name) { $resp.header_phones+=@($name) }
+      }
+    }
     # Each crop follows the row's icon as the list scrolls. Vary only the
     # right edge to avoid grouping badge text with the final digits.
     $icons=$resp.hits.OfficialTrashCandidate
@@ -471,6 +482,15 @@ def _templates(maa_dir, client):
             file = root / "template" / relative
             if file.is_file():
                 result.append({"name": name, "file": str(file.resolve()), "roi": roi})
+    if os.name == "nt" and client == "Official":
+        # v6.23.3 UiTheme/QuickSwitch.json. Return is a landmark, never a tap.
+        for name, relative, roi in (
+            ("StageReturn", "ReturnButton/Return.png", [0, 0, 180, 80]),
+            ("StageMenu", "QuickSwitch/Menu.png", [197, 0, 144, 134]),
+            ("StageHome", "QuickSwitch/Home.png", [11, 206, 164, 149])):
+            file = root / "template" / relative
+            if file.is_file():
+                result.append({"name": name, "file": str(file.resolve()), "roi": roi})
     return result
 
 
@@ -568,11 +588,19 @@ def _official_list(labels, hits, header_reads, row_reads):
     if any(not any(0 < ny-y < 48 for _, y in phones) for ny in notes):
         return mismatch
 
-    direct = [v for t, x, y in labels if 365 < x < 930 and 240 < y < 375 and (v := phone(t))]
+    header = [t for t, x, y in labels if 365 < x < 930 and 240 < y < 375]
+    direct = [v for t in header if (v := phone(t))]
     reads = [v for t in header_reads if (v := _row(t, "Official"))]
     current = list(dict.fromkeys(direct + reads))
     if len(current) != 1:
         return {"blocked": "列表上方的当前账号未能唯一辨认"}
+    # A merged badge can add one spurious digit to the suffix. Do not
+    # reconstruct the mask from it, but reject a conflicting exact crop.
+    for t in header:
+        damaged = re.fullmatch(r"""([0-9]{3})[*✱“”‘’"'\x60.·]{1,5}([0-9]{4,5})""",
+                               _normalize(t).removesuffix("最近"))
+        if damaged and (current[0][:3] != damaged[1] or current[0][-4:] not in damaged[2]):
+            return {"blocked": "当前栏的可见数字与局部识别结果不一致"}
     # Different crops of one header are not independent evidence. Its entry
     # may only become visible after scrolling, so verify after merging pages.
     return {"rows": [s for _, s in rows], "current": current, "signature": rows,
@@ -658,6 +686,17 @@ def _visual_page(data, client, width, height):
                 return action("确认仅返回登录界面", *hits["ReturnConfirm"])
         if len(hits.get("BackToTitle", [])) == 2:
             return action("返回标题入口", *hits["BackToTitle"])
+    if platform == "Windows" and client == "Official" and not data.get("ocr_error") and not hits.get("ReturnConfirm"):
+        if len(hits.get("StageHome", [])) == 2:
+            return action("快捷菜单首页", *hits["StageHome"])
+        # Require the entire ordinary-stage layout. No tap on a battle control,
+        # return arrow or generic confirm, even if OCR matches one of them.
+        landmarks = (("敌方情报", 965, 1095, 355, 415), ("地图", 1110, 1250, 355, 415),
+                     ("代理指挥", 1040, 1250, 565, 620))
+        if (len(hits.get("StageMenu", [])) == len(hits.get("StageReturn", [])) == 2
+                and all(any(t == word and l < x < r and top < y < bottom for t, x, y in labels)
+                        for word, l, r, top, bottom in landmarks)):
+            return action("关卡快捷菜单", *hits["StageMenu"])
     return {"blocked": platform + " OCR 不可用" if data.get("ocr_error") else "无法确认账号列表入口"}
 
 
@@ -833,12 +872,22 @@ def _scan(device, client, max_pages, navigate, launch, prepare_switch=False):
     actions = set()
     repeats = 0
     page = {}
+    stage_next = {"关卡快捷菜单": "快捷菜单首页", "快捷菜单首页": "主界面设置"}
+    expected = None
     for i in range(14):
         page = device.page()
-        if page.get("rows"):
-            break
         if page.get("sensitive"):
             return {"reason": page["blocked"], "sensitive": True}
+        step = page.get("action")
+        # A menu icon alone never authorizes an action. Only enter this
+        # sequence from an ordinary stage and verify the home screen afterwards.
+        if step not in actions and (step or page.get("rows")):
+            if expected and step != expected:
+                return {"reason": "未确认关卡快捷菜单到首页的完整路径，已停止"}
+            if not expected and step in stage_next and (step != "关卡快捷菜单" or actions):
+                return {"reason": "未核对普通关卡详情，未操作快捷菜单"}
+        if page.get("rows"):
+            break
         if page.get("tap"):
             required = {"返回标题入口": "主界面设置", "确认仅返回登录界面": "返回标题入口"}
             if (page["action"] in required and required[page["action"]] not in actions
@@ -849,11 +898,12 @@ def _scan(device, client, max_pages, navigate, launch, prepare_switch=False):
                 repeats += 1
                 time.sleep(1)
                 continue
-            if not navigate or page["action"] in actions or len(actions) >= 6:
+            if not navigate or page["action"] in actions or len(actions - stage_next.keys()) >= 6:
                 return {"reason": "需要展开历史账号列表，未能确认是否展开"}
             repeats = 0
             actions.add(page["action"])
             device.act("tap", page["tap"])
+            expected = stage_next.get(step)
         elif page.get("blocked") and page["blocked"] != "无法确认账号列表入口":
             return {"reason": page["blocked"]}
         elif i < 13:

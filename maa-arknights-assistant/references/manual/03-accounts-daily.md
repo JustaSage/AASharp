@@ -32,6 +32,8 @@ v6.23.3 的开始唤醒任务每项有一个 `AccountName` 和 `AccountSwitchEna
 
 ## AccountSwitch 成功与身份验收
 
+Windows 官服在普通关卡结算后可能停留在关卡详情页。`accounts` 识别到关卡特征时，可以通过游戏左上角快捷菜单回到首页，再展开账号管理。导航不点击「开始行动」或「代理指挥」。
+
 Windows 的切号回执包含 `account_verification`。从列表选中目标时为 `selected_row`，官方 OCR 确认当前已经是目标时为 `current_ocr`。Skill 还会核对这次唤醒识别到游戏首页。回执不包含登录名，也不独立核实角色 UID。使用 Profile 中的登录名片段时，需要保证它只匹配一个账号。
 
 当目标账号已是当前账号时，Core 可以直接点登录并跳过 `AccountSwitch` 通知。真正从列表点选其他行时，`SubTaskExtraInfo` 中的 `AccountSwitch` 和 `details.account_name` 是命中行的 OCR 结果，此时尚未证明游戏已完成登录。要继续核对 StartUp 任务结束、首页状态及可信身份信号，例如已知的角色名与 UID 对照，或能明确显示当前账号的管理页。仅凭目标文本框、点击成功或日志出现账号名不能启动后续消耗任务。
