@@ -39,9 +39,22 @@ def require(value, message):
 
 def atomic(path, value):
     path.parent.mkdir(0o700, parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as f:
-        json.dump(value,f,ensure_ascii=False,allow_nan=False)
-    os.replace(f.name,path)
+    f=tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False)
+    try:
+        with f:
+            json.dump(value,f,ensure_ascii=False,allow_nan=False)
+        for attempt in range(8):
+            try:
+                os.replace(f.name,path)
+                return
+            except OSError as e:
+                # Windows readers can briefly hold a handle without delete sharing.
+                if sys.platform!="win32" or getattr(e,"winerror",None) not in (5,32,33) or attempt==7:
+                    raise
+                time.sleep(min(.01*2**attempt,.10))
+    except BaseException:
+        Path(f.name).unlink(missing_ok=True)
+        raise
 
 
 def read(path, default=None):

@@ -15,6 +15,53 @@ import maa_agent as agent
 
 
 class Tools(unittest.TestCase):
+    def test_atomic_replace_retries_only_windows_contention(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"workflow.json"
+            real_replace=os.replace
+            for code in (5,32,33):
+                blocked=PermissionError("destination is in use")
+                blocked.winerror=code
+                calls=[]
+                def replace(src,dest):
+                    calls.append(src)
+                    if len(calls)==1:
+                        raise blocked
+                    real_replace(src,dest)
+                with self.subTest(code=code), patch.object(sys,"platform","win32"), \
+                     patch.object(os,"replace",side_effect=replace), patch.object(agent.time,"sleep") as sleep:
+                    agent.atomic(path,{"value":code})
+                    self.assertEqual(agent.read(path),{"value":code})
+                    self.assertEqual(len(calls),2)
+                    self.assertEqual(calls[0],calls[1])
+                    sleep.assert_called_once()
+
+    def test_atomic_failure_preserves_old_value_and_removes_temp(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"workflow.json"
+            agent.atomic(path,"previous")
+            for code,attempts in [(32,8),(112,1)]:
+                fault=OSError("replace failed")
+                fault.winerror=code
+                with self.subTest(code=code), patch.object(sys,"platform","win32"), \
+                     patch.object(os,"replace",side_effect=fault) as replace, patch.object(agent.time,"sleep") as sleep:
+                    with self.assertRaises(OSError):
+                        agent.atomic(path,"new")
+                    self.assertEqual(replace.call_count,attempts)
+                    self.assertEqual(sleep.call_count,attempts-1)
+                self.assertEqual(agent.read(path),"previous")
+                self.assertEqual(list(Path(d).iterdir()),[path])
+
+    @unittest.skipUnless(sys.platform=="win32","requires Windows file sharing semantics")
+    def test_atomic_replaces_after_windows_reader_closes(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"workflow.json"
+            agent.atomic(path,"previous")
+            with path.open("rb") as reader, patch.object(agent.time,"sleep",side_effect=lambda _:reader.close()) as wait:
+                agent.atomic(path,"new")
+                wait.assert_called_once()
+            self.assertEqual(agent.read(path),"new")
+
     def test_mcp_stdio(self):
         def packet(i,method,**params):
             return json.dumps(dict(id=i,jsonrpc="2.0",method=method,params=params))+"\n"
