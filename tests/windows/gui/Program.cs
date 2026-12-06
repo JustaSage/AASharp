@@ -34,9 +34,19 @@ namespace MaaWpfGui.Configuration.Single.MaaTask {
      public bool Orundum {get;set;} public bool Mining {get;set;} public bool FreeGacha {get;set;} }
 }
 namespace MaaWpfGui.Configuration.Factory {
+ public class Connection {
+    public static bool Mode(string name)=>File.Exists(Path.Combine(Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR")!,name));
+    public string Address=>"127.0.0.1:12345"; public string AdbPath=>"adb.exe";
+    public bool AlwaysAutoDetect=>false; public bool AutoDetect=>!Mode("mock-fixed-adb");
+    public bool KillAdbOnExit=>Mode("mock-kill-adb");
+    public string Config=>Mode("mock-general")?"General":"MuMuEmulator12";
+    public string TouchMode=>"MiniTouch";
+    public object Extras=>Mode("mock-old-extra")?(object)new {}:
+        new { Mumu12=new { IsEnabled=true, EmulatorPath="local-install", EnableBridgeConnection=Mode("mock-bridge-index"), InstanceIndex=2 } };
+ }
  public class Config {
     public List<BaseTask> TaskQueue {get;}=[new StartUpTask(),new AwardTask()];
-    public Config Gui=>this; public Config StartUpSettings=>this; public Config RuntimeSettings=>this; public Config ConnectSettings=>this;
+    public Config Gui=>this; public Config StartUpSettings=>this; public Config RuntimeSettings=>this; public Connection ConnectSettings {get;}=new();
     public string ClientType=>"Official";public string PreRunScript=>"";public string PostRunScript=>"";
     public string Address=>"127.0.0.1:12345";public string AdbPath=>"adb.exe";public string EmulatorPath=>"";
     public bool AlwaysAutoDetect=>false;public bool AutoDetect=>true;public bool RunDirectly {get;set;}
@@ -54,7 +64,22 @@ namespace MaaWpfGui.Configuration.Factory {
  }
 }
 namespace MaaWpfGui.ViewModels.UI {
- public class SettingsViewModel { public static SettingsViewModel ConnectSettings {get;}=new(); public bool IsPCConnectConfig=>false; public bool AutoDetectConnection{get;set;}=true;
+ public class SettingsViewModel { public static SettingsViewModel ConnectSettings {get;}=new(); public bool IsPCConnectConfig=>false;
+ private bool autoDetect=true;
+ public bool AutoDetectConnection {get=>autoDetect && !Connection.Mode("mock-fixed-adb");set=>autoDetect=value;}
+ public bool AlwaysAutoDetectConnection=>false;
+ public string ConnectConfig=>ConfigFactory.CurrentConfig.ConnectSettings.Config;
+ public string ConnectAddress=>Connection.Mode("mock-stale-address")?"127.0.0.1:1":ConfigFactory.CurrentConfig.ConnectSettings.Address;
+ public bool KillAdbOnExit=>Connection.Mode("mock-vm-kill-adb");
+ public object ExtraConfig=>new { EnableBridgeConnection=Connection.Mode("mock-vm-bridge-index") };
+ public string ScreencapMethod {get;set;}="MumuExtras";
+ public object TestLinkImage {get;set;}=new { PixelWidth=1280, PixelHeight=720 };
+ public async Task TestLinkAndGetImage() {
+    File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR")!,"mock-tested-capture"),"");
+    await Task.Delay(20);
+    if (!Connection.Mode("mock-no-frame")) TestLinkImage=new { PixelWidth=1280, PixelHeight=720 };
+    if (!Connection.Mode("mock-no-method")) ScreencapMethod=Connection.Mode("mock-fallback")?"RawByNc":"MumuExtras";
+ }
  public bool DetectAdbConfig(ref string error) {
     // MAA refreshes the title after the device or profile changes.
     System.Windows.Application.Current!.MainWindow.DataContext.WindowTitle="MAA mock updated";
@@ -82,6 +107,7 @@ namespace MaaWpfGui.Helper {
     public static QueueVM TaskQueueViewModel {get;}=new();public static Proxy AsstProxy {get;}=new();
  }
  public class Proxy {
+    public bool Connected=>!Connection.Mode("mock-general");
     public event Action<int,object> AsstSubTaskMsgEvent;
     public void Switch(string target)=>AsstSubTaskMsgEvent?.Invoke(1,new {What="AccountSwitch",Details=new Dictionary<string,string>{{"account_name",target}}});
  }

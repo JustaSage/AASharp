@@ -16,6 +16,56 @@ with tempfile.TemporaryDirectory(prefix='GUI hook ') as d:
     try:
         s=a.rpc('status',timeout=5)
         assert s['pid']==proc.pid and s['idle'] and s['platform']=='windows',s
+        assert s['mumu_capture']==dict(profile="MuMuEmulator12",preset_active=True,enabled=True,
+            install_path_set=True,bridge_connection=False,configured_index=2,touch_mode="MiniTouch",
+            connected=True,reported_method="MumuExtras")
+        general=Path(d)/"mock-general"
+        general.touch()
+        c=a.rpc('status')['mumu_capture']
+        # Saved extras survive switching presets. A disconnected GUI can still hold its last method.
+        assert c['enabled'] and c['profile']=='General' and not c['preset_active']
+        assert c['connected'] is False and c['reported_method'] is None
+        general.unlink()
+        legacy=Path(d)/"mock-old-extra"
+        legacy.touch()
+        c=a.rpc('status')['mumu_capture']
+        assert all(c[key] is None for key in ('enabled','install_path_set','bridge_connection','configured_index'))
+        legacy.unlink()
+        target=dict(pid=proc.pid,address=s['address'])
+        def capture_refused(**args):
+            try: a.rpc('capture_test',**args)
+            except ValueError: return
+            raise AssertionError("unexpected capture verification")
+        capture_refused(**target)  # Auto detection is enabled.
+        fixed=Path(d)/'mock-fixed-adb'
+        fixed.touch()
+        capture_refused(address=s['address'])
+        capture_refused(pid=proc.pid+1,address=s['address'])
+        capture_refused(pid=proc.pid,address='127.0.0.1:1')
+        busy=Path(d)/'mock-busy'
+        busy.touch()
+        capture_refused(**target)
+        busy.unlink()
+        for unsafe in ('mock-old-extra','mock-bridge-index','mock-vm-bridge-index','mock-kill-adb','mock-vm-kill-adb','mock-stale-address'):
+            flag=Path(d)/unsafe
+            flag.touch()
+            capture_refused(**target)
+            flag.unlink()
+        assert not (Path(d)/'mock-tested-capture').exists()
+        assert a.rpc('capture_test',**target)==dict(ok=True,**target,profile="MuMuEmulator12",width=1280,
+            height=720,method="MumuExtras",enhanced=True)
+        fallback=Path(d)/'mock-fallback'
+        fallback.touch()
+        result=a.rpc('capture_test',**target)
+        assert result['method']=='RawByNc' and not result['enhanced']
+        fallback.unlink()
+        for stale in ('mock-no-method','mock-no-frame'):
+            flag=Path(d)/stale
+            flag.touch()
+            capture_refused(**target)
+            flag.unlink()
+        fixed.unlink()
+        assert a.rpc('status')['idle'] and a.rpc('status')['run']==s['run']
         deadline=time.monotonic()+4
         while not all(s['injected_label'].values()) and time.monotonic()<deadline:
             time.sleep(.05)

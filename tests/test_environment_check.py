@@ -36,6 +36,16 @@ class InventoryTests(unittest.TestCase):
         check.check_device(report, probe=True)
         self.assertEqual(report["device"]["status"], "adb_not_found")
 
+    def test_closed_portable_copy_is_found_without_scanning_other_directories(self):
+        gui=self.file("MAA/MAA.exe")
+        self.file("MAA/MAA.dll")
+        self.file("MaaAssistantArknights/MAA.exe")
+        self.file("other/MAA/MAA.dll")
+        self.file("other/MAA/MAA.exe")
+        hits=list(check.portable_maas([self.root]))
+        self.assertEqual(hits,[gui])
+        self.assertEqual(self.inventory(hints=[("portable_maa",gui)])["maa"]["paths"],[str(gui)])
+
     def test_partial_portable_and_explicit_path_override(self):
         gui = self.file("portable version/MAA.exe")
         report = self.inventory(hints=[("maa", gui)])

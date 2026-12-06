@@ -18,6 +18,8 @@ ALIASES = {
     "连接失败": ("connectfailed", "connection refused", "连接不上", "连不上", "连接错误"),
     "启动失败": ("崩溃", "闪退", "crash", "启动不了", "打不开", "启动报错"),
     "截图异常": ("screencapfailed", "screenshot", "黑屏", "截图失败"),
+    "触控增强": ("mumuextrasinputstatus", "后台保活", "应用保活", "minitouch 保活"),
+    "截图增强": ("mumuextras", "rawbync", "fastestwaytoscreencap"),
     "理智作战": ("fight", "combat", "刷图", "刷关", "代理倍率", "理智药", "碎石"),
     "公开招募": ("recruit", "公招", "招聘许可", "加急许可", "保留词"),
     "基建换班": ("infrast", "base rotation", "换班", "心情阈值", "无人机", "drones"),
@@ -100,6 +102,8 @@ def search(query: str) -> dict:
             weight += 60
         if "清日常" in aliases and "全部账号" not in aliases and head.startswith("单号清日常"):
             weight += 75
+        if "触控增强" in aliases and "保活" in head and "触控增强" in head:
+            weight += 65
         if "windows" in q and item["file"] == "06-macos.md":
             weight *= 0.4
         scores.append(dict(item, score=round(weight, 2)))

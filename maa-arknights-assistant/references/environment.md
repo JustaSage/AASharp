@@ -4,13 +4,15 @@
 
 ## 先盘点，能复用就复用
 
-先运行 `python scripts/maa_app_path.py get`。已有登记就从这份 MAA 开始，其他 Agent 不再另选安装位置。首次从零配置时，在核对实际 GUI 后运行 `python scripts/maa_app_path.py register "<MAA.exe 或桥接 .app 的绝对路径>"`，把本次选择留给同一用户的其他 Agent。
+先运行 `python scripts/maa_app_path.py get`，已有登记就沿用。Windows 首次无登记时，运行 `python scripts/maa_install_binding.py`。当前桌面只有一份正在运行且已验证的 MAA 时，它会自动登记那份应用，包括尚未接入桥接的普通官方版。用 `doctor` 单独验证桥接。若发现多份或来源不明，先查已有选择记录，仍有歧义才请玩家选一次。确认后可用 `python scripts/maa_app_path.py register "<MAA.exe 或桥接 .app 的绝对路径>"` 登记。桥接未连接或 ADB 一次只截到桌面时，保留现有安装继续排查。
 
 1. 自行识别系统、架构和可用空间。先看正在运行的程序、开始菜单或“应用程序”、现有 MAA 配置和模拟器实例。在 Skill 安装目录运行 `python scripts/environment_check.py`（Windows 可用 `py -3`）。它在常用位置查找 MAA、MuMu 和 ADB。绿色便携版可能放在其他盘，如果常用位置没有，先查进程和快捷方式的实际目标。不要据此直接重装。
 2. 复用 MAA 或加载 DLL 前先核对版本。Windows 可读取 `(Get-Item -LiteralPath $maaExe).VersionInfo.ProductVersion`，其中 `$maaExe` 是找到的文件。如果与本桥接适配的 v6.23.3 不符，保留旧版，给适配版本单独建目录，切勿给旧进程加载新版桥接。运行 `python scripts/maa_agent.py doctor`。若已连通，从 `gui` 读取实际客户端、设备地址、ADB、模拟器和空闲状态。已有正在运行的队列就让它继续。已有可用的其他兼容模拟器也可保留。
 3. 目标实例已启动时，使用该模拟器或 MAA 自带的 ADB。通过实例管理器读到实际本机地址后，若尚未列出设备，先用该 ADB 的 `connect` 连接这个地址。再执行 `python scripts/environment_check.py --adb "<adb完整路径>" --probe-adb --serial "<目标序列号>"`。没有设备或设备离线时，游戏安装状态仍未知。多个设备时不得对未确认的手机或模拟器安装游戏。
 
 检查结果的 `game.clients` 可用于匹配 MAA 的客户端。比如 `Bilibili` 对应 B 服包 `com.hypergryph.arknights.bilibili`，`Official` 对应鹰角官服包 `com.hypergryph.arknights`。[其他区服的包名](manual/02-emulator.md)也须和实际目标一致。
+
+已有 Windows MuMu 时，先保留原实例。若 ADB 截图只见桌面，但玩家确实打开了游戏，核对[MAA 的 MuMu 截图增强](manual/02-emulator.md#windows-mumu-截图增强)，用运行中的 MAA 的选中记录和自带截图测试验证。实例已开启应用保活时，还要确认[触控增强实际就绪](manual/02-emulator.md#mumu-应用保活与触控增强)，再验收游戏操作。现代 MuMu 的软件版本号可以是 6.x，不能只凭这一位数字认定用户装的是已停更的旧产品。
 
 | 盘点结果 | Agent 应完成的事 |
 | --- | --- |

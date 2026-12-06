@@ -26,6 +26,9 @@ class ManualTests(unittest.TestCase):
             ("信用商店", "04-tasks", "购物"),
             ("Recruit", "04-tasks", "许可"),
             ("ConnectFailed", "05-troubleshooting", "连接"),
+            ("MuMuExtrasInputStatus", "02-emulator", "deferred"),
+            ("MuMu 6 模拟器", "02-emulator", "2023"),
+            ("StartUp ADB 桌面", "05-troubleshooting", "截图"),
             ("GUI 桥接 启动 日志", "05-troubleshooting", "MAA_BRIDGE_DIR"),
             ("为什么不吃药还会吃药", "04-tasks", "UseExpiringMedicine"),
         ]
@@ -53,7 +56,13 @@ class ManualTests(unittest.TestCase):
             self.assertIn("https://", raw)
             for target in re.findall(r"\]\(([^)]+)\)", raw):
                 if not target.startswith("https://"):
-                    self.assertTrue((path.parent / target).is_file(), target)
+                    relative, _, anchor = target.partition("#")
+                    dest = path.parent / relative if relative else path
+                    self.assertTrue(dest.is_file(), target)
+                    if anchor:
+                        headings = re.findall(r"(?m)^#{1,6} (.+)$", dest.read_text(encoding="utf-8"))
+                        slugs = [re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in headings]
+                        self.assertIn(anchor, slugs, target)
 
 
 class DiagnosisTests(unittest.TestCase):

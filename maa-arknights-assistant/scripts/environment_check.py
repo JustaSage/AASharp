@@ -16,14 +16,30 @@ MUMU_EXE = ("MuMuNxMain.exe", "MuMuNxLauncher.exe", "MuMuPlayer.exe", "NemuPlaye
 MAC_MUMU = ("MuMuPlayer.app", "MuMuPlayer Pro.app", "MuMu模拟器.app", "MuMu模拟器 Pro.app")
 
 
+def portable_maas(roots):
+    # A portable copy may have no registry entry and no running process.
+    # Check only these named folders directly on local fixed drives.
+    for root in roots:
+        for name in ("MAA", "MaaAssistantArknights"):
+            folder = root / name
+            if (folder / "MAA.exe").is_file() and (folder / "MAA.dll").is_file():
+                yield folder / "MAA.exe"
+
+
 def windows_hints(env):
     """Read relevant running app paths and Windows uninstall entries, including portable GUIs."""
     import winreg
-    found = []
+    import ctypes
+    kernel = ctypes.windll.kernel32
+    mask = kernel.GetLogicalDrives()
+    roots = [Path(chr(65 + i) + ":/") for i in range(26) if mask & (1 << i)]
+    found = [("portable_maa", path) for path in portable_maas(
+        root for root in roots if kernel.GetDriveTypeW(ctypes.c_wchar_p(str(root))) == 3)]
     if env.get("SystemRoot"):
         ps = Path(env["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
         cmd = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); " + (
-            "(Get-Process -Name MAA,MuMuNxMain,MuMuPlayer,NemuPlayer -ErrorAction SilentlyContinue).Path")
+            "$s=(Get-Process -Id $PID).SessionId; (Get-Process -Name MAA,MuMuNxMain,MuMuPlayer,NemuPlayer "
+            "-ErrorAction SilentlyContinue | Where-Object {$_.SessionId -eq $s}).Path")
         try:
             p = subprocess.run([str(ps), "-NoProfile", "-NonInteractive", "-Command", cmd],
                                stdin=subprocess.DEVNULL, capture_output=True, timeout=6)
@@ -89,6 +105,7 @@ def inventory(maa=None, mumu=None, adb=None, *, platform=None, env=None, home=No
         hints = (windows_hints(env) if sys.platform == "win32" else []) if hints is None else hints
         for k in appnames:
             add(k, "running apps and uninstall registry", [p for t, p in hints if t == k])
+        add("maa", "portable folders on fixed drives", [p for t, p in hints if t == "portable_maa"])
         for root in (env.get("ProgramFiles"), env.get("ProgramFiles(x86)"), env.get("LOCALAPPDATA")):
             if root:
                 root = Path(root)

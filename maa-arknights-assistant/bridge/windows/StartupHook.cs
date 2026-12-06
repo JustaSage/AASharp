@@ -76,6 +76,9 @@ public static class StartupHook
                         double until = req.GetProperty("expires").GetDouble();
                         if (until <= Now || until > Now + 120) throw new Exception("Expired request");
                         reply = await OnUi(() => until > Now ? Gui.Handle(req) : throw new Exception("Expired request"));
+                        // The official async connection test needs a free WPF dispatcher.
+                        if (reply is Task<object> pending)
+                            reply = await pending.WaitAsync(TimeSpan.FromSeconds(Math.Max(0,until-Now)));
                         if (reply is Gui.CloseRequest accepted) {
                             close = accepted;
                             reply = new { ok=true, id, pid=accepted.Pid, state="close_requested" };
@@ -237,6 +240,7 @@ internal static class Gui
 
     static string runId = "", runState = "idle", reason = "";
     static bool busy;
+    static bool testingCapture;
     static string? observed;
     static Delegate Subscribe(object proxy, EventInfo ev)
     {
@@ -254,6 +258,73 @@ internal static class Gui
         return callback;
     }
     static string[] evidence = [];
+    // Config is the active WPF profile. ScreencapMethod is the last native callback
+    // observed by WPF and is not proof that a new screenshot was taken.
+    static object MuMuCapture()
+    {
+        static object? Read(object? obj, string name) =>
+            (obj as Type ?? obj?.GetType())?.GetProperty(name)?.GetValue(obj is Type ? null : obj);
+        var connect = Connect;
+        var profile = Read(connect, "Config")?.ToString();
+        var extra = Read(Read(connect, "Extras"), "Mumu12");
+        var path = Read(extra, "EmulatorPath") as string;
+        var connected = Read(Read(T("Helper.Instances"), "AsstProxy"), "Connected") as bool?;
+        var method = Read(Get(T("ViewModels.UI.SettingsViewModel"), "ConnectSettings"), "ScreencapMethod") as string;
+        return new {
+            profile, preset_active = profile == null ? (bool?)null : profile == "MuMuEmulator12",
+            enabled = Read(extra, "IsEnabled") as bool?, install_path_set = path == null ? (bool?)null : !string.IsNullOrWhiteSpace(path),
+            bridge_connection = Read(extra, "EnableBridgeConnection") as bool?,
+            // WPF passes this index to MaaCore only with EnableBridgeConnection.
+            configured_index = Read(extra, "InstanceIndex") as int?, touch_mode = Read(connect, "TouchMode")?.ToString(),
+            connected, reported_method = connected == true && !string.IsNullOrWhiteSpace(method) ? method : null
+        };
+    }
+    static async Task<object> CaptureTest(JsonElement req)
+    {
+        if (!req.TryGetProperty("pid",out var pid) || !pid.TryGetInt32(out int targetPid) || targetPid!=Environment.ProcessId)
+            throw new Exception("截图测试需要明确的当前 MAA 进程");
+        var vm=Get(T("ViewModels.UI.SettingsViewModel"),"ConnectSettings");
+        var profile=Get(Connect,"Config").ToString();
+        var address=(string)Get(Connect,"Address");
+        var local=Regex.Match(address,@"^(?:127\.0\.0\.1|localhost):([0-9]{1,5})\z",RegexOptions.IgnoreCase);
+        if (Pc || profile is not ("MuMuEmulator12" or "General") ||
+            (bool)Get(Connect,"AutoDetect") || (bool)Get(Connect,"AlwaysAutoDetect") ||
+            (bool)Get(vm,"AutoDetectConnection") || (bool)Get(vm,"AlwaysAutoDetectConnection") ||
+            Get(vm,"ConnectConfig").ToString()!=profile || !Equals(Get(vm,"ConnectAddress"),address) ||
+            !req.TryGetProperty("address",out var target) || target.GetString()!=address ||
+            !local.Success || !int.TryParse(local.Groups[1].Value,out int port) || port is <1 or >65535)
+            throw new Exception("截图测试需要已固定的本机 ADB 地址和 MuMuEmulator12 或 General 连接配置，不会修改当前设置");
+        // A reconnect destroys the previous controller. Its release command may
+        // kill the shared ADB server if this option is on.
+        if ((bool)Get(Connect,"KillAdbOnExit") || (bool)Get(vm,"KillAdbOnExit"))
+            throw new Exception("当前 MAA 可能在重连时关闭共享 ADB 服务，已跳过自动截图测试");
+        if (profile=="MuMuEmulator12" &&
+            ((bool)Get(Get(Get(Connect,"Extras"),"Mumu12"),"EnableBridgeConnection") ||
+             (bool)Get(Get(vm,"ExtraConfig"),"EnableBridgeConnection")))
+            throw new Exception("当前 MuMu 显式桥接索引可以覆盖 ADB 目标，已跳过自动截图测试");
+        var proxy=Get(T("Helper.Instances"),"AsstProxy");
+        var method=Property(vm,"ScreencapMethod");
+        var oldFrame=Optional(vm,"TestLinkImage");
+        // This GUI result is set only by the native FastestWayToScreencap callback.
+        // It is transient (not a preference) and is not reset by MAA on reconnect.
+        method.SetValue(vm,"");
+        busy=true;
+        testingCapture=true;
+        try {
+            await (Task)Call(vm,"TestLinkAndGetImage")!;
+            var frame=Optional(vm,"TestLinkImage");
+            var selected=method.GetValue(vm) as string;
+            if (Get(proxy,"Connected") is not true || frame==null || ReferenceEquals(frame,oldFrame) ||
+                Get(frame,"PixelWidth") is not int width || width<=0 ||
+                Get(frame,"PixelHeight") is not int height || height<=0 ||
+                string.IsNullOrWhiteSpace(selected) || !Regex.IsMatch(selected,@"^[A-Za-z][A-Za-z0-9_]{0,63}\z") ||
+                !Equals(Get(Connect,"Address"),address) || Get(Connect,"Config").ToString()!=profile)
+                throw new Exception("MAA 本次测试未同时确认目标连接、新截图和原生截图方式");
+            return new { ok=true, pid=Environment.ProcessId, address, profile, width, height, method=selected,
+                enhanced=selected=="MumuExtras" };
+        }
+        finally { testingCapture=false; busy=false; }
+    }
     static object Snapshot()
     {
         var rows = ((IEnumerable)Get(Queue,"TaskItemViewModels")).Cast<object>().ToArray();
@@ -274,7 +345,7 @@ internal static class Gui
             profile=Get(Get(Factory,"Root"),"Current"), client=Client, connection=Pc ? "PC":"adb",
             adb=string.IsNullOrWhiteSpace(adb) ? "" : Path.GetFullPath(adb,dir), address=Get(Connect,"Address"), maa_dir=dir,
             emulator=Get(Startup,"EmulatorPath"), auto_detect=Get(Connect,"AlwaysAutoDetect"), detect_once=Get(Connect,"AutoDetect"),
-            tasks, hazards=Hazards(), logs, run=new { id=runId,state=runState,reason,evidence } };
+            mumu_capture=MuMuCapture(), tasks, hazards=Hazards(), logs, run=new { id=runId,state=runState,reason,evidence } };
     }
 
     record Edit(object Item, PropertyInfo Field, object? Before, object? Value);
@@ -421,11 +492,13 @@ internal static class Gui
         if (action=="status") return Snapshot();
         if (req.TryGetProperty("pid",out var pid) && pid.GetInt32()!=Environment.ProcessId) throw new Exception("MAA 实例已变更");
         if (action=="stop") {
+            if (testingCapture) throw new Exception("正在测试截图，没有可停止的游戏任务");
             if (busy) runState="stopping";
             if (!(bool)Get(State,"Idle")) _=(Task)Call(Queue,"StopManuallyAsync")!;
             return new {ok=true};
         }
         if (!Idle || busy) throw new Exception("GUI 正忙，不能覆盖当前操作");
+        if (action=="capture_test") return CaptureTest(req);
         if (action=="shutdown") {
             if (pid.ValueKind != JsonValueKind.Number) throw new Exception("关闭 MAA 需要明确的目标 PID");
             return new CloseRequest(pid.GetInt32(),MainWindow(),req.GetProperty("expires").GetDouble());

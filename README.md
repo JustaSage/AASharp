@@ -28,6 +28,7 @@
 | 这次刷 1-7 三次，不吃药不碎石 | 为该次作战设置参数，结束后还原临时改动。 |
 | 以后换班心情调到 35% | 修改 GUI 的设置并回读。 |
 | 看看刚才为什么失败 | 检查 GUI 状态、任务回执和日志，查本地手册。明确的本机连接故障可尝试重连，已消耗的任务不会自动重跑。 |
+| MuMu 开了后台保活，为什么 MAA 只看到桌面？ | `maa_capture` 对照登记的和正在运行的 MAA，分别核对截图方式、游戏显示屏和触控就绪状态。空闲且固定了设备时，可用 `maa_capture_test` 打开 MAA 的原生预览确认画面。 |
 
 全账号指当前设备和客户端的已保存登录记录。官服、B 服、繁中、韩服有切号路径。Windows 用独立配置保存各号，Mac 写入原生候选列表，轮换使用当前 GUI 的同一套计划。PlayCover 和 Windows 原生 PC 游戏不走安卓账号扫描。游戏版本、语言包、登录页变化可能影响识别。遇到验证码、重复掩码、账号列表不完整或失败回执时会停止。工具不会收集密码或验证码。
 
@@ -51,6 +52,7 @@ CLI 提交的工作流会在后台自行检测。只用 CLI 且要观察从 GUI 
 ## 文档与开发
 
 - [双端接入和信任边界](maa-arknights-assistant/references/setup.md) · [任务参数与停止](maa-arknights-assistant/references/tasks.md) · [可检索的 MAA 手册](maa-arknights-assistant/references/manual/00-index.md) · [故障排查](maa-arknights-assistant/references/manual/05-troubleshooting.md)
+- [Windows MuMu 12 保活实机回归记录](tests/windows/mumu-keepalive.md)
 - 通过本地文件交换限时请求与结果，不监听网络端口。只授权可信的本地进程。不要共享桥接目录、截图、配置或原始日志。GUI 与 Agent 共享状态，模拟器操作串行进行。
 - [Python 入口](maa-arknights-assistant/scripts/maa_agent.py) · [MCP 服务](maa-arknights-assistant/scripts/mcp_server.py) · [WPF 钩子](maa-arknights-assistant/bridge/windows/StartupHook.cs) · [Swift 桥接](maa-arknights-assistant/bridge/macos/MaaGUIBridge.swift)
 - 基础测试使用 `python3 -B -m unittest discover -s tests -v`。Mac 可设置 `MAA_TEST_VISION=1` 检查合成画面的离线 OCR。执行 `MAA_MAC_INTEGRATION=1 python3 tests/test_macos_bridge.py` 会下载固定版本的源码与运行库、构建隔离的 GUI 模型，使用模拟设备回调。Windows 的 .NET 测试步骤见[可选的 GitHub Actions 示例](tests/check.yml.example)。当前仓库未启用自动工作流。

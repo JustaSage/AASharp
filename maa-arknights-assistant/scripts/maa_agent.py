@@ -28,7 +28,7 @@ HOME = Path.home()
 MAC = HOME / "Library/Containers/com.hguandl.MeoAsstMac/Data/.maa-gui-bridge"
 DIR = Path(os.getenv("MAA_BRIDGE_DIR") or (MAC if sys.platform=="darwin" and (MAC.is_dir() or not (HOME/".maa-gui-bridge").is_dir()) else HOME/".maa-gui-bridge")).expanduser().resolve()
 JOB = DIR / "workflow.json"
-ACTIONS = ("doctor","status","settings","configure","plan","start","stop","shutdown","accounts","docs","diagnose","repair","catalog","wait_event","updates")
+ACTIONS = ("doctor","status","settings","configure","plan","start","stop","shutdown","accounts","docs","diagnose","repair","catalog","wait_event","updates","capture","capture_test")
 TASKS = ("StartUp","Fight","Mall","Infrast","Recruit","Award","Roguelike")
 ACTIVE = ("queued","preparing","scanning","syncing","switch","remaining","daily","task","stopping")
 BOOL = set("IsEnable AccountSwitchEnabled EnableTimesLimit UseMedicine UseExpiringMedicine UseStone EnableTargetDrop UseWeeklySchedule UseOptionalStage UseExpedited RefreshLevel3 ForceRefresh Level3RecruitmentPermitReserveEnabled Level3Choose Level4Choose Level5Choose Level6Choose DormTrustEnabled SendClue ReceptionClueExchange OriginiumShardAutoReplenishment ContinueTraining Shopping CreditFight VisitFriends OnlyBuyDiscount ReserveMaxCredit ShoppingIgnoreBlackListWhenFull Award Mail SignInEvent Orundum Mining FreeGacha Investment".split())
@@ -389,6 +389,14 @@ def diagnosis(s, since=None):
         except OSError:
             pass
     result=knowledge.diagnose(dict(s,logs=lines+s.get("logs",[])[-30:]))
+    if s.get("platform")=="windows":
+        from maa_capture import capture_diagnostic
+        from maa_capture_targets import CONNECTION_DOC, GUIDANCE, KEEPALIVE_SOURCE, findings
+        capture=capture_diagnostic(s)
+        result["capture"]=capture
+        if (capture.get("manager_version") or (capture.get("settings") or {}).get("connection_preset")=="MuMuEmulator12"
+                or any(d["code"] in ("account","screenshot","touch") for d in result["diagnoses"])):
+            result["capture_help"]={"findings":findings(capture),"advice":GUIDANCE,"sources":[CONNECTION_DOC,KEEPALIVE_SOURCE]}
     result["recent_files"]=files
     return result
 
@@ -606,6 +614,18 @@ def workflow(key):
 
 def dispatch(action,p):
     require(isinstance(p,dict) and action in ACTIONS,"无效操作")
+    if action=="capture":
+        require(not p,"此操作不需要参数")
+        from maa_capture_targets import capture_report
+        return capture_report()
+    if action=="capture_test":
+        require(not p,"此操作不需要参数")
+        with lock():
+            require(not active(),"多步任务执行中，不能测试截图")
+            s=connected()
+            require(s.get("platform")=="windows" and s.get("idle") is True,"截图测试需要空闲的 Windows MAA")
+            require(isinstance(s.get("pid"),int) and isinstance(s.get("address"),str),"无法核对目标进程或设备")
+            return rpc("capture_test",pid=s["pid"],address=s["address"],timeout=90)
     if action=="wait_event":
         from maa_events import EventStore
         require(set(p)<={"after","timeout","workflow_id"},"未知告警参数")
@@ -689,8 +709,11 @@ def dispatch(action,p):
         try:
             s=connected(action=="repair")
         except (ValueError,OSError) as e:
-            return {"ok":False,"connected":False,"error":str(e),"workflow":current(),
+            failed={"ok":False,"connected":False,"error":str(e),"workflow":current(),
                     "help":knowledge.search("GUI 桥接 启动 日志")}
+            if action in ("doctor","diagnose") and sys.platform=="win32":
+                failed["capture_tool"]="maa_capture"
+            return failed
         if action=="status":
             return {"ok":True,"workflow":current(),"gui":present(s)}
         if action=="settings":

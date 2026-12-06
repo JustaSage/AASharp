@@ -66,10 +66,12 @@ python3 bridge/macos/build.py --output "$HOME/Applications/MAA-Bridge.app"
 
 ## 4. 登记同一用户共用的 MAA
 
-安装器会自动复用现有登记。首次安装时，若本机已有应答的桥接版 MAA，会自动登记并在 `app_registration` 返回结果。已明确目标时也可给安装器传 `--app "<实际 MAA.exe 或桥接版 .app 的绝对路径>"`。新电脑尚未启动 MAA 会返回 `pending_gui`。在上一步配置就绪后执行 `python scripts/maa_install_binding.py` 即可填写，无需玩家找路径。再从新进程运行 `python scripts/maa_app_path.py get` 验证。登记的是应用，不是 Skill 或模拟器目录。
+安装器优先复用现有登记。Windows 首次无登记时，若当前桌面只有一份正在运行且已验证的 MAA，安装器会自动登记它的 `MAA.exe`，普通官方版也可以。登记只确定共享位置，桥接是否可用另看 `doctor`。若有多份或目标不明，先查玩家已有的选择记录，仍分不清再请玩家选一次。不要因桥接未连接或一次 ADB 截图异常而另下载 MAA。已确认目标可传 `--app "<实际 MAA.exe 或桥接版 .app 的绝对路径>"`。macOS 可自动登记已有应答的桥接版。若返回 `pending_gui`，待目标就绪后执行 `python scripts/maa_install_binding.py`，再从新进程用 `python scripts/maa_app_path.py get` 核对位置。
 
 Windows 登记在当前用户的环境变量 `MAA_SKILL_APP_PATH`。macOS 使用当前用户私有的登录配置。同一用户的其他 Agent 读取同一处登记，无需重启宿主或逐个填写路径。路径失效时由 Agent 核对后用 `register "<新路径>" --replace "<登记中的准确旧值>"` 迁移，禁止悄悄覆盖另一个有效实例。系统 `PATH` 和其他用户的配置保持原样。
 
 ## 5. 报告结果
 
 分别说明 **Skill 是否可用、桌面桥接是否连通、目标模拟器是否在线、对应服的游戏是否已安装并进入主界面**。给出安装位置和仍需本人完成的一步。安装验收不需要执行日常、切换账号或消耗理智。
+
+Windows MuMu 开着应用保活时，先运行 `python scripts/maa_agent.py capture`，对照登记副本和正在运行的 MAA。核对两项增强、目标游戏的显示屏与触控就绪状态。打开游戏后，用 MAA「设置 → 连接设置 → 截图测试」验证预览内容。桥接已连通且实例固定时也可用 `capture_test` 打开原生预览。一次 ADB 桌面截图或管理器的 6.x 版本号都不足以建议玩家更换模拟器。详见[MuMu 保活与触控增强](maa-arknights-assistant/references/manual/02-emulator.md#mumu-应用保活与触控增强)。
