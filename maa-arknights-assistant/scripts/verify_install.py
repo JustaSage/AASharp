@@ -1,6 +1,7 @@
 """Check one desktop installation without launching the game or submitting a task."""
 import argparse
 import json
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -13,12 +14,25 @@ import maa_agent as agent
 import maa_capture
 import maa_profiles
 import maa_skill_update as update
+from provision_maa import VERSION
 
 
 def _result(report, state):
     report["state"] = state
     report["ok"] = state == "verified"
     return report
+
+
+def _supported_gui(shared):
+    if not (shared.parent / "MaaCore.dll").is_file():
+        return False
+    shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    version = subprocess.check_output(
+        [str(shell), "-NoProfile", "-NonInteractive", "-Command",
+         "[Diagnostics.FileVersionInfo]::GetVersionInfo($env:MAA_CHECK_EXE).ProductVersion"],
+        env=dict(os.environ, MAA_CHECK_EXE=str(shared)), stdin=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, timeout=8, text=True)
+    return version.strip().split("+", 1)[0].lstrip("v") == VERSION[1:]
 
 
 def _screen(png, gui):
@@ -45,17 +59,23 @@ def _live(report, shared):
         return _result(report, "busy")
     if gui.get("platform") != "windows" or gui.get("connection") != "adb":
         return _result(report, "manual_device_check")
+    if not _supported_gui(shared):
+        return _result(report, "check_maa_version")
+    report["maa_version"] = VERSION
     labels = gui.get("injected_label") or {}
     if not all(labels.get(key) is True for key in ("window", "tray")):
         return _result(report, "check_bridge_version")
     fights = [t["settings"] for t in gui["tasks"] if t["type"] == "Fight"]
-    if any(type(f.get(k)) is not bool for f in fights
-           for k in ("UseExpireMedicineForActivity", "UseCustomAnnihilation")):
+    if not fights or any(type(f.get(k)) is not bool for f in fights
+                         for k in ("UseExpireMedicineForActivity", "UseCustomAnnihilation")):
         return _result(report, "check_bridge_version")
     report["profile_count"] = len(maa_profiles.inventory(agent.rpc, gui))
     addr, client, adb = (gui.get(k) for k in ("address", "client", "adb"))
-    if (not addr or not adb or not Path(adb).is_absolute() or client not in env.GAME
-            or gui.get("auto_detect") is not False or gui.get("detect_once") is not False):
+    if gui.get("auto_detect") is not False or gui.get("detect_once") is not False:
+        report["reason"] = "automatic_device_selection"
+        return _result(report, "confirm_device")
+    if not addr or not adb or not Path(adb).is_absolute() or client not in env.GAME:
+        report["reason"] = "missing_device_or_client"
         return _result(report, "confirm_device")
     report["client"] = client
     # Never substitute the first device or the first adb on PATH.

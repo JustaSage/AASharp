@@ -39,8 +39,11 @@ class VerifyInstallTest(unittest.TestCase):
         self.adb = str(self.root / "adb.exe")
         self.gui = dict(platform="windows", idle=True, maa_dir=str(self.root), pid=17, profile="PRIVATE",
                         injected_label=dict(window=True, tray=True), connection="adb", address="device1",
-                        adb=self.adb, client="Official", auto_detect=False, detect_once=False, tasks=[],
+                        adb=self.adb, client="Official", auto_detect=False, detect_once=False,
+                        tasks=[dict(type="Fight", settings=dict(UseExpireMedicineForActivity=False,
+                                                               UseCustomAnnihilation=False))],
                         mumu_capture=dict(preset_active=True, connected=True, touch_mode="MumuExtras"))
+        self.supported = patch(v, "_supported_gui", return_value=True)
         self.rpc = patch(v.agent, "rpc", side_effect=self.reply)
         self.inspect = patch(v.env, "inspect_environment", return_value=dict(
             shared_app="configured", maa=dict(status="found"), adb=dict(status="found"), mumu=dict(status="found")))
@@ -104,13 +107,21 @@ class VerifyInstallTest(unittest.TestCase):
         self.rpc.assert_called_once()
         self.probe.assert_not_called()
 
+    def test_unverified_gui_or_no_bridge_field_evidence(self):
+        self.supported.return_value = False
+        self.check("check_maa_version")
+        self.supported.return_value = True
+        self.gui["tasks"] = []
+        self.check("check_bridge_version")
+        self.probe.assert_not_called()
+
     def test_busy_or_unfixed_target(self):
         self.busy.return_value = True
         self.check("busy")
         self.rpc.assert_not_called()
         self.busy.return_value = False
         self.gui["auto_detect"] = True
-        self.check("confirm_device")
+        self.assertEqual(self.check("confirm_device")["reason"], "automatic_device_selection")
         self.probe.assert_not_called()
 
     def test_do_not_fall_back_to_unrelated_adb(self):

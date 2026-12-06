@@ -67,6 +67,9 @@ aa# doctor
 
 **由 Agent 执行[新电脑和缺件环境配置](https://github.com/JustaSage/AASharp/blob/main/maa-arknights-assistant/references/environment.md)**。本机副本在 `references/environment.md`。什么都没有时，下载匹配版本的 MAA、准备一个模拟器实例、安装对应服的游戏并协助首次登录。只缺一项就只补一项。不要让玩家先报路径、端口或列软件清单，也不要把下面的命令交给玩家自己做。
 
+- 确认 Windows 缺少 MAA 后，执行 `py -3 -B scripts/provision_maa.py --install`。它按系统架构下载官方完整包，校验大小和 SHA-256 后解压到当前用户目录。`installed` 时用返回的 `path` 执行 `py -3 -B scripts/maa_app_path.py register "<MAA.exe 绝对路径>"`。已有、残缺或登记冲突时先核对现状，勿覆盖文件。
+- 已有 Windows MuMu 时，用 `py -3 -B scripts/mumu_instances.py` 查实例。只有 `state: selected` 才用 `selected.serial` 核对目标。首次配置用已确认的固定地址和该实例的 ADB。已有配置开着自动检测时保留设置，按第 5 节分项验收。
+
 **Windows，适配官方 MAA v6.23.3。** 核对版本、`doctor` 已连通、主窗口标题以 `MAA with AA#` 开头且 `gui.injected_label.window` 与 `tray` 均为 `true` 后，用 `aa# settings` 读取现有 Fight 任务。若 `settings.UseExpireMedicineForActivity` 和 `settings.UseCustomAnnihilation` 均为布尔值，复用当前实例。若当前配置没有 Fight 任务，核对已加载 DLL 的来源和版本，保留原配置，不要添加任务。
 
 托管更新器会在桥接源码变化时重建已有 DLL。已有匹配的 DLL 时直接复用，MAA 尚未启动时按下文启动。**仅在缺少 DLL、迁移时缺少匹配的 Release 产物，或更新后仍确认桥接版本不匹配时**，用 `dotnet --list-sdks` 确认有 .NET 10 SDK。若旧实例正在使用待替换的 DLL，先确认 GUI 和工作流均空闲并正常退出，再在 `skill_path` 运行以下命令。
