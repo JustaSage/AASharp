@@ -29,6 +29,27 @@ class UpdateError(Exception):
     pass
 
 
+def publish_new_directory(source, target):
+    """Publish a staged tree once, allowing brief Windows directory locks."""
+    original = source.stat()
+    for delay in (.1, .25, .5, 1, None):
+        if os.path.lexists(target):
+            raise FileExistsError(str(target))
+        if (source.resolve() != source or target.resolve() != target
+                or not os.path.samestat(source.stat(), original)):
+            raise OSError("安装目录发生变化，已停止")
+        try:
+            source.rename(target)
+            return
+        except PermissionError as exc:
+            # A newly checked-out directory can still have an open handle.
+            # Never retry a clone or modify permissions to make a rename work.
+            if (sys.platform != "win32" or delay is None
+                    or getattr(exc, "winerror", None) not in (5, 32, 33)):
+                raise
+            time.sleep(delay)
+
+
 def _root():
     return Path.home().resolve() / ".maa-skill" / "managed"
 
@@ -420,7 +441,7 @@ class ManagedInstall:
                          "--", self.remote, str(clone), cwd=self.root, timeout=120)
                 if not self.layout(clone):
                     raise UpdateError("下载的仓库缺少可托管的 MAA Skill")
-                clone.rename(self.repo)
+                publish_new_directory(clone, self.repo)
             return self.record("installed", revision=self.verify())
 
     @staticmethod

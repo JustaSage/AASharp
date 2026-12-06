@@ -15,6 +15,48 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "maa-arknights-assi
 import maa_skill_update as updater
 
 
+class PublishTreeTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.source = Path(tmp.name).resolve() / "staged"
+        self.source.mkdir()
+        self.target = self.source.with_name("installed")
+        self.denied = PermissionError("busy")
+        self.denied.winerror = 5
+        for patcher in (mock.patch.object(sys, "platform", "win32"), mock.patch.object(updater.time, "sleep")):
+            self.sleep = patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_one_transient_directory_lock(self):
+        rename = Path.rename
+
+        def once(src, dst):
+            if not self.sleep.called:
+                raise self.denied
+            return rename(src, dst)
+
+        with mock.patch.object(Path, "rename", once):
+            updater.publish_new_directory(self.source, self.target)
+        self.sleep.assert_called_once()
+        self.assertTrue(self.target.is_dir())
+
+    def test_do_not_overwrite_concurrent_install(self):
+        self.sleep.side_effect = lambda _: self.target.mkdir()
+        with mock.patch.object(Path, "rename", side_effect=self.denied) as move:
+            with self.assertRaises(FileExistsError):
+                updater.publish_new_directory(self.source, self.target)
+            move.assert_called_once()
+        self.assertTrue(self.source.exists())
+
+    def test_persistent_denial_is_bounded(self):
+        with mock.patch.object(Path, "rename", side_effect=self.denied) as move:
+            with self.assertRaises(PermissionError):
+                updater.publish_new_directory(self.source, self.target)
+            self.assertEqual(move.call_count, 5)
+        self.assertFalse(self.target.exists())
+
+
 @unittest.skipUnless(shutil.which("git"), "Git is required")
 class InstallBridgeTest(unittest.TestCase):
     def setUp(self):

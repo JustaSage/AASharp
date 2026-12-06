@@ -16,6 +16,7 @@ import zipfile
 sys.dont_write_bytecode = True
 import environment_check
 from maa_capture_targets import running_windows
+from maa_skill_update import publish_new_directory
 
 
 # Release assets, not incremental updates or debug symbols. Never fetch a
@@ -104,7 +105,7 @@ def provision(destination, arch, archive=None):
         issue = preflight(destination)
         if issue:
             return result(issue)
-        (stage / "app").rename(destination)
+        publish_new_directory(stage / "app", destination)
     return dict(result("installed"), path=str(destination / "MAA.exe"), sha256=ASSETS[arch][1])
 
 
