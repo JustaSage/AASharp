@@ -74,4 +74,6 @@ Windows 登记在当前用户的环境变量 `MAA_SKILL_APP_PATH`。macOS 使用
 
 分别说明 **Skill 是否可用、桌面桥接是否连通、目标模拟器是否在线、对应服的游戏是否已安装并进入主界面**。给出安装位置和仍需本人完成的一步。安装验收不需要执行日常、切换账号或消耗理智。
 
-Windows MuMu 开着应用保活时，先运行 `python scripts/maa_agent.py capture`，对照登记副本和正在运行的 MAA。核对两项增强、目标游戏的显示屏与触控就绪状态。打开游戏后，用 MAA「设置 → 连接设置 → 截图测试」验证预览内容。桥接已连通且实例固定时也可用 `capture_test` 打开原生预览。一次 ADB 桌面截图或管理器的 6.x 版本号都不足以建议玩家更换模拟器。详见[MuMu 保活与触控增强](maa-arknights-assistant/references/manual/02-emulator.md#mumu-应用保活与触控增强)。
+Windows MuMu 开着应用保活时，在宿主实际加载的 Skill 目录运行 `python scripts/maa_agent.py catalog`，确认包含 `screenshot` 和 `profiles`。再运行 `python scripts/maa_agent.py profiles` 只读核对官方配置清单。若脚本有新命令、GUI 却回复“未知请求”，按第 3 节用同一版源码重建桥接，在 MAA 空闲时正常退出再加载新版 DLL，MuMu 可以保持运行。
+
+打开游戏，确认空闲的 MAA 已连接到目标实例后，用 `python scripts/maa_agent.py screenshot` 查看实际返回的 PNG。使用 MCP 的宿主可用 `maa_screenshot` 直接取得图片。需要排查截图方式、游戏显示屏或触控状态时，再用 `capture` 对照登记副本与正在运行的 MAA。详见[MuMu 保活与触控增强](maa-arknights-assistant/references/manual/02-emulator.md#mumu-应用保活与触控增强)。

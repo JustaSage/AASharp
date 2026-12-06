@@ -14,6 +14,8 @@
 
 更新桥接时，先从 `status` 读取 `gui.pid`。如果当前加载的 DLL 支持 `shutdown`，用该 PID 请求正常退出，并确认返回 `exited`。普通版或旧版桥接可在任务空闲后正常关闭 MAA 窗口。MuMu 可以保持运行。把新 DLL 放在 Skill 的 `bridge/windows` 目录，再通过启动脚本打开原来的 MAA.exe。直接运行 MAA.exe 仍会启动普通版。
 
+核验截图接口时，在游戏已打开、MAA 已连接且空闲时调用 `maa_screenshot`，或运行 `python scripts/maa_agent.py screenshot` 并查看返回路径中的 PNG。MCP 会把图片返回给调用方。仅需验证账号列表时用 `accounts`，省略 `sync`，不会写入 GUI 或启动日常。
+
 加载新版 DLL 后，Windows 的主窗口标题与托盘图标悬停文字都会显示 `(已注入)`，可在 `status.gui.injected_label` 查看两处的实际状态。标识只作用于本次进程，不修改标题偏好，也不会强制显示已禁用或折叠的托盘图标。
 
 ## macOS 原生版

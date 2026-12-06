@@ -15,7 +15,7 @@ import unittest
 CLI = Path(__file__).resolve().parents[1] / "maa-arknights-assistant/scripts/maa_agent.py"
 ACCOUNTS = ["123****1001", "123****1002", "123****1003"]
 GUI = r'''
-import json, os, time
+import base64, json, os, struct, time, zlib
 from pathlib import Path
 root = Path(os.environ["MAA_BRIDGE_DIR"])
 mode = os.environ["FIXTURE_MODE"]
@@ -26,6 +26,11 @@ run = {}
 seen = set()
 switches = 0
 detected = False
+connected = False
+def chunk(kind, data):
+    return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data))
+png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR",struct.pack(">IIBBBBB",1280,720,8,2,0,0,0))
+       + chunk(b"IDAT",zlib.compress(bytes(720*(1+1280*3)))) + chunk(b"IEND",b""))
 while not (root/"quit").exists():
     for path in root.glob("request-*.json"):
         if path.name in seen: continue
@@ -47,6 +52,7 @@ while not (root/"quit").exists():
             detect_once = mode in ("detect", "detect_address")
             pending = detect_once and not detected
             response.update(platform="windows",pid=pid,client="Official",profile="test",connection="adb",
+                mumu_capture={"connected": connected if mode=="virtual" else True},
                 address="" if pending and mode=="detect_address" else address,
                 adb="" if pending and mode=="detect" else str(adb),auto_detect=False,
                 detect_once=detect_once,maa_dir=str(root/"gui"),
@@ -59,6 +65,19 @@ while not (root/"quit").exists():
         elif action=="detect":
             assert (root/"booted").exists()
             detected=True
+        elif action=="capture_connect":
+            assert mode=="virtual" and not connected and request["address"]==address and request["client"]=="Official"
+            assert (root/"launched").exists()
+            connected=True
+            response.update(pid=pid,address=address,client="Official")
+        elif action=="capture_frame":
+            assert request["address"]==address and request["client"]=="Official"
+            if mode=="virtual":
+                assert connected
+                response.update(pid=pid,address=address,client="Official",width=1280,height=720,
+                                png=base64.b64encode(png).decode("ascii"))
+            else:
+                response.update(ok=False,error="mock missing game frame")
         elif action=="sync":
             assert (root/"launched").exists()
             response["count"]=len(request["accounts"]) - (1 if mode=="short_sync" else 0)
@@ -103,6 +122,14 @@ else:
     args=args[2:]
     if args==["shell","getprop","sys.boot_completed"]:
         print("1")
+    elif args==["shell","dumpsys","window","displays"]:
+        current=package if (root/"launched").exists() else "com.android.launcher"
+        if mode=="virtual":
+            print("  Display: mDisplayId=0\n    cur=1920x1080\n  mCurrentFocus=Window{a u0 launcher/.Home}")
+            print("  Display: mDisplayId=3 (organized)\n    cur=1920x1080")
+        else:
+            print("  Display: mDisplayId=0\n    cur=1280x720")
+        print("  mCurrentFocus=Window{b003 u0 "+current+"/.MainActivity}")
     elif args==["shell","dumpsys","window","windows"]:
         current=package if (root/"launched").exists() else "com.android.launcher"
         print("mCurrentFocus=Window{b003 u0 "+current+"/.MainActivity}")
@@ -110,6 +137,10 @@ else:
         print("package:/data/app/fake.apk")
     elif args==["shell","am","start","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-p",package]:
         (root/"launched").touch()
+    elif args==["shell","input","-d","3","tap","1200","1020"] and mode=="virtual":
+        (root/"expanded").touch()
+    elif args[:5]==["shell","input","-d","3","swipe"] and mode=="virtual":
+        assert (root/"expanded").exists()
     elif args in (["exec-out","uiautomator","dump","/dev/tty"],["shell","-tt","uiautomator","dump","/dev/tty"]):
         names=["123****1001","123****1002"]
         if mode=="switch_failure": names.append("123****1003")
@@ -142,6 +173,19 @@ maa_app_path.get_app_path = lambda: fixture / "gui" / "MAA.exe"
 runtime_entry=types.ModuleType("maa_runtime_entry")
 runtime_entry.prepare_cli=lambda: None
 sys.modules["maa_runtime_entry"]=runtime_entry
+if os.getenv("FIXTURE_MODE")=="virtual":
+    import accounts
+    # Stub only the host OCR/template detector. The CLI reads real PNG bytes
+    # across the mailbox and uses the usual account/navigation decision logic.
+    def fixture_vision(frame, maa_dir, client):
+        assert frame[:8]==b"\x89PNG\r\n\x1a\n"
+        data={"hits":{"AccountManager":[800,680]}}
+        if (fixture/"expanded").exists():
+            data={"hits":{"AccountManagerTrashButton":[811,401,811,460]},
+                  "lines":[{"words":[{"x":600,"y":y,"text":name}]} for y,name in
+                           [(401,"123****1001"),(460,"123****1002")]]}
+        return accounts._visual_page(data,client,1280,720)
+    accounts._vision=fixture_vision
 if os.getenv("COUNT_FIXTURE_UPDATE_CHECKS"):
     import maa_updates
     real_check = maa_updates.check_updates
@@ -266,6 +310,20 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(found["synced"],2)
         self.assertEqual([e["action"] for e in self.log("gui")], ["emulator","detect","sync"])
 
+    def test_virtual_display_core_frames_drive_all_accounts(self):
+        job, events = self.execute("virtual")
+        self.assertEqual(job["state"], "completed", job)
+        self.assertEqual(job["completed"], [1, 2])
+        actions=[e["action"] for e in events]
+        self.assertEqual(actions.count("capture_connect"), 1)
+        self.assertGreaterEqual(actions.count("capture_frame"), 3)
+        self.assertEqual([e["accounts"] for e in events if e["action"]=="sync"], [ACCOUNTS[:2]])
+        self.assertEqual([(e["mode"],e.get("account")) for e in events if e["action"]=="start"],
+                         [("switch",ACCOUNTS[0]),("remaining",None),("switch",ACCOUNTS[1]),("remaining",None)])
+        adb=self.log("adb")
+        self.assertFalse(any("screencap" in a or "uiautomator" in a for a in adb))
+        self.assertEqual([a[4:7] for a in adb if "input" in a], [["-d","3","tap"]]+[["-d","3","swipe"]]*4)
+
     def test_first_detection_updates_target_and_runs_daily_once(self):
         job, events = self.execute("detect_address", scope="current")
         self.assertEqual(job["state"], "completed", job)
@@ -304,7 +362,8 @@ class WorkflowTest(unittest.TestCase):
         job, events = self.execute(mode)
         self.assertEqual(job["state"], "needs_attention", job)
         self.assertEqual(job["completed"], [])
-        self.assertEqual([e["action"] for e in events], ["emulator"])
+        self.assertEqual([e["action"] for e in events if e["action"]!="capture_frame"], ["emulator"])
+        self.assertFalse(any("screencap" in a for a in self.log("adb")))
 
     def test_partial_sync_does_not_start(self):
         job, events = self.execute("short_sync")

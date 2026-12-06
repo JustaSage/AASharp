@@ -1,5 +1,7 @@
 // .NET startup hook for the Windows GUI. No additional MaaCore handle is created.
 using System.Collections;
+using System.Buffers;
+using System.Buffers.Binary;
 using System.ComponentModel;
 using System.Reflection;
 using System.Linq.Expressions;
@@ -10,11 +12,14 @@ using System.Text.RegularExpressions;
 
 public static class StartupHook
 {
+    static bool profileRestart;
     public static void Initialize()
     {
         if (Assembly.GetEntryAssembly()?.GetName().Name != "MAA" ||
             Environment.GetEnvironmentVariable("MAA_GUI_BRIDGE") != "1") return;
         Environment.SetEnvironmentVariable("MAA_GUI_BRIDGE", null);
+        profileRestart = Environment.GetEnvironmentVariable("MAA_PROFILE_RESTART")=="1";
+        Environment.SetEnvironmentVariable("MAA_PROFILE_RESTART",null);
         Environment.SetEnvironmentVariable("DOTNET_STARTUP_HOOKS", Environment.GetEnvironmentVariable("MAA_OLD_HOOKS"));
         // The environment hook runs before MAA's bundled libloader startup hook.
         // Task is available via System.Runtime. The ThreadPool and Thread facades
@@ -54,7 +59,7 @@ public static class StartupHook
     static async Task Serve()
     {
         Directory.CreateDirectory(Root);
-        using var mutex = new FileStream(Path.Combine(Root, "windows.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        using var mutex = await Gui.OpenMailbox(Path.Combine(Root, "windows.lock"),profileRestart);
         _ = AttachLabelsWhenReady();
         while (true)
         {
@@ -68,6 +73,8 @@ public static class StartupHook
                     try { File.Move(file, claimed); } catch (IOException) { continue; }
                     object reply;
                     Gui.CloseRequest? close = null;
+                    Gui.ProfileSwitch? change = null;
+                    double frameExpiry = 0;
                     try
                     {
                         if (new FileInfo(claimed).Length > 131072) throw new Exception("Request too large");
@@ -75,11 +82,15 @@ public static class StartupHook
                         if (req.GetProperty("id").GetString() != id) throw new Exception("Request id mismatch");
                         double until = req.GetProperty("expires").GetDouble();
                         if (until <= Now || until > Now + 120) throw new Exception("Expired request");
+                        if (req.GetProperty("action").GetString()=="capture_frame") frameExpiry=until;
                         reply = await OnUi(() => until > Now ? Gui.Handle(req) : throw new Exception("Expired request"));
                         // The official async connection test needs a free WPF dispatcher.
                         if (reply is Task<object> pending)
                             reply = await pending.WaitAsync(TimeSpan.FromSeconds(Math.Max(0,until-Now)));
-                        if (reply is Gui.CloseRequest accepted) {
+                        if (reply is Gui.ProfileSwitch switching) {
+                            change=switching;
+                            reply=new { ok=true,id,pid=Environment.ProcessId,state="restart_requested",profile=switching.Target };
+                        } else if (reply is Gui.CloseRequest accepted) {
                             close = accepted;
                             reply = new { ok=true, id, pid=accepted.Pid, state="close_requested" };
                         }
@@ -87,16 +98,31 @@ public static class StartupHook
                     catch (Exception ex) { reply = new { ok = false, error = ex.GetBaseException().Message }; }
                     finally { File.Delete(claimed); }
                     var path = Path.Combine(Root, $"response-{id}.json");
-                    File.WriteAllBytes(path + ".tmp", JsonSerializer.SerializeToUtf8Bytes(reply));
-                    File.Move(path + ".tmp", path, true);
+                    try {
+                        File.WriteAllBytes(path + ".tmp", JsonSerializer.SerializeToUtf8Bytes(reply));
+                        if (frameExpiry==0 || Now<frameExpiry) File.Move(path + ".tmp", path, true);
+                    } finally { File.Delete(path + ".tmp"); }
+                    if (frameExpiry!=0) _=ExpireFrameReply(path,frameExpiry);
                     // A normal window close may exit the process before the dispatcher returns.
                     // Publish the acknowledgement first. A cancelled close leaves MAA running.
                     if (close is not null)
                         await OnUi(() => Gui.CloseIfStillIdle(close));
+                    if (change is not null)
+                        await OnUi(() => Gui.RestartWithProfile(change));
                 }
             }
             catch (Exception) { await Task.Delay(500); }
             await Task.Delay(120);
+        }
+    }
+
+    static async Task ExpireFrameReply(string path,double expires)
+    {
+        // Normally rpc consumes and deletes the reply. Don't leave an account screen
+        // behind when the reader exits early or times out during the transfer.
+        await Task.Delay(TimeSpan.FromSeconds(Math.Max(0,expires-Now))).ConfigureAwait(false);
+        for (int i=0;i<4;i++) {
+            try { File.Delete(path); return; } catch(IOException) { await Task.Delay(100); }
         }
     }
 
@@ -174,9 +200,9 @@ internal static class InjectionLabel
     }
 }
 
-internal static class Gui
+internal static partial class Gui
 {
-    // Bind only known public members so unrelated settings and secrets never cross the bridge.
+    // Bind named GUI members only. No unrelated settings or native handles cross the bridge.
     static Type T(string s) => Assembly.GetEntryAssembly()!.GetType("MaaWpfGui." + s, true)!;
     static Type Factory => T("Configuration.Factory.ConfigFactory");
     static object Current => Get(Factory, "CurrentConfig");
@@ -324,6 +350,138 @@ internal static class Gui
                 enhanced=selected=="MumuExtras" };
         }
         finally { testingCapture=false; busy=false; }
+    }
+
+    const BindingFlags InstancePrivate=BindingFlags.Instance|BindingFlags.NonPublic;
+    const BindingFlags ServiceStatic=BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic;
+    const int MaxFrameBytes=16*1024*1024;
+    static object FrameSettings(string address,string client)
+    {
+        var vm=Get(T("ViewModels.UI.SettingsViewModel"),"ConnectSettings");
+        if (Pc || !Idle || Client!=client || string.IsNullOrWhiteSpace(address) ||
+            !Equals(Get(Connect,"Address"),address) || !Equals(Get(vm,"ConnectAddress"),address) ||
+            string.IsNullOrWhiteSpace((string)Get(Connect,"AdbPath")) || !Equals(Get(Connect,"AdbPath"),Get(vm,"AdbPath")) ||
+            Get(Connect,"Config").ToString()!=Get(vm,"ConnectConfig").ToString())
+            throw new Exception("MAA 已切换客户端、连接配置或设备，未读取画面");
+        return vm;
+    }
+    static nint FrameHandle(object proxy,string address,string client)
+    {
+        var vm=FrameSettings(address,client);
+        string? ConnectedValue(string key)=>proxy.GetType().GetField(key,InstancePrivate)?.GetValue(proxy) as string;
+        if (Get(proxy,"Connected") is not true || ConnectedValue("_connectedAddress")!=address ||
+            ConnectedValue("_connectedAdb")!=(string)Get(vm,"AdbPath"))
+            throw new Exception("MAA 尚未连接指定设备，或连接已改变。请核对 GUI 的连接与截图测试");
+        if (proxy.GetType().GetMethod("GetHandle",InstancePrivate,Type.EmptyTypes)?.Invoke(proxy,null)
+            is not nint handle || handle==0) throw new Exception("当前 MAA 版本未提供可用的引擎截图句柄");
+        return handle;
+    }
+    static async Task<object> CaptureConnect(JsonElement req)
+    {
+        if (!req.TryGetProperty("pid",out var pid) || !pid.TryGetInt32(out int p) || p!=Environment.ProcessId)
+            throw new Exception("引擎连接需要当前 MAA 的进程 ID");
+        string address=req.GetProperty("address").GetString()!,client=req.GetProperty("client").GetString()!;
+        var vm=FrameSettings(address,client);
+        var proxy=Get(T("Helper.Instances"),"AsstProxy");
+        if (Get(proxy,"Connected") is not true) {
+            if ((bool)Get(vm,"AutoDetectConnection") || (bool)Get(vm,"AlwaysAutoDetectConnection") ||
+                (bool)Get(Connect,"AutoDetect") || (bool)Get(Connect,"AlwaysAutoDetect") ||
+                (bool)Get(Connect,"KillAdbOnExit") || (bool)Get(vm,"KillAdbOnExit") ||
+                (Get(Connect,"Config").ToString()=="MuMuEmulator12" &&
+                 ((bool)Get(Get(Get(Connect,"Extras"),"Mumu12"),"EnableBridgeConnection") ||
+                  (bool)Get(Get(vm,"ExtraConfig"),"EnableBridgeConnection"))))
+                throw new Exception("首次自动连接需要固定的 ADB 目标，且不能关闭共享 ADB 或指定覆盖目标的 MuMu 桥接索引。可先在 MAA 内连接");
+            // Follow WPF's own connection test: reserve the GUI, then connect off the
+            // dispatcher so the Connected callback can update the active address.
+            Call(State,"SetIdle",false,"MaaGuiBridge");
+            busy=true;
+            testingCapture=true;
+            try {
+                if (!await Task.Run(()=>Call(proxy,"AsstConnect",new object[]{""}) is true))
+                    throw new Exception("MAA 未能连接已选设备，请检查 GUI 连接设置");
+            } finally {
+                testingCapture=false;
+                busy=false;
+                Call(State,"SetIdle",true,"MaaGuiBridge");
+            }
+        }
+        FrameHandle(proxy,address,client);
+        return new {ok=true,pid=p,address,client};
+    }
+
+    // The WPF fresh-image helper discards the native completion result and then reads
+    // the cache, even if capture failed. Keep the call ID and require its own receipt
+    // before returning the core's PNG. The WPF dispatcher remains free while waiting.
+    static async Task ConfirmFrame(FileStream log,int callId,double expires)
+    {
+        string marker=" Assistant::append_callback | AsyncCallInfo ";
+        string pid=$"[Px{Environment.ProcessId}][Tx";
+        string pending="";
+        var buffer=new byte[8192];
+        while (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()/1000.0<expires) {
+            int size=await log.ReadAsync(buffer).ConfigureAwait(false);
+            if (size==0) { await Task.Delay(30).ConfigureAwait(false); continue; }
+            string[] lines=(pending+Encoding.UTF8.GetString(buffer,0,size)).Split('\n');
+            pending=lines[^1].Length<=16384 ? lines[^1] : "";
+            foreach(var line in lines[..^1]) {
+                int pos=line.IndexOf(marker,StringComparison.Ordinal);
+                if (pos<0 || !line[..pos].Contains(pid,StringComparison.Ordinal)) continue;
+                using var parsed=JsonDocument.Parse(line[(pos+marker.Length)..]);
+                var msg=parsed.RootElement;
+                if (msg.GetProperty("what").GetString()!="Screencap" ||
+                    msg.GetProperty("async_call_id").GetInt32()!=callId) continue;
+                if (msg.GetProperty("details").GetProperty("ret").ValueKind==JsonValueKind.True) return;
+                throw new Exception("MaaCore 本次截图失败，已丢弃旧画面");
+            }
+        }
+        throw new Exception("未收到本次 MaaCore 截图成功回执，已丢弃旧画面");
+    }
+    private unsafe delegate ulong GetPng(nint handle,byte* buffer,ulong size);
+    static unsafe byte[] CorePng(Type service,nint handle)
+    {
+        var read=service.GetMethod("AsstGetImage",ServiceStatic,[typeof(nint),typeof(byte*),typeof(ulong)])?
+            .CreateDelegate<GetPng>() ?? throw new Exception("MAA 版本不支持导出 MaaCore PNG");
+        byte[] buffer=ArrayPool<byte>.Shared.Rent(MaxFrameBytes);
+        try {
+            ulong size;
+            fixed (byte* ptr=buffer) size=read(handle,ptr,MaxFrameBytes);
+            if (size<33 || size>MaxFrameBytes || !buffer.AsSpan(0,8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10}) ||
+                !buffer.AsSpan(12,4).SequenceEqual("IHDR"u8)) throw new Exception("MaaCore 未返回有效 PNG 截图");
+            return buffer[..(int)size];
+        } finally { ArrayPool<byte>.Shared.Return(buffer,clearArray:true); }
+    }
+    static async Task<object> CaptureFrame(JsonElement req)
+    {
+        if (!req.TryGetProperty("pid",out var pid) || !pid.TryGetInt32(out int p) || p!=Environment.ProcessId)
+            throw new Exception("引擎截图需要当前 MAA 的进程 ID");
+        string id=req.GetProperty("id").GetString()!, address=req.GetProperty("address").GetString()!,
+            client=req.GetProperty("client").GetString()!;
+        var proxy=Get(T("Helper.Instances"),"AsstProxy");
+        var service=T("Services.MaaService");
+        var handle=FrameHandle(proxy,address,client);
+        var capture=service.GetMethod("AsstAsyncScreencap",ServiceStatic,[typeof(nint),typeof(bool)])?
+            .CreateDelegate<Func<nint,bool,int>>() ?? throw new Exception("MAA 版本不支持请求 MaaCore 截图");
+        busy=true;
+        testingCapture=true;
+        try {
+            using var log=new FileStream(Path.Combine(AppContext.BaseDirectory,"debug","asst.log"),
+                FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+            log.Seek(0,SeekOrigin.End);
+            int callId=capture(handle,false);
+            if (callId<=0) throw new Exception("MaaCore 未受理截图请求");
+            double expires=req.GetProperty("expires").GetDouble();
+            await ConfirmFrame(log,callId,expires-0.25).ConfigureAwait(false);
+            return await StartupHook.OnUi(()=> {
+                if (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()/1000.0>=expires ||
+                    FrameHandle(proxy,address,client)!=handle) throw new Exception("引擎截图已过期或目标已改变");
+                var png=CorePng(service,handle);
+                int width=BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16,4)),
+                    height=BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20,4));
+                if (width is <1 or >8192 || height is <1 or >8192 || (long)width*height>16777216)
+                    throw new Exception("MaaCore 截图尺寸无效");
+                return new {ok=true,id,pid=p,address,client,width,height,png};
+            }).ConfigureAwait(false);
+        } finally { await StartupHook.OnUi(()=>{ testingCapture=false; busy=false; return true; }); }
     }
     static object Snapshot()
     {
@@ -491,19 +649,32 @@ internal static class Gui
         string action=req.GetProperty("action").GetString()!;
         if (action=="status") return Snapshot();
         if (req.TryGetProperty("pid",out var pid) && pid.GetInt32()!=Environment.ProcessId) throw new Exception("MAA 实例已变更");
+        if (action=="profiles") return Profiles(req);
         if (action=="stop") {
+            if (req.TryGetProperty("expected_receipt",out var receipt) &&
+                (!busy || runState!="running" || runId!=receipt.GetString()))
+                throw new Exception("原任务已结束或被接替，未停止其他操作");
             if (testingCapture) throw new Exception("正在测试截图，没有可停止的游戏任务");
             if (busy) runState="stopping";
             if (!(bool)Get(State,"Idle")) _=(Task)Call(Queue,"StopManuallyAsync")!;
             return new {ok=true};
         }
         if (!Idle || busy) throw new Exception("GUI 正忙，不能覆盖当前操作");
+        if (action=="switch_profile") return PrepareProfileSwitch(req);
+        if (action=="capture_connect") return CaptureConnect(req);
+        if (action=="capture_frame") return CaptureFrame(req);
         if (action=="capture_test") return CaptureTest(req);
         if (action=="shutdown") {
             if (pid.ValueKind != JsonValueKind.Number) throw new Exception("关闭 MAA 需要明确的目标 PID");
             return new CloseRequest(pid.GetInt32(),MainWindow(),req.GetProperty("expires").GetDouble());
         }
-        if (action=="sync") return Sync(req.GetProperty("accounts").Deserialize<string[]>()!);
+        if (action=="sync") {
+            if (req.TryGetProperty("expected_profile",out var expected) &&
+                (expected.GetString()!=ActiveProfile || req.GetProperty("client").GetString()!=Client ||
+                 req.GetProperty("address").GetString()!=(string)Get(Connect,"Address")))
+                throw new Exception("配置、设备或客户端已改变，未写入登录目标");
+            return Sync(req.GetProperty("accounts").Deserialize<string[]>()!);
+        }
         if (action=="emulator") {
             if (Pc || !File.Exists((string)Get(Startup,"EmulatorPath"))) throw new Exception("请先在 GUI 设置有效的模拟器路径");
             var launcher=Get(T("ViewModels.UI.SettingsViewModel"),"StartSettings");
@@ -520,6 +691,10 @@ internal static class Gui
         }
         if (action=="configure") {Configure(Patch(req.GetProperty("changes")));return new {ok=true};}
         if (action!="start") throw new Exception("未知请求");
+        if (req.TryGetProperty("expected_profile",out var expectedProfile) &&
+            (expectedProfile.GetString()!=ActiveProfile || req.GetProperty("client").GetString()!=Client ||
+             req.GetProperty("address").GetString()!=(string)Get(Connect,"Address")))
+            throw new Exception("配置、设备或客户端已改变，未提交任务");
         if (Hazards().Length!=0) throw new Exception("GUI 有脚本或结束后动作，需先排除冲突");
         var mode=req.GetProperty("mode").GetString()!;
         var edits=req.TryGetProperty("overrides",out var ov) ? Patch(ov) : [];

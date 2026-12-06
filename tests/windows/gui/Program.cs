@@ -7,7 +7,13 @@ using MaaWpfGui.Configuration.Factory;
 Console.WriteLine(typeof(System.Windows.Application).Assembly.GetName().Name);
 await Task.Delay(500);
 System.Windows.Application.Initialize();
+Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory,"debug"));
+File.Open(Path.Combine(AppContext.BaseDirectory,"debug","asst.log"),FileMode.OpenOrCreate,FileAccess.Write,FileShare.ReadWrite).Dispose();
 var window=System.Windows.Application.Current!.MainWindow;
+if (Connection.Mode("mock-profiles")) {
+    while (!Connection.Mode("mock-profiles-end")) await Task.Delay(50);
+    return;
+}
 if (args.Contains("--check-ordinary-labels")) {
     await Task.Delay(650);
     if (window.Title!="MAA mock" || window.Tray.Icon.Text!="MaaAssistantArknights")
@@ -46,17 +52,31 @@ namespace MaaWpfGui.Configuration.Factory {
  }
  public class Config {
     public List<BaseTask> TaskQueue {get;}=[new StartUpTask(),new AwardTask()];
+    public MockActions PostActions{get;set;}=MockActions.None;
     public Config Gui=>this; public Config StartUpSettings=>this; public Config RuntimeSettings=>this; public Connection ConnectSettings {get;}=new();
     public string ClientType=>"Official";public string PreRunScript=>"";public string PostRunScript=>"";
     public string Address=>"127.0.0.1:12345";public string AdbPath=>"adb.exe";public string EmulatorPath=>"";
     public bool AlwaysAutoDetect=>false;public bool AutoDetect=>true;public bool RunDirectly {get;set;}
  }
  public class Root {
-    public string Current=>"test";
+    public string Current{get;set;}="test";
     public Dictionary<string,Config> Configurations {get;}=new(){{"test",new Config()}};
+    public Root() {
+        if (!Connection.Mode("mock-profiles")) return;
+        Configurations["夜班 / B"]=new Config{PostActions=MockActions.ExitSelf};
+        ((StartUpTask)Configurations["夜班 / B"].TaskQueue[0]).AccountName="alternate";
+        string file=Path.Combine(Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR")!,"mock-selected-profile");
+        if (File.Exists(file)) Current=File.ReadAllText(file);
+    }
  }
  public static class ConfigFactory {
     public static Root Root {get;}=new();
+    public static List<string> ConfigKeys=>Root.Configurations.Keys.ToList();
+    public static bool SwitchConfig(string name) {
+        if (!ConfigurationExists(name)) return false;
+        Root.Current=name;
+        return true;
+    }
     public static Config CurrentConfig=>Root.Configurations[Root.Current];
     public static bool ConfigurationExists(string name)=>Root.Configurations.ContainsKey(name);
     public static bool AddConfiguration(string name,string copyFrom)=>Root.Configurations.TryAdd(name,new Config());
@@ -69,6 +89,7 @@ namespace MaaWpfGui.ViewModels.UI {
  public bool AutoDetectConnection {get=>autoDetect && !Connection.Mode("mock-fixed-adb");set=>autoDetect=value;}
  public bool AlwaysAutoDetectConnection=>false;
  public string ConnectConfig=>ConfigFactory.CurrentConfig.ConnectSettings.Config;
+ public string AdbPath=>ConfigFactory.CurrentConfig.ConnectSettings.AdbPath;
  public string ConnectAddress=>Connection.Mode("mock-stale-address")?"127.0.0.1:1":ConfigFactory.CurrentConfig.ConnectSettings.Address;
  public bool KillAdbOnExit=>Connection.Mode("mock-vm-kill-adb");
  public object ExtraConfig=>new { EnableBridgeConnection=Connection.Mode("mock-vm-bridge-index") };
@@ -90,6 +111,7 @@ namespace MaaWpfGui.States {
  public class RunningState {
     public static RunningState Instance {get;}=new();
     public bool Idle {get;set;}=true;
+    public void SetIdle(bool value,string caller)=>Idle=value;
     public bool CanInterrupt(){
         var folder=Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR")!;
         if (File.Exists(Path.Combine(folder,"mock-busy"))) return false;
@@ -107,7 +129,16 @@ namespace MaaWpfGui.Helper {
     public static QueueVM TaskQueueViewModel {get;}=new();public static Proxy AsstProxy {get;}=new();
  }
  public class Proxy {
-    public bool Connected=>!Connection.Mode("mock-general");
+    bool connected;
+    public bool Connected=>!Connection.Mode("mock-general") && (connected || !Connection.Mode("mock-disconnected"));
+    readonly string _connectedAddress="127.0.0.1:12345";
+    readonly string _connectedAdb="adb.exe";
+    private nint GetHandle()=>Connected && _connectedAdb.Length!=0 && _connectedAddress.Length!=0 ? (nint)7 : 0;
+    public bool AsstConnect(ref string error) {
+        if (RunningState.Instance.Idle) throw new Exception("GUI wasn't reserved during connect");
+        connected=!Connection.Mode("mock-fail-connect");
+        return connected;
+    }
     public event Action<int,object> AsstSubTaskMsgEvent;
     public void Switch(string target)=>AsstSubTaskMsgEvent?.Invoke(1,new {What="AccountSwitch",Details=new Dictionary<string,string>{{"account_name",target}}});
  }
@@ -133,6 +164,37 @@ namespace MaaWpfGui.Helper {
         RunningState.Instance.Idle=true;
     }
     public Task StopManuallyAsync(){RunningState.Instance.Idle=true;return Task.CompletedTask;}
+ }
+}
+
+namespace MaaWpfGui.Services {
+ public static class MaaService {
+    static int next;
+    static string log=>Path.Combine(AppContext.BaseDirectory,"debug","asst.log");
+    static void Receipt(int id,int pid,bool ok) {
+        var json=System.Text.Json.JsonSerializer.Serialize(new {async_call_id=id,what="Screencap",details=new {ret=ok}});
+        File.AppendAllText(log,$"[2026-12-07 00:00:00.000][INF][Px{pid}][Tx1] Assistant::append_callback | AsyncCallInfo {json}\n");
+    }
+    internal static int AsstAsyncScreencap(nint handle,bool block) {
+        if (handle!=7 || block) throw new Exception("Wrong GUI handle or blocking capture");
+        int id=++next;
+        Receipt(id,Environment.ProcessId+1,true);
+        Receipt(id+1,Environment.ProcessId,true);
+        _=Task.Run(async ()=>{
+            await Task.Delay(50);
+            Receipt(id,Environment.ProcessId,!Connection.Mode("mock-fail-frame"));
+        });
+        return id;
+    }
+    internal static unsafe ulong AsstGetImage(nint handle,byte* dest,ulong size) {
+        if (Connection.Mode("mock-fail-frame")) throw new Exception("Read stale cache after capture failure");
+        byte[] png=Convert.FromBase64String(next%2==1
+            ? "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGMQY2RiZmEFAACuACaO4k0UAAAAAElFTkSuQmCC"
+            : "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGNQZGRiZmEFAADwADFyS2kaAAAAAElFTkSuQmCC");
+        if (Connection.Mode("mock-bad-frame")) return ulong.MaxValue;
+        png.CopyTo(new Span<byte>(dest,(int)size));
+        return (ulong)png.Length;
+    }
  }
 }
 

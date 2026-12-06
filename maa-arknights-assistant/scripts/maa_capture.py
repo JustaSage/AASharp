@@ -1,9 +1,13 @@
-"""Read bounded Windows MaaCore capture evidence and the saved GUI connection settings."""
+"""Read Windows MaaCore frames and capture diagnostics from the selected GUI."""
 
+import base64
+import binascii
 from datetime import datetime
 import json
 from pathlib import Path, PureWindowsPath
 import re
+import struct
+import tempfile
 
 
 _LOG_LIMIT = 2 * 1024 * 1024
@@ -27,6 +31,88 @@ _CLIENTS = {
     "com.YoStarKR.Arknights": "YoStarKR", "tw.txwy.and.arknights": "txwy",
 }
 _CALLBACK = "Assistant::append_callback | ConnectionInfo "
+
+# Bound both the mailbox read and the eventual native image decode. The bridge
+# uses System.Text.Json's byte[] converter, so its base64 is plain ASCII.
+MAX_PNG_BYTES = 16 * 1024 * 1024
+_MAX_BASE64 = ((MAX_PNG_BYTES + 2) // 3) * 4
+_PNG = b"\x89PNG\r\n\x1a\n"
+
+
+def read_frame_reply(path):
+    try:
+        with path.open("rb") as stream:
+            raw = stream.read(_MAX_BASE64 + 8193)
+    except FileNotFoundError:
+        return None
+    if len(raw) > _MAX_BASE64 + 8192:
+        raise ValueError("MAA 引擎截图回执过大")
+    return json.loads(raw.decode("utf-8-sig"))
+
+
+def _decode_frame(reply):
+    width, height = reply.get("width"), reply.get("height")
+    if (type(width) is not int or type(height) is not int or not 0 < width <= 8192 or
+            not 0 < height <= 8192 or width * height > 16777216):
+        raise ValueError("MAA 引擎截图尺寸无效")
+    encoded = reply.get("png")
+    if not isinstance(encoded, str) or not 0 < len(encoded) <= _MAX_BASE64:
+        raise ValueError("MAA 引擎未返回有效的 PNG 数据")
+    try:
+        png = base64.b64decode(encoded, validate=True)
+    except ValueError:
+        raise ValueError("MAA 引擎 PNG 编码无效") from None
+    if (not 45 <= len(png) <= MAX_PNG_BYTES or not png.startswith(_PNG + b"\0\0\0\rIHDR")
+            or struct.unpack_from(">II", png, 16) != (width, height)):
+        raise ValueError("MAA 引擎 PNG 无效或尺寸与回执不符")
+    # Catch truncation/corruption here, before passing anything to OCR or an MCP client.
+    view = memoryview(png)
+    pos, has_data = 8, False
+    while pos + 12 <= len(png):
+        size, kind = struct.unpack_from(">I4s", png, pos)
+        end = pos + size + 12
+        if end > len(png) or binascii.crc32(view[pos+4:end-4]) != struct.unpack_from(">I", png, end-4)[0]:
+            break
+        if kind == b"IDAT" and size:
+            has_data = True
+        if kind == b"IEND":
+            if has_data and size == 0 and end == len(png):
+                return png
+            break
+        pos = end
+    raise ValueError("MAA 引擎 PNG 不完整或校验失败")
+
+
+def capture_frame(rpc, snapshot):
+    """Fetch one fresh PNG from the exact idle GUI and device. Never use an ADB fallback."""
+    if snapshot.get("platform") != "windows" or snapshot.get("idle") is not True or snapshot.get("connection") != "adb":
+        raise ValueError("引擎截图需要空闲的 Windows MAA 模拟器连接")
+    pid, address, client = (snapshot.get(k) for k in ("pid", "address", "client"))
+    if (type(pid) is not int or pid <= 0 or not isinstance(address, str) or not address or
+            not isinstance(client, str) or not client):
+        raise ValueError("无法核对 MAA 截图的目标进程、设备或客户端")
+    reply = rpc("capture_frame", pid=pid, address=address, client=client, timeout=20)
+    if (not isinstance(reply, dict) or reply.get("ok") is not True or type(reply.get("pid")) is not int or
+            (reply["pid"], reply.get("address"), reply.get("client")) != (pid, address, client)):
+        raise ValueError("MAA 截图回执与目标进程、设备或客户端不符")
+    return _decode_frame(reply)
+
+
+def screenshot_result(rpc, snapshot, *, directory=None):
+    """CLI receives a private local file. For MCP, carry one in-memory PNG to the adapter."""
+    png = capture_frame(rpc, snapshot)
+    width, height = struct.unpack_from(">II", png, 16)
+    result = {"ok": True, "source": "MaaCore", "width": width, "height": height}
+    if directory is None:
+        return dict(result, png=base64.b64encode(png).decode("ascii"))
+    file = tempfile.NamedTemporaryFile(dir=directory, prefix="screen-", suffix=".png", delete=False)
+    try:
+        with file:
+            file.write(png)
+    except OSError:
+        Path(file.name).unlink(missing_ok=True)
+        raise
+    return dict(result, screenshot=str(Path(file.name).resolve()))
 
 
 def _mapping(value):

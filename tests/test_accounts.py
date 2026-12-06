@@ -3,10 +3,11 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import os
+import struct
 import subprocess
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 MODULE = Path(__file__).resolve().parents[1] / "maa-arknights-assistant/scripts/accounts.py"
 SPEC = importlib.util.spec_from_file_location("account_discovery", MODULE)
@@ -139,6 +140,31 @@ class AccountTest(unittest.TestCase):
         self.assertTrue(result["complete"])
         self.assertEqual(device.act.call_count, 3)
 
+    @unittest.skipUnless(sys.platform=="win32" and os.getenv("MAA_TEST_VISION")=="1",
+                         "set MAA_TEST_VISION=1 to exercise installed Windows OCR with synthetic data")
+    def test_windows_ocr_reads_masked_rows_on_normalized_frame(self):
+        try:
+            from PIL import Image, ImageDraw, ImageFont
+        except ImportError:
+            self.skipTest("optional fixture drawing requires Pillow")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            mark=root/"resource/template/WakeUp/AccountManager/AccountManagerTrashButton.png"
+            mark.parent.mkdir(parents=True)
+            frame=Image.new("RGB",(1280,720),"white")
+            draw=ImageDraw.Draw(frame)
+            font=ImageFont.truetype(str(Path(os.environ["WINDIR"])/"Fonts/arial.ttf"),27)
+            for name,y in [(A,401),(B,465)]:
+                draw.text((445,y-16),name,fill="black",font=font)
+                draw.rectangle((800,y-8,818,y+10),fill="black")
+                draw.rectangle((805,y-3,812,y+5),fill="white")
+            frame.crop((797,390,821,416)).save(mark)
+            path=root/"frame.png"
+            frame.save(path)
+            result=ac._vision(path.read_bytes(),root,"Official")
+            self.assertEqual(result.get("rows"),[A,B],result)
+            self.assertEqual(result.get("source"),"windows-ocr+maa")
+
     @unittest.skipUnless(sys.platform == "darwin" and os.environ.get("MAA_TEST_VISION") == "1",
                          "set MAA_TEST_VISION=1 to exercise installed Apple Vision and Swift with synthetic data")
     def test_mac_vision_template_and_ocr(self):
@@ -197,6 +223,67 @@ try out.write(to:URL(fileURLWithPath:ProcessInfo.processInfo.environment["MARK"]
             self.assertEqual(d.page()["rows"], [A, B])
         self.assertEqual([c.args[:2] for c in run.call_args_list],
                          [("exec-out", "uiautomator"), ("shell", "-tt"), ("shell", "-tt")])
+
+    def test_core_frame_and_input_use_game_display_and_logical_size(self):
+        def displays(game_id=3, width=1920, height=1080):
+            return (f"  Display: mDisplayId=4 (organized)\n    cur=1920x1080\n  mCurrentFocus=null\n"
+                    f"  Display: mDisplayId=0 (organized)\n    cur=1920x1080\n"
+                    f"  mCurrentFocus=Window{{1 u0 launcher/.Desktop}}\n"
+                    f"  Display: mDisplayId={game_id} (organized)\n    cur={width}x{height}\n"
+                    f"  mCurrentFocus=Window{{3f52739 u0 {PKG}/com.u8.sdk.U8UnityContext}}\n").encode()
+        frame = b"\x89PNG\r\n\x1a\n" + b"\0"*8 + struct.pack(">II", 1280, 720)
+        capture = Mock(return_value=frame)
+        d = ac._Device("adb", "127.0.0.1:16384", "Official", None, capture=capture)
+        with patch.object(d, "run", return_value=displays()) as adb, patch.object(ac.time, "sleep"), \
+                patch.object(ac, "_vision", return_value={}) as vision:
+            d.ensure_game(True)
+            d.page()
+            d.act("tap", (100, 150, 300, 270))
+            self.assertEqual(adb.call_args.args, ("shell", "input", "-d", "3", "tap", "300", "315"))
+            d.act("down", (480, 375, 776, 555))
+            self.assertEqual(adb.call_args.args, ("shell", "input", "-d", "3", "swipe", "942", "751", "942", "643", "420"))
+            d.page()
+            self.assertEqual(capture.call_count, 2)
+            self.assertEqual(vision.call_args.args, (frame, None, "Official"))
+            for new in (displays(2), displays(width=1280, height=720), displays().replace(PKG.encode(), b"other")):
+                adb.return_value = new
+                with self.assertRaises(RuntimeError):
+                    d.act("tap", (100, 150, 300, 270))
+                self.assertNotIn("input", adb.call_args.args)
+            adb.return_value = displays() + displays(5)
+            with self.assertRaisesRegex(RuntimeError, "多个显示屏"):
+                d.ensure_game(True)
+            self.assertFalse(any("uiautomator" in c.args or "screencap" in c.args or "am" in c.args
+                                 for c in adb.call_args_list))
+
+    def test_engine_capture_failure_does_not_use_adb_screencap(self):
+        d = ac._Device("adb", "emulator-5554", "Official", None, capture=Mock(side_effect=ValueError("bridge error")))
+        with patch.object(d, "ensure_game"), patch.object(d, "run") as run:
+            with self.assertRaisesRegex(ValueError, "bridge error"):
+                d.screen()
+            run.assert_not_called()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ac._Device, "ensure_game"), \
+                patch.object(ac._Device, "run", return_value=b"<hierarchy></hierarchy>"):
+            path = Path(tmp) / "screen.png"
+            capture = Mock(side_effect=ValueError("bridge error"))
+            result = ac.discover("adb", "emulator-5554", "Official", capture=capture, screenshot_path=path)
+            self.assertFalse(result["complete"])
+            self.assertEqual(result["reason"], "bridge error")
+            self.assertFalse(path.exists())
+            capture.assert_called_once_with()
+
+    def test_legacy_display_size_only_for_proven_single_display(self):
+        d = ac._Device("adb", "emulator-5554", "Official", None, capture=Mock())
+        focus = f"mCurrentFocus=Window{{1 u0 {PKG}/.Activity}}".encode()
+        logical = b"Logical Displays: size=1\n  Display 0:\n      mHasContent=true"
+        wm = b"Physical size: 2560x1440\nOverride size: 1920x1080\n"
+        for dumps in ([b"old window manager", logical, focus, wm], [b"Display: mDisplayId=0\n", focus, wm]):
+            with patch.object(d, "run", side_effect=dumps):
+                self.assertTrue(d.foreground())
+                self.assertEqual(d.display, (0, 1920, 1080))
+        with patch.object(d, "run", side_effect=[b"old window manager",logical.replace(b"size=1",b"size=2")]):
+            with self.assertRaisesRegex(RuntimeError, "无法读取"):
+                d.foreground()
 
     def test_start_diamond_and_delayed_sheet_do_not_reclick(self):
         start = ac._visual_page({"hits": {"GameStart": [638, 649]}}, "Official", 1280, 720)

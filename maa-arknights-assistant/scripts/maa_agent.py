@@ -21,6 +21,7 @@ import uuid
 sys.dont_write_bytecode = True
 import accounts
 import knowledge
+import maa_profiles
 from maa_app_path import get_app_path
 
 SKILL = Path(__file__).resolve().parents[1]
@@ -28,7 +29,7 @@ HOME = Path.home()
 MAC = HOME / "Library/Containers/com.hguandl.MeoAsstMac/Data/.maa-gui-bridge"
 DIR = Path(os.getenv("MAA_BRIDGE_DIR") or (MAC if sys.platform=="darwin" and (MAC.is_dir() or not (HOME/".maa-gui-bridge").is_dir()) else HOME/".maa-gui-bridge")).expanduser().resolve()
 JOB = DIR / "workflow.json"
-ACTIONS = ("doctor","status","settings","configure","plan","start","stop","shutdown","accounts","docs","diagnose","repair","catalog","wait_event","updates","capture","capture_test")
+ACTIONS = ("doctor","status","settings","configure","plan","start","stop","shutdown","accounts","profiles","docs","diagnose","repair","catalog","wait_event","updates","capture","capture_test","screenshot")
 TASKS = ("StartUp","Fight","Mall","Infrast","Recruit","Award","Roguelike")
 ACTIVE = ("queued","preparing","scanning","syncing","switch","remaining","daily","task","stopping")
 BOOL = set("IsEnable AccountSwitchEnabled EnableTimesLimit UseMedicine UseExpiringMedicine UseStone EnableTargetDrop UseWeeklySchedule UseOptionalStage UseExpedited RefreshLevel3 ForceRefresh Level3RecruitmentPermitReserveEnabled Level3Choose Level4Choose Level5Choose Level6Choose DormTrustEnabled SendClue ReceptionClueExchange OriginiumShardAutoReplenishment ContinueTraining Shopping CreditFight VisitFriends OnlyBuyDiscount ReserveMaxCredit ShoppingIgnoreBlackListWhenFull Award Mail SignInEvent Orundum Mining FreeGacha Investment".split())
@@ -98,6 +99,10 @@ def lock():
 
 
 def rpc(action, timeout=8, **kwargs):
+    read_reply=read
+    if action=="capture_frame":
+        from maa_capture import read_frame_reply
+        read_reply=read_frame_reply
     key=uuid.uuid4().hex
     req=DIR/("request-"+key+".json")
     res=DIR/("response-"+key+".json")
@@ -105,11 +110,25 @@ def rpc(action, timeout=8, **kwargs):
     atomic(req,dict(kwargs,id=key,expires=until,action=action))
     try:
         while time.time()<until:
-            reply=read(res)
+            try:
+                reply=read_reply(res)
+            except PermissionError as err:
+                # A Windows file move/scan can briefly deny readers. Poll the
+                # same receipt until its deadline. Never replay the request.
+                if sys.platform!="win32" or getattr(err,"winerror",None) not in (None,5,32,33):
+                    raise
+                time.sleep(.05)
+                continue
             if reply is not None:
+                if action=="capture_frame":
+                    require(isinstance(reply,dict),"引擎截图回执无效")
+                    if time.time()>=until:
+                        raise TimeoutError("MAA 引擎截图回执已过期，请重新取图")
                 require(reply.get("ok"),reply.get("error","GUI 拒绝请求"))
-                if action=="start":
-                    require(reply.get("id")==key,"启动回执 ID 不匹配，请核对 GUI")
+                if action=="capture_frame":
+                    require(reply.get("id")==key,"引擎截图回执 ID 不匹配")
+                if action in ("start","switch_profile"):
+                    require(reply.get("id")==key,"操作回执 ID 不匹配，请核对 GUI")
                 return reply
             time.sleep(.10)
         raise TimeoutError("GUI 桥接无响应。请确认桌面版已通过桥接入口启动。若命令已被接收，先核对 GUI，勿重复提交")
@@ -151,7 +170,7 @@ def gui_running():
     return False
 
 
-def connected(launch=False):
+def connected(launch=False,*,skip_auto_run=False):
     shared=get_app_path()
     try:
         return verified_app(rpc("status",timeout=2),shared)
@@ -168,16 +187,18 @@ def connected(launch=False):
         except TimeoutError:
             pass
         require(not gui_running(),"当前会话已有 MAA 进程，但桥接未响应。未启动第二个实例")
-        return launch_app(Path(exe).expanduser().resolve(), shared)
+        gui=Path(exe).expanduser().resolve()
+        return launch_app(gui,shared,skip_auto_run=True) if skip_auto_run else launch_app(gui,shared)
 
 
-def launch_app(gui, shared):
+def launch_app(gui, shared,*,skip_auto_run=False):
     if os.name=="nt" and gui.name.lower()=="maa.exe" and gui.is_file():
         hook=SKILL/"bridge/windows/MaaGuiBridge.dll"
         require(hook.is_file() and (gui.parent/"MAA.dll").is_file(),"缺少 MAA.dll 或 MaaGuiBridge.dll")
         env=dict(os.environ,MAA_GUI_BRIDGE="1",MAA_OLD_HOOKS=os.getenv("DOTNET_STARTUP_HOOKS",""))
         env["DOTNET_STARTUP_HOOKS"]=str(hook)+(";"+env["MAA_OLD_HOOKS"] if env["MAA_OLD_HOOKS"] else "")
-        sp.Popen([str(gui)],cwd=gui.parent,env=env,stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+        args=[str(gui)]+(["--skip-startup-auto-run"] if skip_auto_run else [])
+        sp.Popen(args,cwd=gui.parent,env=env,stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL)
     elif sys.platform=="darwin" and gui.suffix==".app" and gui.is_dir():
         sp.run(["/usr/bin/open",str(gui)],check=True,timeout=10)
     else:
@@ -288,6 +309,8 @@ def verify_fields(s,changes):
 
 
 def plan(s,p):
+    if p.get("scope")=="profiles":
+        return maa_profiles.preview(rpc,plan,s,p)[0]
     require(set(p)<= {"scope","task","overrides","allow"},"不支持的计划字段")
     scope=p.get("scope","current")
     task=p.get("task")
@@ -334,9 +357,9 @@ def plan(s,p):
             "hazards":s.get("hazards",[]),"missing_allow":sorted(risks-set(allow))}
 
 
-def safe_plan(s,p):
+def safe_plan(s,p,preview=None):
     require(s.get("idle"),"GUI 正忙，未接管或重启当前任务")
-    preview=plan(s,p)
+    preview=plan(s,p) if preview is None else preview
     require(not preview["hazards"],"GUI 的脚本或结束动作可能干扰运行 "+", ".join(preview["hazards"]))
     require(not preview["missing_allow"],"请核对资源授权 "+", ".join(preview["missing_allow"]))
     return preview
@@ -360,7 +383,27 @@ def scan(s,cancel=lambda:None):
         recent=rpc("status")
         if not recent.get("idle") or identity(recent)!=identity(s):
             raise InterruptedError("GUI 已接管或切换设备，停止读取账号")
-    result=accounts.discover(adb,address,s["client"],maa_dir=s.get("maa_dir"),screenshot_path=image,cancel=guard)
+        return recent
+    capture=None
+    if s.get("platform")=="windows":
+        from maa_capture import capture_frame
+        first=True
+        def capture():
+            nonlocal first
+            extras=guard().get("mumu_capture") or {}
+            require(not (extras.get("preset_active") and extras.get("enabled") and extras.get("bridge_connection")),
+                    "MuMu 显式桥接索引可能指向另一个实例，无法将该截图与 ADB 账号导航绑定")
+            if first:
+                first=False
+                if extras.get("connected") is False:
+                    # Lazily connect after the game has opened on its own display.
+                    # The bridge checks the exact device and the fixed GUI settings.
+                    reply=rpc("capture_connect",pid=s["pid"],address=address,client=s["client"],timeout=45)
+                    require((reply.get("pid"),reply.get("address"),reply.get("client"))==
+                            (s["pid"],address,s["client"]),"MAA 截图连接回执与目标不符")
+                    guard()
+            return capture_frame(rpc,s)
+    result=accounts.discover(adb,address,s["client"],maa_dir=s.get("maa_dir"),screenshot_path=image,cancel=guard,capture=capture)
     cancel()
     return result
 
@@ -465,8 +508,13 @@ def submit(p):
     from maa_monitor import terminal_event
     with lock():
         require(not active(),"已有任务未结束，请检查 status")
-        s=connected(True)
-        preview=safe_plan(s,p)
+        s=connected(True,skip_auto_run=True) if p.get("scope")=="profiles" else connected(True)
+        pins=None
+        if p.get("scope")=="profiles":
+            preview,pins=maa_profiles.preview(rpc,plan,s,p)
+            safe_plan(s,p,preview)
+        else:
+            preview=safe_plan(s,p)
         updates=check_updates(s,cache_dir=DIR)
         if "in_progress" in updates.values():
             return {"ok":False,"state":"update_in_progress","updates":updates,
@@ -475,6 +523,8 @@ def submit(p):
         cursor=store.latest()
         job={"id":uuid.uuid4().hex,"state":"queued","scope":preview["scope"],"completed":[],
              "target":identity(s),"request":p,"updates":updates,"created":time.time()}
+        if pins is not None:
+            job["profile_pins"]=pins
         atomic(JOB,job)
         flags={"creationflags":sp.CREATE_NEW_PROCESS_GROUP|sp.DETACHED_PROCESS} if os.name=="nt" else {"start_new_session":True}
         try:
@@ -514,16 +564,26 @@ def workflow(key):
     def cancel():
         if stop_path(job).exists():
             raise InterruptedError("已请求停止，未继续下一项")
-    def check():
+    def check(apply_plan=True):
         cancel()
         s=verified_app(rpc("status"),get_app_path())
         require(identity(s)==job["target"],"GUI 实例、配置或设备发生变化，暂停后续操作")
-        safe_plan(s,p)
+        if apply_plan:
+            if job["scope"]=="profiles":
+                row,_,pin=maa_profiles.spec(plan,s,p)
+                require(pin==job["profile_pins"].get(s["profile"]),"配置或登录名自提交后发生了变化")
+                safe_plan(s,p,row)
+            else:
+                safe_plan(s,p)
+        else:
+            require(s.get("idle"),"GUI 正忙，未切换配置")
         return s
     def run(mode,account=None):
         s=check()
         observe(s)
         args={"mode":mode}
+        if job["scope"]=="profiles":
+            args.update(expected_profile=s["profile"],client=s["client"],address=s["address"])
         if account:
             args["account"]=account
         if mode=="task":
@@ -543,7 +603,7 @@ def workflow(key):
             observe(state)
             if stop_path(job).exists():
                 if not state["idle"]:
-                    rpc("stop",pid=s["pid"])
+                    rpc("stop",pid=s["pid"],**({"expected_receipt":receipt} if job["scope"]=="profiles" else {}))
                 cancel()
             if state["idle"] and run.get("state")=="completed":
                 job.setdefault("receipts",[]).append({"id":receipt,"mode":mode,"evidence":run.get("evidence",[])})
@@ -557,14 +617,38 @@ def workflow(key):
     s={}
     try:
         update("preparing")
-        s=check()
-        resolved=resolve_device(s,cancel)
+        profiles=job["scope"]=="profiles"
+        s=check(not profiles)
+        resolved=s if profiles else resolve_device(s,cancel)
         if resolved is not s:
             s=resolved
             job["target"]=identity(s)
             update("preparing")
             s=check()
-        if job["scope"]=="all":
+        if profiles:
+            origin=s["profile"]
+            def activate(name):
+                previous=check(False)
+                update("preparing",next_profile=name)
+                selected=verified_app(maa_profiles.activate(rpc,previous,name,cancel),get_app_path())
+                job["target"]=identity(selected)
+                update("preparing",next_profile=None)
+                return selected
+            # Preflight the whole roster again before switching the first profile.
+            _,pins=maa_profiles.preview(rpc,plan,s,p)
+            require(pins==job["profile_pins"],"官方配置在排队后已更改，未开始轮换")
+            update("preparing",total=len(pins))
+            for i,name in enumerate(p["profiles"],1):
+                job["index"]=i
+                activate(name)
+                selected=check()
+                run("switch",maa_profiles.wake(selected))
+                if any(r["enabled"] and r["type"]!="StartUp" for r in selected["tasks"]):
+                    run("remaining")
+                job["completed"].append(i)
+                update("preparing")
+            activate(origin)
+        elif job["scope"]=="all":
             update("scanning")
             found=scan(s,cancel)
             if not found.get("complete") or not found.get("ok"):
@@ -612,12 +696,21 @@ def workflow(key):
         monitor.close()
 
 
-def dispatch(action,p):
+def dispatch(action,p,*,inline_image=False):
     require(isinstance(p,dict) and action in ACTIONS,"无效操作")
+    if action=="profiles":
+        require(not p,"此操作不需要参数")
+        return maa_profiles.listing(rpc,connected())
     if action=="capture":
         require(not p,"此操作不需要参数")
         from maa_capture_targets import capture_report
         return capture_report()
+    if action=="screenshot":
+        require(not p,"此操作不需要参数")
+        from maa_capture import screenshot_result
+        with lock():
+            require(not active(),"多步任务执行中，不能请求截图")
+            return screenshot_result(rpc,connected(),directory=None if inline_image else DIR)
     if action=="capture_test":
         require(not p,"此操作不需要参数")
         with lock():
@@ -674,11 +767,43 @@ def dispatch(action,p):
                 actual["StartUp.AccountName"]="[已设置]" if actual["StartUp.AccountName"] else ""
             return {"ok":matches,"readback":actual}
     if action=="accounts":
-        require(set(p)<={"sync"} and type(p.get("sync",False)) is bool,"sync 应为布尔值")
+        require(set(p)<={"sync","names"} and type(p.get("sync",False)) is bool,"sync 应为布尔值")
+        require("names" not in p or p.get("sync") is True,"使用已知登录名时请明确 sync=true")
         with lock():
             require(not active(),"正在执行任务")
-            s=connected(True)
+            s=connected(True,skip_auto_run=True)
             require(s.get("client") in accounts.PACKAGES,"该服不支持模拟器切号")
+            if "names" in p:
+                # The player supplied these login labels. This action prepares
+                # native configurations only. It cannot attest to a game roster.
+                require(s.get("platform")=="windows" and s.get("connection")=="adb" and s.get("idle")
+                        and s.get("address") and not s.get("auto_detect") and not s.get("detect_once"),
+                        "需要空闲的 Windows MAA 和固定的模拟器连接")
+                names=accounts.selectors(p["names"],s["client"])
+                def matching(configs,n):
+                    matches=[]
+                    for label,cfg in configs.items():
+                        if (cfg.get("client"),cfg.get("connection"),cfg.get("address"))!=(
+                                s["client"],s["connection"],s["address"]):
+                            continue
+                        try:
+                            if maa_profiles.wake(cfg)==n:
+                                matches.append(label)
+                        except ValueError:
+                            continue
+                    return matches
+                configs=maa_profiles.inventory(rpc,s)
+                missing=[n for n in names if not matching(configs,n)]
+                if missing:
+                    latest=rpc("status")
+                    require(identity(s)==identity(latest) and latest["idle"],"当前配置已改变，未创建 Profile")
+                    receipt=rpc("sync",accounts=missing,pid=s["pid"],expected_profile=s["profile"],
+                                client=s["client"],address=s["address"])
+                    require(receipt.get("count")==len(missing),"GUI 未确认全部新配置")
+                configs=maa_profiles.inventory(rpc,s)
+                matches=[matching(configs,n) for n in names]
+                require(all(matches),"未能从官方配置回读全部登录目标")
+                return {"ok":True,"source":"provided","synced":len(matches),"profiles":matches}
             s=resolve_device(s)
             found=scan(s)
             if p.get("sync") and found.get("ok") and found.get("complete"):
@@ -692,6 +817,11 @@ def dispatch(action,p):
     require(not p,"此操作不需要参数")
     if action=="stop":
         j=current()
+        if j.get("scope")=="profiles" and j["state"]=="preparing" and j.get("next_profile"):
+            # The old GUI may already be gone. Cancel this worker before it can
+            # submit anything in the successor. No GUI task is in flight here.
+            stop_path(j).touch()
+            return {"ok":True,"state":"stopping"}
         try:
             s=connected()
         except TimeoutError:
@@ -702,8 +832,11 @@ def dispatch(action,p):
             raise
         if active():
             stop_path(j).touch()
-        if not s["idle"] and (j["state"] not in ACTIVE or s["run"].get("id")==j.get("receipt")):
-            rpc("stop",pid=s["pid"])
+        owned=j.get("receipt") and s.get("run",{}).get("id")==j["receipt"]
+        if j.get("scope")=="profiles" and owned:
+            owned=identity(s)==j.get("target")
+        if not s["idle"] and (j["state"] not in ACTIVE or owned):
+            rpc("stop",pid=s["pid"],**({"expected_receipt":j["receipt"]} if owned and j.get("scope")=="profiles" and j["state"] in ACTIVE else {}))
         return {"ok":True,"state":"stopping" if not s["idle"] or active() else "idle"}
     if action in ("status","doctor","diagnose","settings","repair"):
         try:
@@ -743,7 +876,7 @@ if __name__=="__main__":
         try:
             raw=sys.stdin.buffer.read(131073).decode("utf-8") if args.payload=="-" else args.payload
             require(len(raw)<=131072,"请求过长")
-            result=dispatch(args.action,json.loads(raw))
+            result=dispatch(args.action,json.loads(raw),inline_image=os.environ.get("MAA_SKILL_MCP_CALL")=="1")
         except Exception as e:
             result={"ok":False,"error":str(e)}
         sys.stdout.buffer.write((json.dumps(result,ensure_ascii=False,indent=2,allow_nan=False)+"\n").encode("utf-8"))

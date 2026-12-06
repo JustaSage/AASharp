@@ -18,7 +18,7 @@ description: 在 Windows、macOS 协助安装 MAA、模拟器和明日方舟，�
 如果已经接入 MCP，使用 `maa_<操作>`。否则执行 `python3 "<本文件所在目录>/scripts/maa_agent.py" 操作 'JSON'`，Windows 也可用 `py -3`。输入也可用 `-` 从标准输入读取 UTF-8 JSON。用参数数组传值，不把玩家原话拼成 shell 命令。无参数时省略 JSON。不要让玩家手写命令。
 
 - 不了解的功能、平台差异、错误码，先用 `docs {"query":"…"}` 查内置 [MAA 手册](references/manual/00-index.md)。仍不确定时沿结果的官方链接查对应版本，搜索仅用通用词。查不到参数时不要试填或修改用户文件。
-- Windows MuMu 遇到黑屏、ADB 只见桌面、StartUp 识别失败，先用 `capture` 对照正在运行的官方 MAA 与登记副本，并查 `docs {"query":"MuMu 截图增强 应用保活 触控增强"}`。分别核对本次选中的截图方式、游戏画面和触控是否就绪。保活实例只开截图、触控仍为 Minitouch 时不能宣告已修好。保留已验证有效的增强组合，详见[保活与触控](references/manual/02-emulator.md#mumu-应用保活与触控增强)。不能凭默认 ADB 截图要求关闭保活或重装模拟器。
+- Windows MuMu 遇到黑屏、ADB 只见桌面、StartUp 识别失败，先用 `capture` 核对正在运行的 MAA 与本次选中的截图方式。要看游戏画面，用 `screenshot` 从已连接的 MAA 引擎取一张新图。账号扫描也用这个图源。保活时还要核对游戏所在显示屏和触控是否就绪，保留已验证有效的增强组合，详见[保活与触控](references/manual/02-emulator.md#mumu-应用保活与触控增强)。
 - `doctor` 检查连接，`settings` 读取 GUI 当前任务、勾选、设备、服务器和实际参数。尚未接入按 [双端接入说明](references/setup.md) 处理。已开启的普通版不会自动获得桥接能力。只有本次要求运行或修改时，才可启动指定的桥接版程序。不要为了重连直接关掉运行中的 GUI。
 - `plan` 只读预览。对照玩家要求和实际勾选，不擅自启用其他任务。已有同一轮在跑就跟踪现有状态。如果终端无法让工作进程持续执行，使用常驻 MCP 宿主，并核对进度。
 
@@ -32,6 +32,9 @@ description: 在 Windows、macOS 协助安装 MAA、模拟器和明日方舟，�
 6. **“退出 Windows 版 MAA”** 先查 `status`，将刚读到的 `gui.pid` 传给 `shutdown`。只在 GUI 和工作流都空闲时请求正常关闭。检查返回状态，只有 `exited` 表示已确认原进程退出。若进程仍在，不强杀，不重复提交。
 
 ## 执行和排障
+
+- 玩家说“按这些官方 Profile 各跑各的日常”时，在 Windows 用 `profiles` 读取配置全名，按请求顺序预览 `plan {"scope":"profiles","profiles":["主号","小号"]}`。只在请求执行时用相同参数调用 `start`。每份配置使用自己的“开始唤醒”登录名和勾选任务，不扫描游戏账号列表。正常完成后恢复进入轮换前的配置。只问能否适配时，不创建配置或执行日常。
+- 玩家明确要按已知登录名**建立配置**时，可用 `accounts {"sync":true,"names":[...]}`。只使用玩家提供的游戏内登录标识。核对返回的官方配置名，区分“已录入配置”和“已在游戏里验证”。更多细节见[官方多配置轮换](references/manual/03-accounts-daily.md#按官方-profile-轮换)。
 
 - 提交任务后保存返回的 `id` 和 `event_cursor`。等待时调用 `wait_event`，传入 `workflow_id`、`after` 和 `timeout`（默认 20 秒）。用每次返回的 `next_cursor` 继续等待，同步用 `status` 核实是否已结束。空列表只表示这段时间没有新告警。观察玩家从 GUI 或定时器启动的任务时省略 `workflow_id`。宿主支持 MCP 日志通知时，收到 `logger=maa.monitor` 的告警也进入同样的排障流程。
 - 收到 `task_failed`、`workflow_failed` 或 `needs_attention`，先查 `status` 和 `diagnose`，对照任务、回执和已完成的部分。仅在确定连接故障且桌面空闲时按诊断重连；任务可能消耗过资源时不要自动重跑。收到 `bridge_unreachable` 先查 `doctor`，不要启动第二个 GUI。收到 `stalled` 表示一段时间缺少可识别进展；先观察现有 GUI、核对是否等待结算或用户输入，再决定是否需要停止。若随后收到 `progress_resumed`，继续跟踪原任务，不要重复干预。若 `cursor_lost` 为真，先核对当前 GUI、已完成项和现存告警，不猜测遗漏期间发生了什么。

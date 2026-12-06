@@ -36,6 +36,8 @@ jobs:
           dotnet build tests/windows/gui -c Release
       - name: Exercise the startup hook against a test GUI
         run: python -B tests/windows/check.py dotnet tests/windows/gui/bin/Release/net10.0/MAA.dll
+      - name: Verify profile switching and readback after native GUI restart
+        run: python -B tests/windows/check_profiles.py dotnet tests/windows/gui/bin/Release/net10.0/MAA.dll
       - name: Check official WPF startup in a disposable directory
         if: github.event_name == 'workflow_dispatch'
         shell: pwsh

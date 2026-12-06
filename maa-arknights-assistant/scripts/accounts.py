@@ -187,7 +187,7 @@ public static class MAAImage {
     public static void Init(string file) {
         using(var b=new Bitmap(file)) {screen=Gray(b,1280,720);}
     }
-    public static int[] Find(string path,int left,int top,int width,int height) {
+    public static int[] Find(string path,int left,int top,int width,int height,double threshold) {
         using(var b=new Bitmap(path)) {
             int w=b.Width,h=b.Height,n=w*h;
             if(w>width || h>height || w<6 || h<6) return new int[0];
@@ -206,7 +206,7 @@ public static class MAAImage {
                 double var=sq-sum*sum/n;
                 if(var<16*n)continue;
                 double score=(prod-sum*sm/n)/Math.Sqrt(var*vt);
-                if(score<0.90)continue;
+                if(score<threshold)continue;
                 int cy=y+h/2;
                 bool duplicate=false;
                 for(int k=1;k<found.Count;k+=2)if(Math.Abs(cy-found[k])<h/2)duplicate=true;
@@ -215,13 +215,32 @@ public static class MAAImage {
             return found.ToArray();
         }
     }
+    // Re-read only the selected masked login. A cursor or SDK decoration to
+    // its right can be merged with the final digits in full-screen OCR.
+    public static System.IO.MemoryStream HeaderPatch(int left,int top,int w,int h) {
+        var ms=new System.IO.MemoryStream();
+        using(var b=new Bitmap(w+80,h+40)) {
+            using(var g=Graphics.FromImage(b))g.Clear(Color.White);
+            int lo=255,hi=0;
+            for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+                int v=screen[(top+y)*1280+left+x];lo=Math.Min(lo,v);hi=Math.Max(hi,v);
+            }
+            for(int y=0;y<h;y++)for(int x=0;x<w;x++) {
+                int v=(screen[(top+y)*1280+left+x]-lo)*255/Math.Max(1,hi-lo);
+                b.SetPixel(x+40,y+20,Color.FromArgb(v,v,v));
+            }
+            b.Save(ms,ImageFormat.Png);
+        }
+        ms.Position=0;return ms;
+    }
 }
 '@
-$resp=@{hits=@{};lines=@()}
+$resp=@{hits=@{};lines=@();header_phones=@()}
 [MAAImage]::Init($env:MAA_VIEW)
 foreach($t in (ConvertFrom-Json $env:MAA_TEMPLATES)){
   $r=$t.roi
-  $resp.hits[$t.name]=@([MAAImage]::Find($t.file,$r[0],$r[1],$r[2],$r[3]))
+  $threshold=if ($t.name -eq 'OfficialTrashCandidate') {0.50} else {0.90}
+  $resp.hits[$t.name]=@([MAAImage]::Find($t.file,$r[0],$r[1],$r[2],$r[3],$threshold))
 }
 try {
   $null=[Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
@@ -245,13 +264,39 @@ try {
   $bmp=Wait-Result ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
   $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
   $res=Wait-Result ($engine.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
+  $prefixes=@()
   foreach($line in $res.Lines){
     $words=@()
     foreach($word in $line.Words){
       $r=$word.BoundingRect
       $words+=@(@{text=$word.Text;x=[int]($r.X+$r.Width/2);y=[int]($r.Y+$r.Height/2)})
+      if($env:MAA_VISION_CLIENT -eq 'Official' -and $resp.hits.AccountManagerOfficial.Count -eq 2 -and
+         $word.Text -cmatch '^[0-9]{3}$'){
+        $sx=1280.0/$bmp.PixelWidth;$sy=720.0/$bmp.PixelHeight
+        $x=[int]($r.X*$sx);$y=[int]($r.Y*$sy);$w=[int]($r.Width*$sx);$h=[int]($r.Height*$sy)
+        if ($x -gt 360 -and $x -lt 790 -and $y -gt 240 -and $y+$h -lt 375 -and
+            $w -ge 15 -and $w -le 70 -and $h -ge 8 -and $h -le 38) {
+          $prefixes+=@(@{x=$x;y=$y;w=$w;h=$h})
+        }
+      }
     }
     $resp.lines+=@(@{words=$words})
+  }
+  if($prefixes.Count -eq 1) {
+    $p=$prefixes[0]
+    foreach($span in @(3.5,3.75,4.0)) {
+      $ms=[MAAImage]::HeaderPatch($p.x-6,$p.y-8,[int](6+$p.w*$span),$p.h+14)
+      $rs=[System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($ms)
+      try {
+        $dc=Wait-Result ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($rs)) ([Windows.Graphics.Imaging.BitmapDecoder])
+        $crop=Wait-Result ($dc.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+        try {
+          $cr=Wait-Result ($engine.RecognizeAsync($crop)) ([Windows.Media.Ocr.OcrResult])
+          $name=($cr.Text.Normalize([Text.NormalizationForm]::FormKC) -replace '\s','')
+          if($name -cmatch '^[0-9]{3}\*{4}[0-9]{4}$') { $resp.header_phones+=@($name) }
+        } finally { $crop.Dispose() }
+      } finally { $rs.Dispose();$ms.Dispose() }
+    }
   }
   $bmp.Dispose();$stream.Dispose()
 } catch { $resp.ocr_error=$true }
@@ -390,6 +435,8 @@ def _templates(maa_dir, client):
             path = directory / (name + ".png")
             if path.is_file():
                 result.append({"name": name, "file": str(path.resolve()), "roi": roi})
+                if os.name=="nt" and client=="Official" and name=="AccountManagerTrashButton":
+                    result.append({"name":"OfficialTrashCandidate","file":str(path.resolve()),"roi":roi})
                 break
     for wake in (regional.parent, base.parent):
         start = wake / "GameStart.png"
@@ -418,7 +465,8 @@ def _vision(png, maa_dir, client):
     with tempfile.TemporaryDirectory(prefix="maa-account-") as folder:
         path = Path(folder) / "frame.png"
         path.write_bytes(png)
-        env = dict(os.environ, MAA_VIEW=str(path), MAA_TEMPLATES=json.dumps(_templates(maa_dir, client)))
+        env = dict(os.environ, MAA_VIEW=str(path), MAA_VISION_CLIENT=client,
+                   MAA_TEMPLATES=json.dumps(_templates(maa_dir, client)))
         if sys.platform == "darwin":
             env["MAA_LANG"] = {"txwy": "zh-Hant", "YoStarKR": "ko-KR"}.get(client, "zh-Hans")
             helper = Path(__file__).resolve().parents[1] / "bridge/macos/MAAVision"
@@ -463,6 +511,26 @@ def _visual_page(data, client, width, height):
         return {"action": name, "tap": (px-2, py-2, px+2, py+2), "source": source}
 
     trash = hits.get("AccountManagerTrashButtonBili" if client == "Bilibili" else "AccountManagerTrashButton", [])
+    # The current official SDK draws the delete icon with heavier strokes.
+    # Use softer template candidates only inside the confirmed official dialog.
+    # Each visible history row must have its own readable phone, login note
+    # and aligned delete icon. An unlabeled or clipped row invalidates the page.
+    soft=hits.get("OfficialTrashCandidate",[])
+    use_soft=(client=="Official" and len(soft)>len(trash) and len(hits.get("AccountManagerOfficial",[]))==2)
+    if use_soft:
+        centers=list(zip(soft[::2],soft[1::2]))
+        phones=[y for t,x,y in labels if 480<x<775 and 375<=y<=550 and _row(t,client)]
+        # After a short scroll Windows OCR may drop or misread 登 in the
+        # small timestamp. Accept that one glyph only when the rest is an
+        # entire relative-time label. Masked phones still require exact OCR.
+        relative_note=re.compile(r"上次[\u4e00-\u9fff]?[录錄][：:]?(?:[0-9]{1,4}|几)(?:秒钟?|分钟?|小时|天|周|个月)前")
+        notes=[y for t,x,y in labels if 480<x<775 and 375<=y<=550 and
+               (t.startswith("上次登录") or relative_note.fullmatch(_normalize(t)))]
+        if (len(centers)!=len(phones) or len(phones)!=len(notes) or
+            not all(sum(abs(y-cy)<=18 for _,cy in centers)==1 and
+                    sum(14<ny-y<44 for ny in notes)==1 for y in phones)):
+            return {"blocked":"账号列表有未能核对的行，请检查本地画面"}
+        trash=soft
     if trash:
         rows = []
         for cx, cy in sorted(zip(trash[::2], trash[1::2]), key=lambda pair: pair[1]):
@@ -478,8 +546,15 @@ def _visual_page(data, client, width, height):
         if client != "Bilibili":
             current = list(dict.fromkeys(v for v in (_row(txt, client) for txt, x, y in labels
                                 if 365 < x < 930 and 240 < y < min(t, 375)) if v))
+            if client=="Official" and len(hits.get("AccountManagerOfficial",[]))==2:
+                reads=[v for v in (_row(v,client) for v in data.get("header_phones",[])) if v]
+                if not current and len(reads)==1 and reads[0] not in [s for _,s in rows]:
+                    return {"blocked":"当前登录名未能复核，请检查本地画面"}
+                current=list(dict.fromkeys(current+reads))
             if len(current) > 1:
                 return {"blocked": "列表之外有多个可能的当前登录名"}
+            if use_soft and not current:
+                return {"blocked":"当前登录名未能辨认，请检查本地画面"}
         return {"rows": [s for _, s in rows], "current": current, "signature": rows, "box": (*scale(l, t), *scale(r, b)),
                 "source": source, "scroll": True}
     caret = hits.get("AccountManagerListAccount", [])
@@ -511,7 +586,7 @@ def _visual_page(data, client, width, height):
 
 
 class _Device:
-    def __init__(self, adb, address, client, maa_dir, cancel=None):
+    def __init__(self, adb, address, client, maa_dir, cancel=None, capture=None):
         if not isinstance(adb, str) or not adb or not isinstance(address, str) or not re.fullmatch(
                 r"[A-Za-z0-9][A-Za-z0-9._-]{0,252}(?::[0-9]{1,5})?", address):
             raise ValueError("需要 MAA 当前配置的 ADB 路径及明确的设备地址")
@@ -520,6 +595,10 @@ class _Device:
         self.client = client
         self.package = PACKAGES[client]
         self.maa_dir = maa_dir
+        self.capture = capture
+        self.capture_failed = False
+        self.display = None
+        self.page_display = None
         self.png = None
 
     def run(self, *args):
@@ -529,6 +608,42 @@ class _Device:
         return p.stdout
 
     def foreground(self):
+        if self.capture is not None:
+            # Android logical display IDs used by 'input -d' are independent of
+            # MuMu's renderer IDs and names. Read the focus and current logical
+            # dimensions from the same Android display section.
+            raw = self.run("shell", "dumpsys", "window", "displays").decode("utf-8", "replace")
+            sections = re.split(r"(?m)^[ \t]*Display: mDisplayId=(\d+)\b", raw)[1:]
+            if not sections:
+                info = self.run("shell", "dumpsys", "display").decode("utf-8", "replace")
+                if not re.search(r"(?m)^\s*Logical Displays: size=1\s+Display 0:\s*$", info):
+                    raise RuntimeError("无法读取目标游戏所在的 Android 显示屏")
+                sections = ["0", ""]
+            targets = []
+            for display_id, body in zip(sections[::2], sections[1::2]):
+                focus = re.search(r"(?m)^[ \t]*mCurrentFocus\s*=(.*)$", body)
+                if not focus and sections[::2] == ["0"]:
+                    # Older single-display Android exposes focus only in the
+                    # global window/activity dump.
+                    focused = self._legacy_foreground()
+                else:
+                    focused = focus and re.search(r"(?<![\w.])" + re.escape(self.package) + "/", focus[1])
+                if focused:
+                    size = re.search(r"\bcur=(\d+)x(\d+)\b", body)
+                    if not size and sections[::2] == ["0"]:
+                        wm = self.run("shell", "wm", "size").decode("utf-8", "replace")
+                        size = (re.search(r"(?m)^Override size: (\d+)x(\d+)\s*$", wm) or
+                                re.search(r"(?m)^Physical size: (\d+)x(\d+)\s*$", wm))
+                    if not size or min(int(size[1]), int(size[2])) <= 0:
+                        raise RuntimeError("无法核对游戏显示屏尺寸")
+                    targets.append((int(display_id), int(size[1]), int(size[2])))
+            if len(targets) > 1:
+                raise RuntimeError("多个显示屏同时聚焦目标游戏，无法确定输入位置")
+            self.display = targets[0] if targets else None
+            return self.display is not None
+        return self._legacy_foreground()
+
+    def _legacy_foreground(self):
         info = self.run("shell", "dumpsys", "window", "windows").decode("utf-8", "replace")
         lines = [s for s in info.splitlines() if re.search(r"mCurrentFocus\s*=", s)]
         if not lines:
@@ -557,17 +672,27 @@ class _Device:
             raise RuntimeError("目标游戏没有进入前台，请检查启动状态")
 
     def screen(self):
+        self.capture_failed = True
         self.ensure_game(False)
-        png = self.run("exec-out", "screencap", "-p")
+        target = self.display
+        png = self.capture() if self.capture is not None else self.run("exec-out", "screencap", "-p")
         if not png.startswith(b"\x89PNG\r\n\x1a\n") or len(png) < 24:
-            raise RuntimeError("模拟器未返回有效截图")
+            raise RuntimeError("未取得有效的游戏 PNG 截图")
         self.ensure_game(False)
+        if self.display != target:
+            raise RuntimeError("截图期间游戏显示屏发生变化")
         self.png = png
+        self.page_display = target
+        self.capture_failed = False
         return png
 
     def page(self):
         self.ensure_game(False)
         self.png = None
+        self.page_display = self.display
+        # uiautomator dump has no display selector on these Android versions.
+        if self.display and self.display[0] != 0:
+            return _vision(self.screen(), self.maa_dir, self.client)
         # exec-out is preferable where supported. Many ADB builds attach no
         # controlling terminal to exec-out. Force a PTY for /dev/tty in that case
         # without putting a potentially sensitive XML dump on shared storage.
@@ -590,10 +715,25 @@ class _Device:
 
     def act(self, kind, box):
         self.ensure_game(False)
+        if self.display != self.page_display:
+            raise RuntimeError("游戏显示屏或尺寸发生变化，停止账号导航")
         x1, y1, x2, y2 = box
+        args = ["shell", "input"]
+        if self.display:
+            display_id, width, height = self.display
+            if display_id != 0:
+                args += ["-d", str(display_id)]
+            if self.png is not None:
+                # MaaCore returns a normalized image. Accessibility bounds on
+                # the primary display are already in logical screen pixels.
+                w, h = struct.unpack(">II", self.png[16:24])
+                if not w or not h or abs(width / height - w / h) > .01:
+                    raise RuntimeError("MAA 截图与游戏显示屏比例不符，未发送触控")
+                x1, x2 = round(x1 * width / w), round(x2 * width / w)
+                y1, y2 = round(y1 * height / h), round(y2 * height / h)
         x, y = (x1+x2)//2, (y1+y2)//2
         if kind == "tap":
-            self.run("shell", "input", "tap", str(x), str(y))
+            self.run(*args, "tap", str(x), str(y))
         else:
             # Start off-centre, away from the destructive icons on the right.
             if y2-y1 < 70:
@@ -601,7 +741,7 @@ class _Device:
             dy = (y2-y1)//5
             if kind == "down":
                 dy = -dy
-            self.run("shell", "input", "swipe", str(x), str(y-dy), str(x), str(y+dy), "420")
+            self.run(*args, "swipe", str(x), str(y-dy), str(x), str(y+dy), "420")
         time.sleep(.7)
 
 
@@ -662,7 +802,14 @@ def _scan(device, client, max_pages, navigate, launch):
                 if not nxt.get("rows") or nxt.get("source") != source or nxt.get("box") != page["box"] or nxt.get("current", []) != selected:
                     return {"reason": "账号列表中途变化，未完成核对"}
                 names = validate_accounts(nxt["rows"], client)
-                if nxt["signature"] == page["signature"]:
+                same_frame=nxt["signature"]==page["signature"]
+                if not same_frame and source=="windows-ocr+maa" and client=="Official" and nxt["rows"]==page["rows"]:
+                    # Releasing a swipe can shift the panel a few pixels at a list
+                    # boundary. A larger movement still needs another observation.
+                    same_frame=(len(nxt["signature"])==len(page["signature"]) and
+                                all(a[1]==b[1] and abs(a[0]-b[0])<=10
+                                    for a,b in zip(nxt["signature"],page["signature"])))
+                if same_frame:
                     same += 1
                     if same == 2:
                         break
@@ -688,7 +835,7 @@ def _scan(device, client, max_pages, navigate, launch):
 
 
 def discover(adb, address, client, *, maa_dir=None, screenshot_path=None, max_pages=22,
-             navigate=True, launch=True, cancel=None):
+             navigate=True, launch=True, cancel=None, capture=None):
     """Return a verified full list or a structured failure with no partial roster.
 
     screenshot_path, when provided, must be a new private local PNG path chosen
@@ -701,12 +848,16 @@ def discover(adb, address, client, *, maa_dir=None, screenshot_path=None, max_pa
         return {**result, "reason": "max_pages 需为 2–50"}
     device = None
     try:
-        device = _Device(adb, address, client, maa_dir, cancel)
+        device = _Device(adb, address, client, maa_dir, cancel, capture)
         result.update(_scan(device, client, max_pages, navigate, launch))
     except InterruptedError:
         raise
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
-        result["reason"] = str(exc) if isinstance(exc, (RuntimeError, ValueError)) else "ADB、前台应用或本机视觉组件未就绪"
+        result["reason"] = str(exc) if isinstance(exc, (RuntimeError, ValueError, TimeoutError)) else "游戏画面、ADB 或本机视觉组件未就绪"
+        if device and device.capture_failed:
+            # No observed frame: do not retry a timed-out/rejected capture or
+            # publish pixels cached before it failed.
+            device = None
     if not result["ok"]:
         result["guidance"] = ("检查目标模拟器的标题页和账号管理下拉列表，核对全部已保存登录名。"
                               "未确认列表完整前不要同步或执行全账号任务。遇到登录、验证或删除提示应停止。")

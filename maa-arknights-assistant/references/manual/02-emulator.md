@@ -53,6 +53,10 @@ Windows x64 官版和方舟专版 MuMu V4.1.26 起、国际版 V5.21.3 起支持
 
 已连接桥接的 Agent 可以调用 `maa_capture_test`（CLI `capture_test`）打开官方截图预览。它会重连已固定的本机目标，并返回本次截图的方式和尺寸。若目标开启自动探测、按退出设置可能关闭共享 ADB 或使用显式网络桥接索引，工具会说明无法自动验证。只读 `maa_capture` 仍可使用。预览可能是模拟器桌面、游戏加载页或首页，报告时只说实际看见的内容。
 
-当 `maa_capture` 能把本次连接与 MuMu 实例的配置对应时，`app_keep_alive` 会给出该实例的保活开关。无法确定时为 `null`。如果排查的是 Skill 的多账号扫描，还要区分扫描器自己的 ADB 截图和输入。它们不经过 MAA 的增强接口，扫描失败不能用于判断 MAA 的单号唤醒能否工作。
+当 `maa_capture` 能把本次连接与 MuMu 实例的配置对应时，`app_keep_alive` 会给出该实例的保活开关。无法确定时为 `null`。
+
+要取出 MAA 此刻看到的画面，用 `maa_screenshot`（CLI 为 `screenshot`）。在空闲且已连上设备的 Windows 桥接版 MAA 中，它请求 MaaCore 重新截图。MCP 直接返回 PNG 图像，CLI 返回本地 PNG 路径。画面可能含账号信息，按需取图。
+
+Windows 的 `accounts` 和 `start {"scope":"all"}` 也用 MAA 的截图做本地识别。应用保活时，账号扫描按游戏包确认所在的 Android 显示屏，并把点击和滚动发到该屏。显示屏编号可能变化，不要根据 `mumuscreen003` 的后缀填写编号。若旧桥接不支持取图，按[接入说明](../setup.md)重建并在 MAA 空闲时重新加载桥接，保留模拟器和保活设置。
 
 [官方连接设置](https://docs.maa.plus/zh-cn/manual/connection.html) · [Windows 模拟器](https://docs.maa.plus/zh-cn/manual/device/windows.html) · [实体设备](https://docs.maa.plus/zh-cn/manual/device/android.html) · [客户端包名表](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/resource/config.json)

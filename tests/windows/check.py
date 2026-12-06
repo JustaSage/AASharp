@@ -32,13 +32,50 @@ with tempfile.TemporaryDirectory(prefix='GUI hook ') as d:
         assert all(c[key] is None for key in ('enabled','install_path_set','bridge_connection','configured_index'))
         legacy.unlink()
         target=dict(pid=proc.pid,address=s['address'])
+        frame_target=dict(**target,client=s['client'])
+        def frame_rejected(action="capture_frame",contains=None,**args):
+            try: a.rpc(action,**args)
+            except ValueError as e:
+                assert contains is None or contains in str(e),e
+                return
+            raise AssertionError("unexpected native frame operation")
+        for changes in (dict(pid=0),dict(address='localhost:9'),dict(client="Bilibili")):
+            frame_rejected(**(frame_target | changes))
+        frame_rejected(address=s['address'],client=s['client'])
+        import base64,zlib,struct
+        def get_frame():
+            f=a.rpc("capture_frame",**frame_target)
+            assert all(f[k]==v for k,v in frame_target.items()) and f["width"]==2 and f["height"]==1,f
+            png=base64.b64decode(f["png"],validate=True)
+            size=struct.unpack(">I",png[33:37])[0]
+            return zlib.decompress(png[41:41+size])
+        assert get_frame()!=get_frame()  # Each request made a new native capture.
+        inline=a.dispatch("screenshot",{},inline_image=True)
+        assert inline["source"]=="MaaCore" and base64.b64decode(inline["png"],validate=True).startswith(b"\x89PNG")
+        for flag,reason in (("mock-fail-frame","旧画面"),("mock-bad-frame","有效 PNG"),
+                            ("mock-stale-address",None),("mock-busy",None)):
+            (Path(d)/flag).touch()
+            frame_rejected(contains=reason,**frame_target)
+            (Path(d)/flag).unlink()
         def capture_refused(**args):
             try: a.rpc('capture_test',**args)
             except ValueError: return
             raise AssertionError("unexpected capture verification")
         capture_refused(**target)  # Auto detection is enabled.
         fixed=Path(d)/'mock-fixed-adb'
+        disconnected=Path(d)/"mock-disconnected"
+        disconnected.touch()
+        frame_rejected(**frame_target)
+        frame_rejected("capture_connect",**frame_target)
         fixed.touch()
+        for flag in ("mock-bridge-index","mock-vm-kill-adb","mock-fail-connect"):
+            (Path(d)/flag).touch()
+            frame_rejected("capture_connect",**frame_target)
+            (Path(d)/flag).unlink()
+            assert a.rpc("status")["idle"]
+        assert a.rpc("capture_connect",**frame_target)==dict(ok=True,**frame_target)
+        assert get_frame()
+        disconnected.unlink()
         capture_refused(address=s['address'])
         capture_refused(pid=proc.pid+1,address=s['address'])
         capture_refused(pid=proc.pid,address='127.0.0.1:1')
