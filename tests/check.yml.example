@@ -1,0 +1,46 @@
+name: Check desktop adapters
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s tests -v
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build bridge and test host
+        shell: pwsh
+        run: |
+          dotnet build maa-arknights-assistant/bridge/windows -c Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item maa-arknights-assistant/bridge/windows/bin/Release/net10.0/MaaGuiBridge.dll maa-arknights-assistant/bridge/windows/
+          dotnet build tests/windows/gui -c Release
+      - name: Exercise the startup hook against a test GUI
+        run: python -B tests/windows/check.py dotnet tests/windows/gui/bin/Release/net10.0/MAA.dll
+      - name: Check official WPF startup in a disposable directory
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'upstream.zip'
+          $gui = Join-Path $env:RUNNER_TEMP 'upstream'
+          curl.exe -fLsS --retry 2 -o $zip 'https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/download/v6.23.3/MAA-v6.23.3-win-x64.zip'
+          if ((Get-FileHash $zip).Hash -ne '6ca71bc60b54b09a4a6b59246ce71c2ae07bf40cf67f4e8bf78599192ad2643a') { throw 'Unexpected archive' }
+          7z x $zip "-o$gui" -bso0
+          python -B tests/windows/upstream.py $gui

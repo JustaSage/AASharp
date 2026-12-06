@@ -1,0 +1,16 @@
+.work/
+.build/
+.DS_Store
+**/__pycache__/
+*.py[cod]
+*.zip
+*.app/
+*.dSYM/
+**/bin/
+**/obj/
+*.log
+.env
+.env.*
+.maa-gui-bridge/
+maa-arknights-assistant/bridge/windows/MaaGuiBridge.dll
+maa-arknights-assistant/bridge/macos/MAAVision

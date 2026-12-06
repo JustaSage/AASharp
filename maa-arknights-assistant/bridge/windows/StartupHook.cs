@@ -1,0 +1,380 @@
+// .NET startup hook for the Windows GUI. No additional MaaCore handle is created.
+using System.Collections;
+using System.Reflection;
+using System.Linq.Expressions;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+public static class StartupHook
+{
+    public static void Initialize()
+    {
+        if (Assembly.GetEntryAssembly()?.GetName().Name != "MAA" ||
+            Environment.GetEnvironmentVariable("MAA_GUI_BRIDGE") != "1") return;
+        Environment.SetEnvironmentVariable("MAA_GUI_BRIDGE", null);
+        Environment.SetEnvironmentVariable("DOTNET_STARTUP_HOOKS", Environment.GetEnvironmentVariable("MAA_OLD_HOOKS"));
+        // The environment hook runs before MAA's bundled libloader startup hook.
+        // Keep this method and the waiter limited to CoreLib until WPF has loaded.
+        ThreadPool.QueueUserWorkItem(_ => WaitForGui());
+    }
+    static void WaitForGui()
+    {
+        for (int i=0;i<1200;i++) {
+            foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
+                if (a.GetName().Name=="PresentationFramework") { _=Listen(); return; }
+            Thread.Sleep(150);
+        }
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static async Task Listen()
+    {
+        try { await Serve(); }
+        catch (Exception e) {
+            try { File.WriteAllText(Path.Combine(Root,"bridge-error.txt"),e.GetBaseException().Message); }
+            catch (Exception) { /* Never take down the GUI on a bridge error. */ }
+        }
+    }
+
+    static string Root => Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR") ??
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".maa-gui-bridge");
+    static double Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
+    static async Task Serve()
+    {
+        Directory.CreateDirectory(Root);
+        using var mutex = new FileStream(Path.Combine(Root, "windows.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        while (true)
+        {
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(Root, "request-*.json"))
+                {
+                    string id = Path.GetFileNameWithoutExtension(file)[8..];
+                    if (!Regex.IsMatch(id, "^[0-9a-f]{32}$")) continue;
+                    string claimed = file + ".claimed";
+                    try { File.Move(file, claimed); } catch (IOException) { continue; }
+                    object reply;
+                    try
+                    {
+                        if (new FileInfo(claimed).Length > 131072) throw new Exception("Request too large");
+                        var req = JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(claimed));
+                        if (req.GetProperty("id").GetString() != id) throw new Exception("Request id mismatch");
+                        double until = req.GetProperty("expires").GetDouble();
+                        if (until <= Now || until > Now + 120) throw new Exception("Expired request");
+                        reply = await OnUi(() => until > Now ? Gui.Handle(req) : throw new Exception("Expired request"));
+                    }
+                    catch (Exception ex) { reply = new { ok = false, error = ex.GetBaseException().Message }; }
+                    finally { File.Delete(claimed); }
+                    var path = Path.Combine(Root, $"response-{id}.json");
+                    File.WriteAllBytes(path + ".tmp", JsonSerializer.SerializeToUtf8Bytes(reply));
+                    File.Move(path + ".tmp", path, true);
+                }
+            }
+            catch (Exception) { await Task.Delay(500); }
+            await Task.Delay(120);
+        }
+    }
+
+    static Task<object> OnUi(Func<object> action)
+    {
+        var app = Type.GetType("System.Windows.Application, PresentationFramework")?.GetProperty("Current")?.GetValue(null)
+                  ?? throw new Exception("MAA GUI 尚未就绪");
+        object dispatcher = Gui.Get(app, "Dispatcher");
+        var done = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Action body = () => { try { done.TrySetResult(action()); } catch (Exception e) { done.TrySetException(e); } };
+        dispatcher.GetType().GetMethod("InvokeAsync", [typeof(Action)])!.Invoke(dispatcher, [body]);
+        return done.Task.WaitAsync(TimeSpan.FromSeconds(15));
+    }
+}
+
+internal static class Gui
+{
+    // Bind only known public members so unrelated settings and secrets never cross the bridge.
+    static Type T(string s) => Assembly.GetEntryAssembly()!.GetType("MaaWpfGui." + s, true)!;
+    static Type Factory => T("Configuration.Factory.ConfigFactory");
+    static object Current => Get(Factory, "CurrentConfig");
+    static object Queue => Get(T("Helper.Instances"), "TaskQueueViewModel");
+    static object State => Get(T("States.RunningState"), "Instance");
+    static object Settings => Get(Current, "Gui");
+    static object Runtime => Get(Settings, "RuntimeSettings");
+    static object Connect => Get(Settings, "ConnectSettings");
+    static object Startup => Get(Settings, "StartUpSettings");
+    static object[] Items(object cfg) => ((IEnumerable)Get(cfg, "TaskQueue")).Cast<object>().ToArray();
+    static string Kind(object item) => Regex.Replace(item.GetType().Name, "Task$", "");
+    static bool Enabled(object item) => (bool)Call(Queue.GetType(), "IsTaskEnable", item)!;
+    static bool Idle => (bool)Call(State, "CanInterrupt")!;
+    static string Client => Get(Runtime, "ClientType").ToString() switch {
+        "EN" => "YoStarEN", "JP" => "YoStarJP", "KR" => "YoStarKR", "Txwy" => "txwy", var x => x! };
+    static bool Pc => (bool)Get(Get(T("ViewModels.UI.SettingsViewModel"), "ConnectSettings"), "IsPCConnectConfig");
+    static PropertyInfo Property(object o, string name) => (o as Type ?? o.GetType()).GetProperty(name)
+        ?? throw new Exception("MAA 版本缺少属性 " + name);
+    static object? Optional(object o, string name) => Property(o,name).GetValue(o is Type ? null : o);
+    public static object Get(object o, string name) => Optional(o,name) ?? throw new Exception("MAA 尚未就绪 " + name);
+    static object? Call(object o, string method, params object[] args)
+    {
+        var m = (o as Type ?? o.GetType()).GetMethods().Single(x => x.Name == method && x.GetParameters().Length == args.Length);
+        return m.Invoke(o is Type ? null : o, args);
+    }
+    static object One(object cfg, string type) {
+        var items = Items(cfg).Where(x => Kind(x) == type).ToArray();
+        return items.Length == 1 ? items[0] : throw new Exception(type + " 缺失或有多项，请在 GUI 中明确这条任务");
+    }
+    static readonly Dictionary<string,string[]> Fields = new() {
+        ["StartUp"] = ["AccountName","AccountSwitchEnabled"],
+        ["Fight"] = ["StagePlan","EnableTimesLimit","TimesLimit","UseMedicine","MedicineCount","UseExpiringMedicine","MedicineExpireDays","UseStone","StoneCount","Series","EnableTargetDrop","DropId","DropCount","UseWeeklySchedule","UseOptionalStage"],
+        ["Recruit"] = ["MaxTimes","UseExpedited","RefreshLevel3","ForceRefresh","Level3RecruitmentPermitReserveEnabled","Level3RecruitmentPermitReserve","Level3Choose","Level4Choose","Level5Choose","Level6Choose"],
+        ["Infrast"] = ["DormThreshold","DormTrustEnabled","UsesOfDrones","SendClue","ReceptionClueExchange","OriginiumShardAutoReplenishment","ContinueTraining"],
+        ["Mall"] = ["Shopping","CreditFight","VisitFriends","FirstList","BlackList","OnlyBuyDiscount","ReserveMaxCredit","ShoppingIgnoreBlackListWhenFull"],
+        ["Award"] = ["Award","Mail","SignInEvent","Orundum","Mining","FreeGacha"],
+        ["Roguelike"] = ["StartCount","Investment","InvestCount","Difficulty","Squad","Roles"]
+    };
+    static string[] Hazards()
+    {
+        var h = new List<string>();
+        foreach (var k in new[]{"PreRunScript","PostRunScript"})
+            if (!string.IsNullOrWhiteSpace((string)Get(Runtime,k))) h.Add(k);
+        var post = Get(Queue,"PostActionSetting");
+        foreach (var k in new[]{"Shutdown","Hibernate","Sleep","ExitArknights","ExitSelf","ExitEmulator","ExitPCClient","LockScreen","BackToAndroidHome"})
+            if ((bool)Get(post,k)) h.Add(k);
+        return h.ToArray();
+    }
+
+    static string runId = "", runState = "idle", reason = "";
+    static bool busy;
+    static string? observed;
+    static Delegate Subscribe(object proxy, EventInfo ev)
+    {
+        var signature=ev.EventHandlerType!;
+        var args=signature.GetMethod("Invoke")!.GetParameters().Select(x=>Expression.Parameter(x.ParameterType)).ToArray();
+        Action<object?> handler=msg=>{
+            if (msg==null || Optional(msg,"What")?.ToString()!="AccountSwitch") return;
+            var body=Optional(msg,"Details");
+            if (body==null) return;
+            var name=body.GetType().GetProperty("Item",[typeof(string)])?.GetValue(body,["account_name"]);
+            observed=name?.ToString() ?? "";
+        };
+        var callback=Expression.Lambda(signature,Expression.Invoke(Expression.Constant(handler),Expression.Convert(args[1],typeof(object))),args).Compile();
+        ev.AddEventHandler(proxy,callback);
+        return callback;
+    }
+    static string[] evidence = [];
+    static object Snapshot()
+    {
+        var rows = ((IEnumerable)Get(Queue,"TaskItemViewModels")).Cast<object>().ToArray();
+        var tasks = Items(Current).Select((item,index) => {
+            string kind = Kind(item);
+            var values = Fields.GetValueOrDefault(kind, []).Append("IsEnable").ToDictionary(key => key, key => Optional(item,key));
+            string status=index<rows.Length ? Get(rows[index],"StatusDisplay").ToString()! : "Refreshing";
+            return new { type=kind, enabled=Enabled(item), settings=values, index, status };
+        }).ToArray();
+        var logs = ((IEnumerable)Get(Queue,"LogItemViewModels")).Cast<object>().TakeLast(18)
+            .Select(x => x.GetType().GetProperty("Content")?.GetValue(x)?.ToString() ?? "")
+            .Select(s => s[..Math.Min(400,s.Length)]).ToArray();
+        string adb = (string)Get(Connect,"AdbPath");
+
+        string dir = AppContext.BaseDirectory;
+        return new { ok=true, platform="windows", pid=Environment.ProcessId, idle=Idle && !busy,
+            profile=Get(Get(Factory,"Root"),"Current"), client=Client, connection=Pc ? "PC":"adb",
+            adb=string.IsNullOrWhiteSpace(adb) ? "" : Path.GetFullPath(adb,dir), address=Get(Connect,"Address"), maa_dir=dir,
+            emulator=Get(Startup,"EmulatorPath"), auto_detect=Get(Connect,"AlwaysAutoDetect"), detect_once=Get(Connect,"AutoDetect"),
+            tasks, hazards=Hazards(), logs, run=new { id=runId,state=runState,reason,evidence } };
+    }
+
+    record Edit(object Item, PropertyInfo Field, object? Before, object? Value);
+    static List<Edit> Patch(JsonElement changes)
+    {
+        var edits = new List<Edit>();
+        foreach (var pair in changes.EnumerateObject())
+        {
+            var parts=pair.Name.Split('.');
+            if (parts.Length != 2 || !Fields.TryGetValue(parts[0],out var allowed) ||
+                (parts[1]!="IsEnable" && !allowed.Contains(parts[1]))) throw new Exception("不支持 " + pair.Name);
+            var item=One(Current,parts[0]); var prop=Property(item,parts[1]);
+            var value=JsonSerializer.Deserialize(pair.Value.GetRawText(),prop.PropertyType) ?? throw new Exception("参数不能为空");
+            if (value is int n && (n < 0 || n > 1000000 || (parts[1]=="DormThreshold" && n>100)
+                || (parts[1] is "TimesLimit" or "StartCount" or "MaxTimes" && n==0))) throw new Exception("超出范围 " + pair.Name);
+            if (value is string s && (s.Length>512 || s.Any(char.IsControl))) throw new Exception("文本参数无效");
+            edits.Add(new Edit(item,prop,prop.GetValue(item),value));
+        }
+        return edits;
+    }
+    static void Apply(List<Edit> edits)
+    {
+        try {
+            foreach (var e in edits) e.Field.SetValue(e.Item,e.Value);
+            foreach (var e in edits)
+                if (JsonSerializer.Serialize(e.Field.GetValue(e.Item)) != JsonSerializer.Serialize(e.Value))
+                    throw new Exception("MAA 未接受修改 " + e.Field.Name);
+        }
+        catch { Restore(edits); throw; }
+    }
+    static void Restore(List<Edit> edits)
+    {
+        foreach (var e in edits.AsEnumerable().Reverse())
+            if (JsonSerializer.Serialize(e.Field.GetValue(e.Item)) == JsonSerializer.Serialize(e.Value))
+                e.Field.SetValue(e.Item,e.Before);
+    }
+    static void Configure(List<Edit> edits)
+    {
+        var list=Items(Current);
+        var rows=((IEnumerable)Get(Queue,"TaskItemViewModels")).Cast<object>().ToArray();
+        if (rows.Length!=list.Length) throw new Exception("GUI 任务正在刷新");
+        var active=Optional(T("Models.TaskSettingVisibilityInfo"),"CurrentTask");
+        // The checkbox has its own cached nullable value in TaskItemViewModel.
+        foreach (var edit in edits.ToArray()) {
+            if (edit.Field.Name!="IsEnable") continue;
+            var row=rows[Array.IndexOf(list,edit.Item)];
+            edits.Add(new Edit(row,Property(row,"IsEnable"),Optional(row,"IsEnable"),edit.Value));
+        }
+        Apply(edits);
+        try {
+            if (active!=null && edits.Any(e=>ReferenceEquals(e.Item,active))) Call(Queue,"RefreshTaskModel",active);
+        } catch { Restore(edits); throw; }
+    }
+    static void CheckSwitch()
+    {
+        if (Pc || Client is not ("Official" or "Bilibili" or "txwy" or "YoStarKR"))
+            throw new Exception("此客户端或连接方式不支持切换账号");
+        One(Current,"StartUp");
+    }
+    static object Sync(string[] names)
+    {
+        CheckSwitch();
+        if (names.Length is <1 or >100 || names.Distinct().Count()!=names.Length ||
+            names.Any(n => string.IsNullOrWhiteSpace(n) || n.Length>128 || n.Any(char.IsControl))) throw new Exception("账号列表无效");
+        var root=Get(Factory,"Root"); var profiles=Get(root,"Configurations");
+        var created=new List<string>();
+        try {
+            foreach (var n in names) {
+                string hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Client+"\n"+n)))[..12];
+                string key="MAA-"+Client+"-"+hash;
+                bool exists=(bool)Call(Factory,"ConfigurationExists",key)!;
+                if (!exists) {
+                    if (!(bool)Call(Factory,"AddConfiguration",key,Get(root,"Current"))!) throw new Exception("无法创建 MAA 配置");
+                    created.Add(key);
+                }
+                var cfg=Property(profiles,"Item").GetValue(profiles,[key])!;
+                var wake=One(cfg,"StartUp");
+                if (!exists) {
+                    Property(wake,"AccountName").SetValue(wake,n);
+                    Property(wake,"AccountSwitchEnabled").SetValue(wake,true);
+                    Property(wake,"IsEnable").SetValue(wake,true);
+                    Property(Get(Get(cfg,"Gui"),"StartUpSettings"),"RunDirectly").SetValue(Get(Get(cfg,"Gui"),"StartUpSettings"),false);
+                }
+                if ((string)Get(wake,"AccountName")!=n || Optional(wake,"AccountSwitchEnabled") is not true)
+                    throw new Exception("已有同名配置被手动修改，未覆盖 " + key);
+            }
+        } catch { foreach (var k in created) Call(Factory,"DeleteConfiguration",k); throw; }
+        return new {ok=true,count=names.Length,created};
+    }
+
+    static async Task Run(string mode, object[] selected, List<Edit> changes)
+    {
+        busy=true;runState="running";reason="";evidence=[];
+        try {
+            var q=Queue;
+            var list=Items(Current);
+            var rows=((IEnumerable)Get(q,"TaskItemViewModels")).Cast<object>().ToArray();
+            if (rows.Length!=list.Length) throw new Exception("GUI 任务正在刷新");
+            // AllTasksCompleted clears TaskIds and CompletedChainCount. StatusDisplay survives.
+            var tracked=selected.Select(x => rows[Array.IndexOf(list,x)]).ToArray();
+            object? proxy=null;
+            EventInfo? ev=null;
+            Delegate? watcher=null;
+            observed=null;
+            if (mode is "switch" or "remaining") {
+                if ((bool)Get(Connect,"AlwaysAutoDetect")) throw new Exception("多账号需要固定设备");
+                var vm=Get(T("ViewModels.UI.SettingsViewModel"),"ConnectSettings");
+                if ((bool)Get(vm,"AutoDetectConnection"))
+                    changes.Add(new Edit(vm,Property(vm,"AutoDetectConnection"),true,false));
+            }
+            Apply(changes);
+            try {
+                if (mode=="switch") {
+                    proxy=Get(T("Helper.Instances"),"AsstProxy");
+                    ev=proxy.GetType().GetEvent("AsstSubTaskMsgEvent")!;
+                    watcher=Subscribe(proxy,ev);
+                }
+                var typed=Array.CreateInstance(T("Configuration.Single.MaaTask.BaseTask"),selected.Length);
+                Array.Copy(selected,typed,selected.Length);
+                var started=(Task)Call(q,"LinkStartWithTasks",(object)typed)!;
+                bool began=!(bool)Get(State,"Idle");
+                await started;
+                if (!began) throw new Exception("GUI 拒绝启动，请查看版本、连接及 GUI 日志");
+                while (!Idle) await Task.Delay(250);
+                evidence=tracked.Select((x,i)=> Kind(selected[i])+":"+Get(x,"StatusDisplay")).ToArray();
+                if (runState=="stopping") runState="stopped";
+                else if (mode=="switch" && observed!=null && !observed.Contains((string)Get(selected[0],"AccountName"))) {
+                    runState="failed"; reason="切号回调与预期账号不符";
+                }
+                else if (evidence.Any(x=>x.EndsWith(":Error"))) runState="failed";
+                else if (evidence.All(x=>x.EndsWith(":Completed"))) runState="completed";
+                else {runState="unverified"; reason="部分任务被跳过、手动停止或没有完成回调"; }
+            } finally {
+                if (watcher!=null) ev!.RemoveEventHandler(proxy,watcher);
+                Restore(changes);
+            }
+        } catch(Exception e) {runState="failed"; reason=e.GetBaseException().Message;}
+        finally {busy=false;}
+    }
+
+    public static object Handle(JsonElement req)
+    {
+        string action=req.GetProperty("action").GetString()!;
+        if (action=="status") return Snapshot();
+        if (req.TryGetProperty("pid",out var pid) && pid.GetInt32()!=Environment.ProcessId) throw new Exception("MAA 实例已变更");
+        if (action=="stop") {
+            if (busy) runState="stopping";
+            if (!(bool)Get(State,"Idle")) _=(Task)Call(Queue,"StopManuallyAsync")!;
+            return new {ok=true};
+        }
+        if (!Idle || busy) throw new Exception("GUI 正忙，不能覆盖当前操作");
+        if (action=="sync") return Sync(req.GetProperty("accounts").Deserialize<string[]>()!);
+        if (action=="emulator") {
+            if (Pc || !File.Exists((string)Get(Startup,"EmulatorPath"))) throw new Exception("请先在 GUI 设置有效的模拟器路径");
+            var launcher=Get(T("ViewModels.UI.SettingsViewModel"),"StartSettings");
+            _=Task.Run(()=>Call(launcher,"TryToStartEmulator",false,true));
+            return new {ok=true};
+        }
+        if (action=="detect") {
+            if (Pc || !(bool)Get(Connect,"AutoDetect") || (bool)Get(Connect,"AlwaysAutoDetect"))
+                throw new Exception("请先固定 GUI 的 ADB 设备");
+            var vm=Get(T("ViewModels.UI.SettingsViewModel"),"ConnectSettings");
+            object[] error={""};
+            if (!(bool)Call(vm,"DetectAdbConfig",error)!) throw new Exception(error[0].ToString());
+            return new {ok=true};
+        }
+        if (action=="configure") {Configure(Patch(req.GetProperty("changes")));return new {ok=true};}
+        if (action!="start") throw new Exception("未知请求");
+        if (Hazards().Length!=0) throw new Exception("GUI 有脚本或结束后动作，需先排除冲突");
+        var mode=req.GetProperty("mode").GetString()!;
+        var edits=req.TryGetProperty("overrides",out var ov) ? Patch(ov) : [];
+        object[] selected;
+        if (mode=="switch" || mode=="task") {
+            var kind=mode=="switch" ? "StartUp":req.GetProperty("task").GetString()!;
+            if (!Fields.ContainsKey(kind)) throw new Exception("不支持该任务");
+            var item=One(Current,kind);
+            selected=[item];
+            edits.Add(new Edit(item,Property(item,"IsEnable"),Optional(item,"IsEnable"),true));
+            if (mode=="task" && kind=="StartUp")
+                edits.Add(new Edit(item,Property(item,"AccountSwitchEnabled"),Optional(item,"AccountSwitchEnabled"),false));
+            if (mode=="switch") {
+                CheckSwitch();
+                string n=req.GetProperty("account").GetString()!;
+                if (string.IsNullOrWhiteSpace(n)) throw new Exception("缺少切换目标");
+                edits.Add(new Edit(item,Property(item,"AccountName"),Get(item,"AccountName"),n));
+                edits.Add(new Edit(item,Property(item,"AccountSwitchEnabled"),Optional(item,"AccountSwitchEnabled"),true));
+            }
+        } else if (mode is "daily" or "remaining") {
+            selected=Items(Current).Where(x=>Enabled(x) && (mode=="daily" || Kind(x)!="StartUp")).ToArray();
+            foreach(var wake in selected.Where(x=>Kind(x)=="StartUp"))
+                edits.Add(new Edit(wake,Property(wake,"AccountSwitchEnabled"),Optional(wake,"AccountSwitchEnabled"),false));
+        } else throw new Exception("不支持的模式");
+        if (selected.Length==0) throw new Exception("GUI 没有勾选可执行任务");
+        runId=req.GetProperty("id").GetString()!;
+        if (selected.Any(x=>Kind(x)=="Custom")) throw new Exception("自定义脚本任务请通过 GUI 手动执行");
+        _=Run(mode,selected,edits);
+        return new {ok=true,id=runId};
+    }
+}
