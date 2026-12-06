@@ -109,6 +109,20 @@ class AccountTest(unittest.TestCase):
             self.assertNotIn("screenshot", result)
             self.assertEqual(path.read_bytes(), b"existing")
 
+    def test_list_read_failure_retains_page_reason_without_a_partial_roster(self):
+        for during_scroll in (True,False):
+            with self.subTest(during_scroll=during_scroll):
+                p=page([A,B],scroll=during_scroll)
+                reason="历史列表有账号行无法唯一辨认，需查看本地截图"
+                result,device=self.discover([p,{"blocked":reason}])
+                self.assertFalse(result["ok"])
+                self.assertFalse(result["complete"])
+                self.assertEqual(result["accounts"],[])
+                self.assertEqual(result["selectors"],[])
+                self.assertIn(reason,result["reason"])
+                self.assertEqual([c.args[0] for c in device.act.call_args_list],
+                                 ["up"] if during_scroll else [])
+
     def test_ocr_uses_row_anchors_and_scales_screen(self):
         def line(t, x, y):
             return {"words": [{"x": 2*x, "y": 2*y, "text": t}]}

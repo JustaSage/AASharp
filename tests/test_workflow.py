@@ -14,6 +14,10 @@ import unittest
 
 CLI = Path(__file__).resolve().parents[1] / "maa-arknights-assistant/scripts/maa_agent.py"
 ACCOUNTS = ["123****1001", "123****1002", "123****1003"]
+ONE_FIGHT = {"Fight.StagePlan":["1-7"], "Fight.EnableTimesLimit":True, "Fight.TimesLimit":1, "Fight.Series":1,
+             "Fight.UseStone":False, "Fight.UseMedicine":False, "Fight.UseExpiringMedicine":False,
+             "Fight.UseExpireMedicineForActivity":False, "Fight.UseCustomAnnihilation":False,
+             "Fight.EnableTargetDrop":False, "Fight.UseWeeklySchedule":False, "Fight.UseOptionalStage":False}
 GUI = r'''
 import base64, json, os, struct, time, zlib
 from pathlib import Path
@@ -59,7 +63,10 @@ while not (root/"quit").exists():
                 emulator="fake",logs=[],hazards=[],idle=True,run=run,tasks=[
                 {"type":"StartUp","enabled":True,"settings":{"AccountSwitchEnabled":True,"AccountName":"old"}},
                 {"type":"Award","enabled":True,"settings":{"Award":True,"Mail":False,"FreeGacha":False}},
-                {"type":"Fight","enabled":False,"settings":{"UseStone":False,"UseMedicine":False}}])
+                {"type":"Fight","enabled":False,"settings":{"UseStone":True,"UseMedicine":True,
+                    "UseExpiringMedicine":True,"UseExpireMedicineForActivity":True,"UseCustomAnnihilation":True,
+                    "StagePlan":["CE-6"],"Series":6,"EnableTimesLimit":False,
+                    "TimesLimit":9,"EnableTargetDrop":True,"UseWeeklySchedule":True,"UseOptionalStage":True}}])
         elif action=="emulator":
             (root/"booted").touch()
         elif action=="detect":
@@ -83,10 +90,27 @@ while not (root/"quit").exists():
             response["count"]=len(request["accounts"]) - (1 if mode=="short_sync" else 0)
         elif action=="start":
             kind=request["mode"]
-            assert kind in ["switch","remaining","daily"]
+            assert kind in ["switch","remaining","daily","task"]
             run={"id":key,"state":"completed","evidence":["StartUp completed" if kind=="switch" else "Award completed"]}
+            if kind=="task":
+                assert request["task"]=="Fight"
+                run["evidence"]=["Fight:Completed"]
             if kind=="switch":
                 switches+=1
+                path=root/"gui"/"debug"/"asst.log"
+                path.parent.mkdir(exist_ok=True)
+                prefix=f"[2026-01-02 12:00:00.123][INF][Px{pid}][Tx1] "
+                with path.open("a", encoding="utf-8") as log:
+                    print(prefix+"asst::Assistant::append_task StartUp",json.dumps(dict(account_name=request["account"],client_type="Official")),file=log)
+                    def emit(event, **fields):
+                        print(prefix+"Assistant::append_callback |",event,json.dumps(dict(taskchain="StartUp",**fields)),file=log)
+                    emit("TaskChainStart",taskid=switches)
+                    emit("SubTaskStart",taskid=0,subtask="AccountSwitchTask")
+                    observed="123****9999" if mode=="wrong_login" else request["account"]
+                    emit("SubTaskExtraInfo",taskid=0,subtask="AccountSwitchTask",what="AccountSwitch",details=dict(account_name=observed))
+                    emit("SubTaskCompleted",taskid=0,subtask="AccountSwitchTask")
+                    emit("SubTaskCompleted",taskid=0,subtask="ProcessTask",details=dict(task="Home"))
+                    emit("TaskChainCompleted",taskid=switches)
                 if mode=="switch_failure" and switches==2:
                     run.update(state="failed",reason="AccountSwitch failed: saved login was not found")
                 if mode=="unverified":
@@ -270,9 +294,9 @@ class WorkflowTest(unittest.TestCase):
         path = self.folder / (name + ".jsonl")
         return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
 
-    def execute(self, mode="success", scope="all"):
+    def execute(self, mode="success", scope="all", **options):
         self.open_gui(mode)
-        result = self.call("start", {"scope": scope})
+        result = self.call("start", {"scope": scope, **options})
         self.assertEqual(result["state"], "queued")
         self.assertEqual(result["updates"], {"program": "unknown", "resources": "unknown"})
         deadline = time.monotonic() + 45
@@ -309,6 +333,31 @@ class WorkflowTest(unittest.TestCase):
         found=self.call("accounts",{"sync":True})
         self.assertEqual(found["synced"],2)
         self.assertEqual([e["action"] for e in self.log("gui")], ["emulator","detect","sync"])
+
+    def test_two_accounts_one_fight_each_without_sync_or_daily(self):
+        job,events=self.execute(task="Fight",expected_accounts=ACCOUNTS[:2][::-1],overrides=ONE_FIGHT)
+        self.assertEqual(job["state"],"completed",job)
+        self.assertEqual(job["completed"],[1,2])
+        self.assertEqual([e["action"] for e in events],["emulator"]+["start"]*4)
+        self.assertEqual([(e["mode"],e.get("account"),e.get("task"),e.get("overrides")) for e in events[1:]],
+                         [(mode,name,task,overrides) for n in ACCOUNTS[:2] for mode,name,task,overrides in
+                          [("switch",n,None,None),("task",None,"Fight",ONE_FIGHT)]])
+        self.assertEqual([(r["index"],r.get("task")) for r in job["receipts"]],
+                         [(1,None),(1,"Fight"),(2,None),(2,"Fight")])
+        self.assertNotIn(ACCOUNTS[0],json.dumps(job))
+
+    def test_changed_roster_never_switches_or_starts(self):
+        job,events=self.execute(task="Fight",expected_accounts=[ACCOUNTS[0],ACCOUNTS[2]],overrides=ONE_FIGHT)
+        self.assertEqual(job["state"],"needs_attention")
+        self.assertEqual(job["completed"],[])
+        self.assertEqual([e["action"] for e in events],["emulator"])
+
+    def test_completed_startup_with_wrong_account_never_starts_fight(self):
+        job,events=self.execute("wrong_login",task="Fight",expected_accounts=ACCOUNTS[:2],overrides=ONE_FIGHT)
+        self.assertEqual(job["state"],"failed",job)
+        self.assertEqual(job["completed"],[])
+        self.assertEqual([e["mode"] for e in events if e["action"]=="start"],["switch"])
+        self.assertNotIn("123****9999",json.dumps(job))
 
     def test_virtual_display_core_frames_drive_all_accounts(self):
         job, events = self.execute("virtual")

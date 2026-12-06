@@ -109,7 +109,7 @@ def execution_guard():
         yield
 
 
-def _git(cwd, args, *, timeout=10, local=False, check=True, output=None):
+def _git(cwd, args, *, timeout=10, local=False, check=True, output=None, index=None):
     # A public fetch needs no credentials; do not run a configured helper,
     # UI prompt, pre/post-merge hook, fsmonitor, or Git LFS filter on behalf
     # of a background MCP process.
@@ -117,7 +117,9 @@ def _git(cwd, args, *, timeout=10, local=False, check=True, output=None):
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0",
                GIT_OPTIONAL_LOCKS="0", GIT_NO_REPLACE_OBJECTS="1", GIT_ALLOW_PROTOCOL="file" if local else "https",
                GCM_INTERACTIVE="never")
-    cmd = ["git", "-c", "core.hooksPath="+os.devnull, "-c", "core.fsmonitor=false",
+    if index is not None:
+        env["GIT_INDEX_FILE"] = str(index)
+    cmd = ["git", "-c", "core.autocrlf=input", "-c", "core.hooksPath="+os.devnull, "-c", "core.fsmonitor=false",
            "-c", "credential.helper=", "-c", "submodule.recurse=false", *args]
     run = subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, timeout=timeout,
                          stdout=subprocess.PIPE if output is None else output, stderr=subprocess.PIPE)
@@ -271,11 +273,55 @@ class ManagedInstall:
             raise UpdateError("托管仓库的来源或当前分支不匹配")
         return self.readgit("rev-parse", "HEAD")
 
+    def _dirty(self, *, refresh=False):
+        # Copying a Windows checkout over a managed clone can change only
+        # line endings. A size mismatch alone can make status AND merge
+        # report edits even when Git's normalized content comparison is clean.
+        status = ("status", "--porcelain=v1", "-z", "--untracked-files=normal")
+        changes = self.git(*status).stdout
+        if not changes:
+            return False
+        records = changes.rstrip(b"\0").split(b"\0")
+        if any(not row.startswith(b" M ") for row in records):
+            return True  # including staged changes, deletes and untracked files
+        if self.git("diff", "--quiet", "--no-ext-diff", "--no-textconv", check=False).returncode:
+            return True
+        if not refresh:
+            return False
+
+        # Refresh stat data only under Git's index lock. Rehash into a copy,
+        # without writing any blobs, and reject even a concurrent edit if it
+        # would change a single staged path, mode or object ID.
+        index = self.repo / ".git" / "index"
+        lock = index.with_name("index.lock")
+        try:
+            stream = lock.open("xb")
+        except FileExistsError:
+            return True
+        published = False
+        try:
+            with stream:
+                if index.resolve() != index or not index.is_file():
+                    return True
+                stream.write(index.read_bytes())
+            paths = [row[3:].decode("utf-8") for row in records]
+            self.git("update-index", "--info-only", "--", *paths, index=lock)
+            entries = ("ls-files", "--stage", "-z")
+            if (self.git(*entries, index=lock).stdout != self.git(*entries).stdout
+                    or self.git(*status, index=lock).stdout):
+                return True
+            os.replace(lock, index)
+            published = True
+            return False
+        finally:
+            if not published:
+                lock.unlink(missing_ok=True)
+
     def status(self):
         if not self.repo.exists():
             return self.result("not_installed")
         rev = self.verify()
-        dirty = bool(self.readgit("status","--porcelain=v1","--untracked-files=normal"))
+        dirty = self._dirty()
         return self.result("installed", revision=rev, dirty=dirty, last_check=self.previous() or None)
 
     def provision_cli(self, bin_dir=None, *, once=False):
@@ -344,7 +390,7 @@ class ManagedInstall:
                 old = self.verify()
             except (OSError, UpdateError, subprocess.TimeoutExpired):
                 return self.record("foreign")
-            if self.readgit("status","--porcelain=v1","--untracked-files=normal"):
+            if self._dirty():
                 return self.record("dirty", revision=old)
             # Record the attempt before network I/O, including network failure.
             checked = previous["checked_at"] if pending else self.now()
@@ -393,7 +439,7 @@ class ManagedInstall:
                 with _lease(self.root / "execution.lock") as idle:
                     if not idle or self.busy():
                         return self.record("busy", checked, revision=old, candidate=candidate)
-                    if self.verify() != old or self.readgit("status","--porcelain=v1","--untracked-files=normal"):
+                    if self.verify() != old or self._dirty(refresh=True):
                         return self.record("dirty", checked, revision=old)
                     if native and (binary.exists() != need_dll or
                                    (need_dll and not filecmp.cmp(binary, stage / "previous.dll", shallow=False))):

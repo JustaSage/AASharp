@@ -34,7 +34,11 @@ class ManagedSkillTest(unittest.TestCase):
         self.upstream = self.tmp / "upstream"
         self.upstream.mkdir()
         git(self.upstream, "init", "-b", "main")
-        self.write(updater.SKILL + "/SKILL.md", "initial")
+        self.write(updater.SKILL + "/SKILL.md", "initial\n")
+        self.write("guide.md", "notes\n")
+        (self.upstream / "image.dat").write_bytes(b"\0raw\n")
+        (self.upstream / "exact.bin").write_bytes(b"exact\n")
+        self.write(".gitattributes", "*.bin -text\n")
         for f in ("maa_skill_update.py","maa_agent.py","mcp_server.py"):
             self.write(updater.SKILL + "/scripts/" + f, "# fixture")
         self.write(updater.BRIDGE+"MaaGuiBridge.csproj", "<Project/>")
@@ -51,7 +55,7 @@ class ManagedSkillTest(unittest.TestCase):
     def write(self, path, content):
         file = self.upstream / path
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(content, encoding="utf-8")
+        file.write_bytes(content.encode("utf-8"))
 
     def commit(self, message):
         git(self.upstream,"add","--all")
@@ -76,6 +80,66 @@ class ManagedSkillTest(unittest.TestCase):
         self.clock += updater.DAY
         self.assertEqual(manager.update()["state"], "current")
         self.assertEqual(manager.install()["state"], "installed")
+
+    def test_crlf_only_fast_forwards_without_rewriting_unaffected_files(self):
+        manager = self.manager
+        tip = self.advance()
+        skill = manager.skill / "SKILL.md"
+        guide = manager.repo / "guide.md"
+        skill.write_bytes(b"initial\r\n")
+        guide.write_bytes(b"notes\r\n")
+        index = manager.repo / ".git/index"
+        before = index.read_bytes()
+        self.assertFalse(manager.status()["dirty"])
+        self.assertEqual(index.read_bytes(), before)
+        self.assertEqual(skill.read_bytes(), b"initial\r\n")
+        self.assertEqual(manager.update(force=True)["revision"], tip)
+        self.assertEqual(skill.read_bytes(), b"new docs")
+        self.assertEqual(guide.read_bytes(), b"notes\r\n")
+        self.assertFalse(manager.status()["dirty"])
+
+    def test_crlf_does_not_hide_edits_binary_staged_or_untracked_changes(self):
+        manager = self.manager
+        self.advance()
+        skill = manager.skill / "SKILL.md"
+        skill.write_bytes(b"initial\r\n")
+        for name, data in (("guide.md", b"notes \r\n"), ("image.dat", b"\0raw\r\n"),
+                           ("exact.bin", b"exact\r\n"), ("new.txt", b"local\r\n")):
+            with self.subTest(name=name):
+                path = manager.repo / name
+                original = path.read_bytes() if path.exists() else None
+                path.write_bytes(data)
+                self.assertTrue(manager.status()["dirty"])
+                self.assertEqual(manager.update(force=True)["state"], "dirty")
+                self.assertEqual(path.read_bytes(), data)
+                if original is None:
+                    path.unlink()
+                else:
+                    path.write_bytes(original)
+        skill.write_bytes(b"staged\n")
+        git(manager.repo, "add", "--", updater.SKILL + "/SKILL.md")
+        skill.write_bytes(b"initial\r\n")
+        self.assertEqual(manager.update(force=True)["state"], "dirty")
+        self.assertEqual(git(manager.repo, "show", ":" + updater.SKILL + "/SKILL.md"), "staged")
+        self.assertEqual(skill.read_bytes(), b"initial\r\n")
+        self.assertEqual(git(manager.repo, "rev-parse", "HEAD"), self.old)
+
+    def test_crlf_refresh_rejects_content_changed_after_diff(self):
+        manager = self.manager
+        self.advance()
+        skill = manager.skill / "SKILL.md"
+        skill.write_bytes(b"initial\r\n")
+        real_git = manager.git
+        def concurrent_edit(*args, **kwargs):
+            if args[0] == "update-index":
+                skill.write_bytes(b"edited while updating\r\n")
+            return real_git(*args, **kwargs)
+        with mock.patch.object(manager, "git", side_effect=concurrent_edit):
+            self.assertEqual(manager.update(force=True)["state"], "dirty")
+        self.assertEqual(skill.read_bytes(), b"edited while updating\r\n")
+        self.assertEqual(git(manager.repo, "show", ":" + updater.SKILL + "/SKILL.md"), "initial")
+        self.assertEqual(git(manager.repo, "rev-parse", "HEAD"), self.old)
+        self.assertFalse((manager.repo / ".git/index.lock").exists())
 
     def test_dirty_untracked_and_local_history_survive(self):
         manager = self.manager

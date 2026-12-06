@@ -17,6 +17,42 @@ import maa_agent as agent
 
 
 class Tools(unittest.TestCase):
+    def test_all_fight_plan_checks_only_selected_task_and_preserves_targets(self):
+        s={"platform":"windows","client":"Official","idle":True,"address":"127.0.0.1:16384","connection":"adb",
+           "tasks":[{"type":"StartUp","enabled":False,"settings":{}},
+                    {"type":"Award","enabled":True,"settings":{"FreeGacha":True}},
+                    {"type":"Fight","enabled":False,"settings":{"UseMedicine":True,"UseStone":True,
+                       "UseExpiringMedicine":True,"UseExpireMedicineForActivity":True,
+                       "EnableTimesLimit":False,"TimesLimit":20,"Series":6}}]}
+        p={"scope":"all","task":"Fight","expected_accounts":["123****1001","123****1002"]}
+        self.assertEqual(agent.plan(s,p)["missing_allow"],["medicine","stone"])
+        with self.assertRaises(ValueError):
+            agent.safe_plan(s,p)
+        overrides={"Fight."+k:v for k,v in dict(UseMedicine=False,UseStone=False,UseExpiringMedicine=False,
+                                                EnableTimesLimit=True,TimesLimit=1,Series=1).items()}
+        self.assertEqual(agent.plan(s,dict(p,overrides=overrides))["missing_allow"],["medicine"])
+        overrides["Fight.UseExpireMedicineForActivity"]=False
+        plan=agent.safe_plan(s,dict(p,overrides=overrides))
+        self.assertEqual(plan["expected_count"],2)
+        self.assertFalse(plan["sync"])
+        with self.assertRaisesRegex(ValueError,"固定设备"):
+            agent.plan(dict(s,detect_once=True),dict(p,overrides=overrides))
+        self.assertEqual([r["type"] for r in plan["tasks"]],["Fight"])
+        self.assertEqual(plan["tasks"][0]["settings"]["TimesLimit"],1)
+        self.assertEqual(s["tasks"][2]["settings"]["TimesLimit"],20)
+        self.assertNotIn("123****1001",json.dumps(plan))
+        with self.assertRaisesRegex(ValueError,"仅支持 Windows"):
+            agent.plan(dict(s,platform="macos"),p)
+        old=dict(s,tasks=[*s["tasks"][:2],dict(s["tasks"][2],settings=dict(UseMedicine=False,UseStone=False))])
+        with self.assertRaisesRegex(ValueError,"活动临期药"):
+            agent.plan(old,p)
+        many=agent.safe_plan(s,dict(p,overrides={**overrides,"Fight.TimesLimit":3}))
+        self.assertEqual(many["tasks"][0]["settings"]["TimesLimit"],3)
+        for bad in (dict(scope="current"),dict(task="Award"),dict(task="StartUp"),
+                    dict(expected_accounts=[]),dict(expected_accounts=["123****1001"]*2)):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):
+                agent.plan(s,dict(p,**bad))
+
     def test_shared_app_must_match_bridge_on_both_platforms(self):
         with tempfile.TemporaryDirectory() as d:
             folder=Path(d).resolve()

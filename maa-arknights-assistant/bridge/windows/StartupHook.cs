@@ -272,7 +272,7 @@ internal static partial class Gui
     }
     static readonly Dictionary<string,string[]> Fields = new() {
         ["StartUp"] = ["AccountName","AccountSwitchEnabled"],
-        ["Fight"] = ["StagePlan","EnableTimesLimit","TimesLimit","UseMedicine","MedicineCount","UseExpiringMedicine","MedicineExpireDays","UseStone","StoneCount","Series","EnableTargetDrop","DropId","DropCount","UseWeeklySchedule","UseOptionalStage"],
+        ["Fight"] = ["StagePlan","EnableTimesLimit","TimesLimit","UseMedicine","MedicineCount","UseExpiringMedicine","MedicineExpireDays","UseExpireMedicineForActivity","UseStone","StoneCount","Series","EnableTargetDrop","DropId","DropCount","UseWeeklySchedule","UseOptionalStage","UseCustomAnnihilation"],
         ["Recruit"] = ["MaxTimes","UseExpedited","RefreshLevel3","ForceRefresh","Level3RecruitmentPermitReserveEnabled","Level3RecruitmentPermitReserve","Level3Choose","Level4Choose","Level5Choose","Level6Choose"],
         ["Infrast"] = ["DormThreshold","DormTrustEnabled","UsesOfDrones","SendClue","ReceptionClueExchange","OriginiumShardAutoReplenishment","ContinueTraining"],
         ["Mall"] = ["Shopping","CreditFight","VisitFriends","FirstList","BlackList","OnlyBuyDiscount","ReserveMaxCredit","ShoppingIgnoreBlackListWhenFull"],

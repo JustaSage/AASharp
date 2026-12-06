@@ -36,7 +36,7 @@ class ProfileWorkflowTest(unittest.TestCase):
             "默认": [row("Award")],
             "早班": [row("StartUp", AccountName=self.accounts["早班"], AccountSwitchEnabled=True), row("Award", Award=True)],
             "晚班": [row("StartUp", AccountName=self.accounts["晚班"], AccountSwitchEnabled=True),
-                   row("Fight", StagePlan=["1-7"], UseStone=False, UseMedicine=False)],
+                   row("Fight", StagePlan=["1-7"], UseStone=False, UseMedicine=False, UseExpireMedicineForActivity=False)],
         }
         self.executable=self.root/"gui"/"MAA.exe"
         self.executable.parent.mkdir()
@@ -113,6 +113,19 @@ class ProfileWorkflowTest(unittest.TestCase):
             if mode=="switch":
                 self.assertEqual(kw["account"],self.queues[self.current][0]["settings"]["AccountName"])
                 target=kw["account"]
+                path=self.executable.parent/"debug"/"asst.log"
+                path.parent.mkdir(exist_ok=True)
+                prefix=f"[2026-01-02 12:00:00.123][INF][Px{self.pid}][Tx1] "
+                with path.open("a",encoding="utf-8") as log:
+                    print(prefix+"asst::Assistant::append_task StartUp",json.dumps(dict(account_name=target,client_type="Official")),file=log)
+                    def emit(event, **fields):
+                        print(prefix+"Assistant::append_callback |",event,json.dumps(dict(taskchain="StartUp",**fields)),file=log)
+                    emit("TaskChainStart",taskid=1)
+                    emit("SubTaskStart",taskid=0,subtask="AccountSwitchTask")
+                    emit("SubTaskCompleted",taskid=0,subtask="ProcessTask",details=dict(task="AccountManagerLoginButton"))
+                    emit("SubTaskCompleted",taskid=0,subtask="AccountSwitchTask")
+                    emit("SubTaskCompleted",taskid=0,subtask="ProcessTask",details=dict(task="StartUp"))
+                    emit("TaskChainCompleted",taskid=1)
             else:
                 self.assertNotIn("account",kw)
                 target=[r["type"] for r in self.queues[self.current] if r["enabled"] and r["type"]!="StartUp"]

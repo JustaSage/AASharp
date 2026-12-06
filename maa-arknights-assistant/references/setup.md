@@ -65,6 +65,8 @@ $OutputEncoding = [Text.UTF8Encoding]::new($false)
 
 托管 Skill 的 `maa_skill_update.py status` 给出当前提交和上一次检查结果，无需联网。`dirty` 表示保留了本地修改，`offline` 表示这次没有连上仓库。在玩家要立即获取新版时使用 `update`，不要执行强制重置或删除旧安装。
 
+Windows 上复制文件可能把文本换行从 LF 改成 CRLF。更新器会用 Git 核对内容，只有换行变化时可以正常快进。已暂存的修改、未忽略的新文件、二进制改动或正文编辑都会阻止更新。如果旧版一直误报 `dirty`，可以从单独下载的官方新版源码目录运行 `python maa-arknights-assistant/scripts/maa_skill_update.py update`，它会检查并更新原托管目录，无需再次覆盖复制。
+
 MAA 的两个字段分别对应程序和资源。`available` 表示日志明确提到了可用更新，`latest` 表示 MAA 明确报告已经最新，`applied` 表示有更新已应用的记录。`failed` 指 MAA 自身的更新流程报告失败。`in_progress` 暂缓提交，`unknown` 指缺少近期明确结论。单独的 HTTP 成功响应不会被当成“已经最新”。
 
 ## 版本和源码

@@ -187,8 +187,9 @@ public static class MAAImage {
     public static void Init(string file) {
         using(var b=new Bitmap(file)) {screen=Gray(b,1280,720);}
     }
-    public static int[] Find(string path,int left,int top,int width,int height,double threshold) {
+    public static int[] Find(string path,int left,int top,int width,int height,double threshold,bool flip) {
         using(var b=new Bitmap(path)) {
+            if(flip)b.RotateFlip(RotateFlipType.RotateNoneFlipY);
             int w=b.Width,h=b.Height,n=w*h;
             if(w>width || h>height || w<6 || h<6) return new int[0];
             byte[] tpl=Gray(b,w,h);
@@ -215,9 +216,8 @@ public static class MAAImage {
             return found.ToArray();
         }
     }
-    // Re-read only the selected masked login. A cursor or SDK decoration to
-    // its right can be merged with the final digits in full-screen OCR.
-    public static System.IO.MemoryStream HeaderPatch(int left,int top,int w,int h) {
+    // Isolate a masked login from the SDK badge and small timestamp.
+    public static System.IO.MemoryStream LoginPatch(int left,int top,int w,int h) {
         var ms=new System.IO.MemoryStream();
         using(var b=new Bitmap(w+80,h+40)) {
             using(var g=Graphics.FromImage(b))g.Clear(Color.White);
@@ -235,12 +235,12 @@ public static class MAAImage {
     }
 }
 '@
-$resp=@{hits=@{};lines=@();header_phones=@()}
+$resp=@{hits=@{};lines=@();header_phones=@();row_phones=@()}
 [MAAImage]::Init($env:MAA_VIEW)
 foreach($t in (ConvertFrom-Json $env:MAA_TEMPLATES)){
   $r=$t.roi
   $threshold=if ($t.name -eq 'OfficialTrashCandidate') {0.50} else {0.90}
-  $resp.hits[$t.name]=@([MAAImage]::Find($t.file,$r[0],$r[1],$r[2],$r[3],$threshold))
+  $resp.hits[$t.name]=@([MAAImage]::Find($t.file,$r[0],$r[1],$r[2],$r[3],$threshold,($t.name -eq 'OfficialCollapse')))
 }
 try {
   $null=[Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
@@ -282,10 +282,8 @@ try {
     }
     $resp.lines+=@(@{words=$words})
   }
-  if($prefixes.Count -eq 1) {
-    $p=$prefixes[0]
-    foreach($span in @(3.5,3.75,4.0)) {
-      $ms=[MAAImage]::HeaderPatch($p.x-6,$p.y-8,[int](6+$p.w*$span),$p.h+14)
+  function Read-Login($left,$top,$width,$height) {
+      $ms=[MAAImage]::LoginPatch($left,$top,$width,$height)
       $rs=[System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($ms)
       try {
         $dc=Wait-Result ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($rs)) ([Windows.Graphics.Imaging.BitmapDecoder])
@@ -293,9 +291,27 @@ try {
         try {
           $cr=Wait-Result ($engine.RecognizeAsync($crop)) ([Windows.Media.Ocr.OcrResult])
           $name=($cr.Text.Normalize([Text.NormalizationForm]::FormKC) -replace '\s','')
-          if($name -cmatch '^[0-9]{3}\*{4}[0-9]{4}$') { $resp.header_phones+=@($name) }
+          if($name -cmatch '^[0-9]{3}\*{4}[0-9]{4}$') { return $name }
         } finally { $crop.Dispose() }
       } finally { $rs.Dispose();$ms.Dispose() }
+  }
+  if($prefixes.Count -eq 1) {
+    $p=$prefixes[0]
+    foreach($span in @(3.5,3.75,4.0)) {
+      $name=Read-Login ($p.x-6) ($p.y-8) ([int](6+$p.w*$span)) ($p.h+14)
+      if($name) { $resp.header_phones+=@($name) }
+    }
+  }
+  if($env:MAA_VISION_CLIENT -eq 'Official' -and $resp.hits.AccountManagerOfficial.Count -eq 2) {
+    # Each crop follows the row's icon as the list scrolls. Vary only the
+    # right edge to avoid grouping badge text with the final digits.
+    $icons=$resp.hits.OfficialTrashCandidate
+    for ($i=1;$i -lt $icons.Count;$i+=2) {
+      $cy=$icons[$i]
+      foreach($width in @(122,124,132)) {
+        $name=Read-Login 494 ($cy-30) $width 35
+        if ($name) { $resp.row_phones+=@(@{y=$cy;text=$name}) }
+      }
     }
   }
   $bmp.Dispose();$stream.Dispose()
@@ -437,6 +453,8 @@ def _templates(maa_dir, client):
                 result.append({"name": name, "file": str(path.resolve()), "roi": roi})
                 if os.name=="nt" and client=="Official" and name=="AccountManagerTrashButton":
                     result.append({"name":"OfficialTrashCandidate","file":str(path.resolve()),"roi":roi})
+                if os.name=="nt" and client=="Official" and name=="AccountManagerListAccount":
+                    result.append({"name":"OfficialCollapse","file":str(path.resolve()),"roi":roi})
                 break
     for wake in (regional.parent, base.parent):
         start = wake / "GameStart.png"
@@ -489,6 +507,78 @@ def _vision(png, maa_dir, client):
         return _visual_page(json.loads(res.stdout.decode("utf-8-sig")), client, width, height)
 
 
+def _official_list(labels, hits, header_reads, row_reads):
+    """Parse the expanded official SDK dialog in normalized 1280 x 720 coordinates."""
+    def phone(label):
+        # Windows can join the green badge and the phone into a single OCR line.
+        return _row(label.removesuffix("最近"), "Official")
+
+    def centers(key):
+        values = hits.get(key, [])
+        return list(zip(values[::2], values[1::2]))
+
+    icons = centers("AccountManagerTrashButton")
+    for x, y in centers("OfficialTrashCandidate"):
+        # Match both versions of the delete icon. A strong and a weaker
+        # template hit at the same position refer to a single physical row.
+        if not any(abs(x - cx) <= 10 and abs(y - cy) <= 10 for cx, cy in icons):
+            icons.append((x, y))
+
+    history = [(t, y) for t, x, y in labels if 480 < x < 775 and 375 <= y <= 550]
+    mismatch = {"blocked": "历史账号行和删除图标未能逐行对应，无法确认完整列表"}
+    phones = []
+    for t, y in history:
+        value = phone(t)
+        # Full-frame OCR can merge adjacent stars into a quotation mark.
+        # Never infer the mask. Require an exact independent crop and
+        # agreement on every visible digit before accepting that row.
+        damaged = re.fullmatch(r"""([0-9]{3})[*✱“”‘’"'\x60.·]{1,5}([0-9]{4})""",
+                               _normalize(t).removesuffix("最近"))
+        if not value and not damaged:
+            if re.search(r"[*＊✱]{2,}|…|\.{3}", t):
+                return mismatch
+            continue
+        reads = {v for r in row_reads if abs(r["y"]-y) <= 18 and (v := _row(r["text"], "Official"))}
+        if value:
+            if reads - {value}:
+                return mismatch
+        else:
+            if len(reads) != 1:
+                return mismatch
+            value = reads.pop()
+            if not value.startswith(damaged[1]) or not value.endswith(damaged[2]):
+                return mismatch
+        phones.append((value, y))
+    notes = [y for t, y in history if t.startswith("上次") or re.search(r"(?:分钟|小时|天)前$", t)]
+    if not (icons or phones or notes):
+        return None  # The SDK dialog can also be shown with its list collapsed.
+
+    if len(icons) != len(phones):
+        return mismatch
+    rows = []
+    used = set()
+    for _, cy in sorted(icons, key=lambda p: p[1]):
+        matches = [i for i, (_, y) in enumerate(phones) if abs(cy-y) <= 18]
+        if len(matches) != 1 or matches[0] in used:
+            return mismatch
+        used.add(matches[0])
+        rows.append((cy, phones[matches[0]][0]))
+    # OCR frequently omits the small timestamp altogether. It is optional,
+    # but a timestamp with no preceding account can expose an unread row.
+    if any(not any(0 < ny-y < 48 for _, y in phones) for ny in notes):
+        return mismatch
+
+    direct = [v for t, x, y in labels if 365 < x < 930 and 240 < y < 375 and (v := phone(t))]
+    reads = [v for t in header_reads if (v := _row(t, "Official"))]
+    current = list(dict.fromkeys(direct + reads))
+    if len(current) != 1:
+        return {"blocked": "列表上方的当前账号未能唯一辨认"}
+    # Different crops of one header are not independent evidence. Its entry
+    # may only become visible after scrolling, so verify after merging pages.
+    return {"rows": [s for _, s in rows], "current": current, "signature": rows,
+            "verify_current_in_history": not direct}
+
+
 def _visual_page(data, client, width, height):
     hits, labels = data.get("hits", {}), []
     platform = data.get("platform", "Windows")
@@ -511,26 +601,14 @@ def _visual_page(data, client, width, height):
         return {"action": name, "tap": (px-2, py-2, px+2, py+2), "source": source}
 
     trash = hits.get("AccountManagerTrashButtonBili" if client == "Bilibili" else "AccountManagerTrashButton", [])
-    # The current official SDK draws the delete icon with heavier strokes.
-    # Use softer template candidates only inside the confirmed official dialog.
-    # Each visible history row must have its own readable phone, login note
-    # and aligned delete icon. An unlabeled or clipped row invalidates the page.
-    soft=hits.get("OfficialTrashCandidate",[])
-    use_soft=(client=="Official" and len(soft)>len(trash) and len(hits.get("AccountManagerOfficial",[]))==2)
-    if use_soft:
-        centers=list(zip(soft[::2],soft[1::2]))
-        phones=[y for t,x,y in labels if 480<x<775 and 375<=y<=550 and _row(t,client)]
-        # After a short scroll Windows OCR may drop or misread 登 in the
-        # small timestamp. Accept that one glyph only when the rest is an
-        # entire relative-time label. Masked phones still require exact OCR.
-        relative_note=re.compile(r"上次[\u4e00-\u9fff]?[录錄][：:]?(?:[0-9]{1,4}|几)(?:秒钟?|分钟?|小时|天|周|个月)前")
-        notes=[y for t,x,y in labels if 480<x<775 and 375<=y<=550 and
-               (t.startswith("上次登录") or relative_note.fullmatch(_normalize(t)))]
-        if (len(centers)!=len(phones) or len(phones)!=len(notes) or
-            not all(sum(abs(y-cy)<=18 for _,cy in centers)==1 and
-                    sum(14<ny-y<44 for ny in notes)==1 for y in phones)):
-            return {"blocked":"账号列表有未能核对的行，请检查本地画面"}
-        trash=soft
+    if platform == "Windows" and client == "Official" and len(hits.get("AccountManagerOfficial", [])) == 2:
+        official = _official_list(labels, hits, data.get("header_phones", []), data.get("row_phones", []))
+        if official is not None:
+            if "rows" in official:
+                official.update(box=(*scale(480, 375), *scale(775, 550)), source=source, scroll=True)
+                up = hits.get("OfficialCollapse", [])
+                official["fold_before_switch"] = action("收起账号列表", *up)["tap"] if len(up) == 2 else None
+            return official
     if trash:
         rows = []
         for cx, cy in sorted(zip(trash[::2], trash[1::2]), key=lambda pair: pair[1]):
@@ -546,15 +624,8 @@ def _visual_page(data, client, width, height):
         if client != "Bilibili":
             current = list(dict.fromkeys(v for v in (_row(txt, client) for txt, x, y in labels
                                 if 365 < x < 930 and 240 < y < min(t, 375)) if v))
-            if client=="Official" and len(hits.get("AccountManagerOfficial",[]))==2:
-                reads=[v for v in (_row(v,client) for v in data.get("header_phones",[])) if v]
-                if not current and len(reads)==1 and reads[0] not in [s for _,s in rows]:
-                    return {"blocked":"当前登录名未能复核，请检查本地画面"}
-                current=list(dict.fromkeys(current+reads))
             if len(current) > 1:
                 return {"blocked": "列表之外有多个可能的当前登录名"}
-            if use_soft and not current:
-                return {"blocked":"当前登录名未能辨认，请检查本地画面"}
         return {"rows": [s for _, s in rows], "current": current, "signature": rows, "box": (*scale(l, t), *scale(r, b)),
                 "source": source, "scroll": True}
     caret = hits.get("AccountManagerListAccount", [])
@@ -576,10 +647,15 @@ def _visual_page(data, client, width, height):
     if client in ("Official", "Bilibili"):
         if len(hits.get("Settings", [])) == 2 and (hits.get("MainUI") or hits.get("MainUI2")):
             return action("主界面设置", *hits["Settings"])
-        joined = "".join(t for t, x, y in labels if 180 < x < 1100 and 190 < y < 460)
-        prompt = re.sub(r"[，。,.？！?!\s]", "", joined)
-        if len(hits.get("ReturnConfirm", [])) == 2 and prompt == "即将返回登录界面是否继续":
-            return action("确认仅返回登录界面", *hits["ReturnConfirm"])
+        lines = [(re.sub(r"[，。,.？！?!\s]", "", t), y) for t, x, y in labels
+                 if 180 < x < 1100 and 190 < y < 460]
+        full = ("即将返回登录界面是否继续", "该账号将保留在登录列表中便于下次快捷登录")
+        if len(hits.get("ReturnConfirm", [])) == 2:
+            if (len(lines) == 2 and lines[0][0] == full[0] and lines[1][0].lstrip("*＊") == full[1]
+                    and 12 <= lines[1][1]-lines[0][1] <= 64):
+                return {**action("确认仅返回登录界面", *hits["ReturnConfirm"]), "retains_login": True}
+            if "".join(t for t, _ in lines) == full[0]:
+                return action("确认仅返回登录界面", *hits["ReturnConfirm"])
         if len(hits.get("BackToTitle", [])) == 2:
             return action("返回标题入口", *hits["BackToTitle"])
     return {"blocked": platform + " OCR 不可用" if data.get("ocr_error") else "无法确认账号列表入口"}
@@ -752,7 +828,7 @@ def _merge(previous, next_rows):
     raise ValueError("相邻账号页没有重叠，无法证明中间没有遗漏")
 
 
-def _scan(device, client, max_pages, navigate, launch):
+def _scan(device, client, max_pages, navigate, launch, prepare_switch=False):
     device.ensure_game(launch)
     actions = set()
     repeats = 0
@@ -765,7 +841,8 @@ def _scan(device, client, max_pages, navigate, launch):
             return {"reason": page["blocked"], "sensitive": True}
         if page.get("tap"):
             required = {"返回标题入口": "主界面设置", "确认仅返回登录界面": "返回标题入口"}
-            if page["action"] in required and required[page["action"]] not in actions:
+            if (page["action"] in required and required[page["action"]] not in actions
+                    and not (page["action"] == "确认仅返回登录界面" and page.get("retains_login") is True)):
                 return {"reason": "未能确认返回标题的完整路径，请检查游戏画面"}
             if page["action"] in actions and repeats < 2:
                 # Let an SDK sheet animate in. Never repeat a click on a stale frame.
@@ -786,6 +863,7 @@ def _scan(device, client, max_pages, navigate, launch):
     source = page["source"]
     rows = validate_accounts(page["rows"], client)
     selected = page.get("current", [])
+    needs_history_match = page.get("verify_current_in_history", False)
     pages = 1
     if page["scroll"]:
         if not navigate:
@@ -799,9 +877,12 @@ def _scan(device, client, max_pages, navigate, launch):
                 nxt = device.page()
                 if nxt.get("sensitive"):
                     return {"reason": "滚动时出现验证提示", "sensitive": True}
+                if nxt.get("blocked"):
+                    return {"reason": nxt["blocked"]}
                 if not nxt.get("rows") or nxt.get("source") != source or nxt.get("box") != page["box"] or nxt.get("current", []) != selected:
                     return {"reason": "账号列表中途变化，未完成核对"}
                 names = validate_accounts(nxt["rows"], client)
+                needs_history_match = needs_history_match and nxt.get("verify_current_in_history", False)
                 same_frame=nxt["signature"]==page["signature"]
                 if not same_frame and source=="windows-ocr+maa" and client=="Official" and nxt["rows"]==page["rows"]:
                     # Releasing a swipe can shift the panel a few pixels at a list
@@ -826,16 +907,32 @@ def _scan(device, client, max_pages, navigate, launch):
     final = device.page()
     if final.get("sensitive"):
         return {"reason": "复核时出现验证提示", "sensitive": True}
+    if final.get("blocked"):
+        return {"reason": final["blocked"]}
     if final.get("rows") != page["rows"] or final.get("source") != source or final.get("box") != page["box"] or final.get("current", []) != selected:
         return {"reason": "复核时列表发生变化"}
     if selected and selected[0] not in rows:
+        if needs_history_match and final.get("verify_current_in_history"):
+            return {"reason": "当前栏的局部识别结果未在完整历史列表中得到复核"}
         rows.insert(0, selected[0])
-    return {"ok": True, "complete": True, "accounts": rows, "selectors": selectors(rows, client),
+    names = selectors(rows, client)
+    if prepare_switch and "fold_before_switch" in final:
+        # Core starts from the collapsed manager. An open list covers its
+        # Login button. Only touch the recognized upward caret, never a row.
+        if not navigate or not final["fold_before_switch"]:
+            return {"reason": "未识别到展开列表的收起箭头，未开始切号"}
+        device.act("tap", final["fold_before_switch"])
+        after = device.page()
+        if after.get("sensitive"):
+            return {"reason": "收起列表后出现验证提示", "sensitive": True}
+        if after.get("action") != "展开账号列表" or after.get("source") != source:
+            return {"reason": "未确认历史列表已收起，未开始切号"}
+    return {"ok": True, "complete": True, "accounts": rows, "selectors": names,
             "source": source, "pages": pages, "reason": ""}
 
 
 def discover(adb, address, client, *, maa_dir=None, screenshot_path=None, max_pages=22,
-             navigate=True, launch=True, cancel=None, capture=None):
+             navigate=True, launch=True, cancel=None, capture=None, prepare_switch=False):
     """Return a verified full list or a structured failure with no partial roster.
 
     screenshot_path, when provided, must be a new private local PNG path chosen
@@ -849,7 +946,7 @@ def discover(adb, address, client, *, maa_dir=None, screenshot_path=None, max_pa
     device = None
     try:
         device = _Device(adb, address, client, maa_dir, cancel, capture)
-        result.update(_scan(device, client, max_pages, navigate, launch))
+        result.update(_scan(device, client, max_pages, navigate, launch, prepare_switch))
     except InterruptedError:
         raise
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
@@ -859,7 +956,7 @@ def discover(adb, address, client, *, maa_dir=None, screenshot_path=None, max_pa
             # publish pixels cached before it failed.
             device = None
     if not result["ok"]:
-        result["guidance"] = ("检查目标模拟器的标题页和账号管理下拉列表，核对全部已保存登录名。"
+        result["guidance"] = ("账号管理列表已展开时保留现场，按失败原因核对历史行。列表上方的当前账号栏可与历史行显示同一登录名。"
                               "未确认列表完整前不要同步或执行全账号任务。遇到登录、验证或删除提示应停止。")
         if device and screenshot_path and not result.get("sensitive"):
             try:

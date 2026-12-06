@@ -7,6 +7,7 @@ if __name__=="__main__":
 
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -33,7 +34,7 @@ JOB = DIR / "workflow.json"
 ACTIONS = ("doctor","status","settings","configure","plan","start","stop","shutdown","accounts","profiles","docs","diagnose","repair","catalog","wait_event","updates","capture","capture_test","screenshot")
 TASKS = ("StartUp","Fight","Mall","Infrast","Recruit","Award","Roguelike")
 ACTIVE = ("queued","preparing","scanning","syncing","switch","remaining","daily","task","stopping")
-BOOL = set("IsEnable AccountSwitchEnabled EnableTimesLimit UseMedicine UseExpiringMedicine UseStone EnableTargetDrop UseWeeklySchedule UseOptionalStage UseExpedited RefreshLevel3 ForceRefresh Level3RecruitmentPermitReserveEnabled Level3Choose Level4Choose Level5Choose Level6Choose DormTrustEnabled SendClue ReceptionClueExchange OriginiumShardAutoReplenishment ContinueTraining Shopping CreditFight VisitFriends OnlyBuyDiscount ReserveMaxCredit ShoppingIgnoreBlackListWhenFull Award Mail SignInEvent Orundum Mining FreeGacha Investment".split())
+BOOL = set("IsEnable AccountSwitchEnabled EnableTimesLimit UseMedicine UseExpiringMedicine UseExpireMedicineForActivity UseStone EnableTargetDrop UseWeeklySchedule UseOptionalStage UseCustomAnnihilation UseExpedited RefreshLevel3 ForceRefresh Level3RecruitmentPermitReserveEnabled Level3Choose Level4Choose Level5Choose Level6Choose DormTrustEnabled SendClue ReceptionClueExchange OriginiumShardAutoReplenishment ContinueTraining Shopping CreditFight VisitFriends OnlyBuyDiscount ReserveMaxCredit ShoppingIgnoreBlackListWhenFull Award Mail SignInEvent Orundum Mining FreeGacha Investment".split())
 NUM = {"TimesLimit":(1,10000),"MedicineCount":(0,999),"StoneCount":(0,999),"MedicineExpireDays":(0,999),
        "Series":(0,10),"DropCount":(1,99999),"MaxTimes":(1,999),"Level3RecruitmentPermitReserve":(0,9999),
        "DormThreshold":(0,100),"StartCount":(1,10000),"InvestCount":(0,10000),"Difficulty":(0,99)}
@@ -309,17 +310,29 @@ def verify_fields(s,changes):
         require(field in rows[0]["settings"] or field=="IsEnable","本版 GUI 不支持 "+k)
 
 
+def roster_pin(names, client):
+    # A requested roster constrains the scan. Never use caller strings as
+    # switch targets or write the roster to the workflow and status response.
+    names=accounts.validate_accounts(names,client)
+    return hashlib.sha256(json.dumps(sorted(names),ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
 def plan(s,p):
     if p.get("scope")=="profiles":
         return maa_profiles.preview(rpc,plan,s,p)[0]
-    require(set(p)<= {"scope","task","overrides","allow"},"不支持的计划字段")
+    require(set(p)<= {"scope","task","overrides","allow","expected_accounts"},"不支持的计划字段")
     scope=p.get("scope","current")
     task=p.get("task")
     overrides=p.get("overrides",{})
     allow=p.get("allow",[])
     require(scope in ("current","all"),"scope 只能为 current 或 all")
     require(task is None or task in TASKS,"未知任务类型")
-    require(not (task and scope=="all"),"全账号操作仅用于日常")
+    require(scope!="all" or task in (None,"Fight"),"全账号支持日常或单独作战")
+    if scope=="all" and task=="Fight":
+        require(s.get("platform")=="windows","免同步的全账号单独作战仅支持 Windows，未提交日常或写入账号")
+    if "expected_accounts" in p:
+        require(scope=="all","预期登录列表仅适用于全账号扫描")
+        roster_pin(p["expected_accounts"],s["client"])
     require(isinstance(allow,list) and all(x in ("stone","free_gacha","medicine") for x in allow),"未知授权项")
     if overrides or "overrides" in p:
         validate(overrides,True)
@@ -335,13 +348,17 @@ def plan(s,p):
         if kind=="StartUp":
             params.update(AccountSwitchEnabled=False,AccountName="")
         if kind=="Fight":
+            if s.get("platform")=="windows":
+                require(isinstance(params.get("UseExpireMedicineForActivity"),bool),
+                        "当前桥接无法核对活动临期药，请更新并重新加载 Windows 桥接")
             if s.get("platform")=="macos":
                 for key,flag in (("MedicineCount","UseMedicine"),("StoneCount","UseStone"),("MedicineExpireDays","UseExpiringMedicine")):
                     if "Fight."+key in overrides and "Fight."+flag not in overrides:
                         params[flag]=params[key]>0
             if params.get("UseStone") is not False and "UseStone" in params:
                 risks.add("stone")
-            if (params.get("UseMedicine") is not False and "UseMedicine" in params) or params.get("UseExpiringMedicine"):
+            if ((params.get("UseMedicine") is not False and "UseMedicine" in params)
+                    or params.get("UseExpiringMedicine") or params.get("UseExpireMedicineForActivity")):
                 risks.add("medicine")
         if kind=="Award" and params.get("FreeGacha"):
             risks.add("free_gacha")
@@ -349,13 +366,20 @@ def plan(s,p):
     require(chosen and (not task or len(chosen)==1),"没有可执行任务或同名任务不唯一")
     require(all(k.split(".")[0] in [t["type"] for t in chosen] for k in overrides),"临时设置包含不运行的任务")
     if scope=="all":
+        if task:
+            require(not s.get("detect_once"),"全账号单独作战需要固定设备，请先完成 GUI 的首次连接检测")
         require(not any(r["settings"].get("IsEnable",False) is None for r in s["tasks"]),"GUI 队列含单次勾选，切号后会重置。请先明确每个任务的长期勾选状态")
         require(s["client"] in accounts.PACKAGES and s["connection"]=="adb","该服或连接方式不支持模拟器多账号切换")
         wake_count=sum(r["type"]=="StartUp" for r in s["tasks"])
         require(wake_count==1 or (s.get("platform")=="macos" and wake_count==0),"请在 GUI 保留唯一的开始唤醒任务")
         require(not s.get("auto_detect"),"多账号需关闭每次自动检测并固定目标设备")
-    return {"ok":True,"scope":scope,"client":s["client"],"address":s.get("address"),"tasks":chosen,
+    result={"ok":True,"scope":scope,"client":s["client"],"address":s.get("address"),"tasks":chosen,
             "hazards":s.get("hazards",[]),"missing_allow":sorted(risks-set(allow))}
+    if scope=="all":
+        result["sync"]=not task
+        if "expected_accounts" in p:
+            result["expected_count"]=len(p["expected_accounts"])
+    return result
 
 
 def safe_plan(s,p,preview=None):
@@ -371,7 +395,7 @@ def identity(s):
     return [s.get(k) for k in ("platform","pid","profile","client","connection","address")]
 
 
-def scan(s,cancel=lambda:None):
+def scan(s,cancel=lambda:None,*,prepare_switch=False):
     require(s.get("client") in accounts.PACKAGES,"此客户端不支持切号")
     require(not s.get("auto_detect"),"请关闭每次自动检测，避免 MAA 切换设备")
     adb,address=emulator(s,cancel)
@@ -404,7 +428,8 @@ def scan(s,cancel=lambda:None):
                             (s["pid"],address,s["client"]),"MAA 截图连接回执与目标不符")
                     guard()
             return capture_frame(rpc,s)
-    result=accounts.discover(adb,address,s["client"],maa_dir=s.get("maa_dir"),screenshot_path=image,cancel=guard,capture=capture)
+    result=accounts.discover(adb,address,s["client"],maa_dir=s.get("maa_dir"),screenshot_path=image,cancel=guard,capture=capture,
+                             prepare_switch=prepare_switch)
     cancel()
     return result
 
@@ -509,7 +534,7 @@ def submit(p):
     from maa_monitor import terminal_event
     with lock():
         require(not active(),"已有任务未结束，请检查 status")
-        s=connected(True,skip_auto_run=True) if p.get("scope")=="profiles" else connected(True)
+        s=connected(True,skip_auto_run=True) if p.get("scope") in ("profiles","all") else connected(True)
         pins=None
         if p.get("scope")=="profiles":
             preview,pins=maa_profiles.preview(rpc,plan,s,p)
@@ -526,6 +551,9 @@ def submit(p):
              "target":identity(s),"request":p,"updates":updates,"created":time.time()}
         if pins is not None:
             job["profile_pins"]=pins
+        if "expected_accounts" in p:
+            job["roster_pin"]=roster_pin(p["expected_accounts"],s["client"])
+            job["request"]={k:v for k,v in p.items() if k!="expected_accounts"}
         atomic(JOB,job)
         flags={"creationflags":sp.CREATE_NEW_PROCESS_GROUP|sp.DETACHED_PROCESS} if os.name=="nt" else {"start_new_session":True}
         try:
@@ -583,7 +611,7 @@ def workflow(key):
         s=check()
         observe(s)
         args={"mode":mode}
-        if job["scope"]=="profiles":
+        if job["scope"]=="profiles" or (job["scope"]=="all" and p.get("task") and s.get("platform")=="windows"):
             args.update(expected_profile=s["profile"],client=s["client"],address=s["address"])
         if account:
             args["account"]=account
@@ -593,6 +621,10 @@ def workflow(key):
             args["overrides"]=p["overrides"]
         update(mode)
         cancel()
+        proof=None
+        if mode=="switch" and s.get("platform")=="windows":
+            from maa_switch import SwitchProof
+            proof=SwitchProof(s,account)
         response=rpc("start",pid=s["pid"],**args)
         receipt=response["id"]
         update(mode,receipt=receipt)
@@ -607,7 +639,18 @@ def workflow(key):
                     rpc("stop",pid=s["pid"],**({"expected_receipt":receipt} if job["scope"]=="profiles" else {}))
                 cancel()
             if state["idle"] and run.get("state")=="completed":
-                job.setdefault("receipts",[]).append({"id":receipt,"mode":mode,"evidence":run.get("evidence",[])})
+                entry={"id":receipt,"mode":mode,"evidence":run.get("evidence",[])}
+                if proof:
+                    try:
+                        entry["account_verification"]=proof.verify(cancel)
+                    except ValueError:
+                        job["failed_receipt"]=receipt
+                        raise
+                if "index" in job:
+                    entry["index"]=job["index"]
+                if mode=="task":
+                    entry["task"]=p["task"]
+                job.setdefault("receipts",[]).append(entry)
                 return
             if run.get("state") in ("failed","unverified","stopped"):
                 if run.get("state") in ("failed","unverified"):
@@ -651,21 +694,27 @@ def workflow(key):
             activate(origin)
         elif job["scope"]=="all":
             update("scanning")
-            found=scan(s,cancel)
+            found=scan(s,cancel,prepare_switch=True)
             if not found.get("complete") or not found.get("ok"):
                 update("needs_attention",error=found.get("reason"),guidance=found.get("guidance"),screenshot=found.get("screenshot"))
                 return
             names=accounts.selectors(found["accounts"],s["client"])
+            if "roster_pin" in job and job["roster_pin"]!=roster_pin(found["accounts"],s["client"]):
+                update("needs_attention",error="实际登录列表与预期不符，未同步、切号或执行任务")
+                return
             check()
-            update("syncing",total=len(names))
-            sync=rpc("sync",accounts=names,pid=s["pid"])
-            require(sync.get("count")==len(names),"GUI 未确认完整账号数量")
+            job["total"]=len(names)
+            if not p.get("task"):
+                update("syncing")
+                sync=rpc("sync",accounts=names,pid=s["pid"])
+                require(sync.get("count")==len(names),"GUI 未确认完整账号数量")
+            mode="task" if p.get("task") else "remaining"
             for i,name in enumerate(names,1):
                 job["index"]=i
                 run("switch",name)
-                run("remaining")
+                run(mode)
                 job["completed"].append(i)
-                update("remaining")
+                update(mode)
         else:
             if s.get("connection")=="adb" and s.get("address") and s.get("emulator"):
                 emulator(s,cancel)
