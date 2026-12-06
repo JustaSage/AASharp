@@ -268,7 +268,8 @@ def safe_plan(s,p):
 
 
 def identity(s):
-    return tuple(s.get(k) for k in ("platform","pid","profile","client","connection","address"))
+    # Keep the same representation before and after a workflow.json round trip.
+    return [s.get(k) for k in ("platform","pid","profile","client","connection","address")]
 
 
 def scan(s,cancel=lambda:None):
@@ -376,7 +377,7 @@ def workflow(key):
     def check():
         cancel()
         s=rpc("status")
-        require(list(identity(s))==job["target"],"GUI 实例、配置或设备发生变化，暂停后续操作")
+        require(identity(s)==job["target"],"GUI 实例、配置或设备发生变化，暂停后续操作")
         safe_plan(s,p)
         return s
     def run(mode,account=None):
@@ -453,7 +454,7 @@ def workflow(key):
         s=dict(s,logs=s.get("logs",[])+[msg])
         try:
             report=diagnosis(s,job["created"])
-            if report.get("repair")=="reconnect" and not stop_path(job).exists() and list(identity(s))==job["target"]:
+            if report.get("repair")=="reconnect" and not stop_path(job).exists() and identity(s)==job["target"]:
                 try:
                     emulator(s,cancel)
                     report["recovery"]="已确认指定模拟器重新在线，未重跑可能已消耗资源的任务"

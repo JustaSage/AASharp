@@ -20,6 +20,7 @@ from pathlib import Path
 root = Path(os.environ["MAA_BRIDGE_DIR"])
 mode = os.environ["FIXTURE_MODE"]
 address = "127.0.0.1:19999"
+adb = root / ("adb.exe" if os.name == "nt" else "adb")
 pid = os.getpid()
 run = {}
 seen = set()
@@ -42,9 +43,12 @@ while not (root/"quit").exists():
             assert request.get("pid",pid)==pid
         response={"ok":True,"id":key}
         if action=="status":
+            detect_once = mode in ("detect", "detect_address")
+            pending = detect_once and not detected
             response.update(platform="windows",pid=pid,client="Official",profile="test",connection="adb",
-                address=address,adb="" if mode=="detect" and not detected else str(root/"adb"),auto_detect=False,
-                detect_once=(mode=="detect"),maa_dir=str(root/"gui"),
+                address="" if pending and mode=="detect_address" else address,
+                adb="" if pending and mode=="detect" else str(adb),auto_detect=False,
+                detect_once=detect_once,maa_dir=str(root/"gui"),
                 emulator="fake",logs=[],hazards=[],idle=True,run=run,tasks=[
                 {"type":"StartUp","enabled":True,"settings":{"AccountSwitchEnabled":True,"AccountName":"old"}},
                 {"type":"Award","enabled":True,"settings":{"Award":True,"Mail":False,"FreeGacha":False}},
@@ -122,17 +126,40 @@ else:
 '''
 
 
-@unittest.skipIf(os.name == "nt", "The fake adb uses a POSIX executable shebang")
+# Windows cannot execute a shebang. Both the CLI and its detached worker load
+# this test-only shim via PYTHONPATH. Redirect only our temporary adb.exe.
+WINDOWS_SHIM = r'''
+import os, subprocess, sys
+from pathlib import Path
+
+root = Path(os.environ["MAA_BRIDGE_DIR"])
+real_run = subprocess.run
+
+def run(args, **kwargs):
+    if isinstance(args, (list, tuple)) and args and Path(args[0]) == root / "adb.exe":
+        args = [sys.executable, "-B", str(root / "fake_adb.py"), *args[1:]]
+    return real_run(args, **kwargs)
+
+subprocess.run = run
+'''
+
+
 class WorkflowTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="maa gui workflow ")
         self.addCleanup(temp.cleanup)
         self.folder = Path(temp.name)
         self.env = {**os.environ, "MAA_BRIDGE_DIR": str(self.folder), "MAA_GUI_EXE": "",
-                    "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1"}
+                    "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
         self.env["PATH"] = str(self.folder) + os.pathsep + self.env.get("PATH", "")
-        (self.folder / "adb").write_text("#!/usr/bin/env python3\n" + ADB, encoding="utf-8")
-        (self.folder / "adb").chmod(0o700)
+        if os.name == "nt":
+            (self.folder / "adb.exe").touch()  # Resolved by shutil.which in the CLI.
+            (self.folder / "fake_adb.py").write_text(ADB, encoding="utf-8")
+            (self.folder / "sitecustomize.py").write_text(WINDOWS_SHIM, encoding="utf-8")
+            self.env["PYTHONPATH"] = str(self.folder)
+        else:
+            (self.folder / "adb").write_text("#!/usr/bin/env python3\n" + ADB, encoding="utf-8")
+            (self.folder / "adb").chmod(0o700)
         (self.folder / "gui.py").write_text(GUI, encoding="utf-8")
 
     def open_gui(self, mode):
@@ -154,7 +181,7 @@ class WorkflowTest(unittest.TestCase):
 
     def call(self, action, payload=None):
         proc = subprocess.run([sys.executable, "-B", str(CLI), action, json.dumps(payload or {})],
-                              env=self.env, cwd=self.folder, capture_output=True, timeout=12, encoding="utf-8")
+                              env=self.env, cwd=CLI.parent, capture_output=True, timeout=30, encoding="utf-8")
         self.assertEqual(proc.returncode, 0, (proc.stdout, proc.stderr))
         return json.loads(proc.stdout)
 
@@ -166,7 +193,7 @@ class WorkflowTest(unittest.TestCase):
         self.open_gui(mode)
         result = self.call("start", {"scope": scope})
         self.assertEqual(result["state"], "queued")
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + 45
         while time.monotonic() < deadline:
             self.assertIsNone(self.gui.poll(), "GUI stub terminated")
             current = self.call("status")
@@ -197,6 +224,14 @@ class WorkflowTest(unittest.TestCase):
         found=self.call("accounts",{"sync":True})
         self.assertEqual(found["synced"],2)
         self.assertEqual([e["action"] for e in self.log("gui")], ["emulator","detect","sync"])
+
+    def test_first_detection_updates_target_and_runs_daily_once(self):
+        job, events = self.execute("detect_address", scope="current")
+        self.assertEqual(job["state"], "completed", job)
+        self.assertEqual(job["target"][-1], "127.0.0.1:19999")
+        self.assertEqual(job["completed"], [1])
+        self.assertEqual([e["action"] for e in events], ["emulator", "detect", "start"])
+        self.assertEqual(events[-1]["mode"], "daily")
 
     def test_second_switch_failure_stops_before_tasks_and_third_login(self):
         job, events = self.execute("switch_failure")
