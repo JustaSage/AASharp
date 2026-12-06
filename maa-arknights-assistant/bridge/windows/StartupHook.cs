@@ -16,23 +16,33 @@ public static class StartupHook
         Environment.SetEnvironmentVariable("MAA_GUI_BRIDGE", null);
         Environment.SetEnvironmentVariable("DOTNET_STARTUP_HOOKS", Environment.GetEnvironmentVariable("MAA_OLD_HOOKS"));
         // The environment hook runs before MAA's bundled libloader startup hook.
-        // Keep this method and the waiter limited to CoreLib until WPF has loaded.
-        ThreadPool.QueueUserWorkItem(_ => WaitForGui());
+        // Task is available via System.Runtime. The ThreadPool and Thread facades
+        // live in externals and cannot be resolved until libloader has run.
+        _ = WaitForGui();
     }
-    static void WaitForGui()
+    static async Task WaitForGui()
     {
-        for (int i=0;i<1200;i++) {
-            foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
-                if (a.GetName().Name=="PresentationFramework") { _=Listen(); return; }
-            Thread.Sleep(150);
+        try {
+            for (int i=0;i<1200;i++) {
+                await Task.Delay(150).ConfigureAwait(false);
+                // WPF can be mapped before libloader installs its resolver.
+                // Wait for the application itself before binding Serve's dependencies.
+                foreach (var a in AppDomain.CurrentDomain.GetAssemblies()) {
+                    if (a.GetName().Name!="PresentationFramework") continue;
+                    if (a.GetType("System.Windows.Application")?.GetProperty("Current")?.GetValue(null)==null) break;
+                    await Serve();
+                    return;
+                }
+            }
+            throw new TimeoutException("MAA GUI startup timed out");
         }
-    }
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    static async Task Listen()
-    {
-        try { await Serve(); }
         catch (Exception e) {
-            try { File.WriteAllText(Path.Combine(Root,"bridge-error.txt"),e.GetBaseException().Message); }
+            try {
+                Directory.CreateDirectory(Root);
+                var error=e.GetBaseException();
+                var detail=error is FileNotFoundException missing ? missing.FileName : error.Message;
+                File.WriteAllText(Path.Combine(Root,"bridge-error.txt"),error.GetType().Name+": "+detail);
+            }
             catch (Exception) { /* Never take down the GUI on a bridge error. */ }
         }
     }

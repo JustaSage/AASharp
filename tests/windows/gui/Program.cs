@@ -3,7 +3,10 @@ using MaaWpfGui.Configuration.Single.MaaTask;
 using MaaWpfGui.States;
 using MaaWpfGui.Helper;
 using MaaWpfGui.Configuration.Factory;
-Console.WriteLine(System.Windows.Application.Current);
+// The real WPF assembly is mapped before the application is ready.
+Console.WriteLine(typeof(System.Windows.Application).Assembly.GetName().Name);
+await Task.Delay(500);
+System.Windows.Application.Initialize();
 await Task.Delay(TimeSpan.FromMinutes(3));
 namespace MaaWpfGui.Configuration.Single.MaaTask {
  public class BaseTask { public bool? IsEnable {get;set;}=true; }
