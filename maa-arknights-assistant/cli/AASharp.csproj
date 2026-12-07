@@ -4,7 +4,9 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>aa#</AssemblyName>
     <Product>AA#</Product>
-    <Version>0.2.0-preview.1</Version>
+    <Version>0.3.0-preview.1</Version>
+    <UseWindowsForms>true</UseWindowsForms>
+    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
     <RootNamespace>AASharp</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -18,6 +20,9 @@
     <Deterministic>true</Deterministic>
   </PropertyGroup>
   <ItemGroup>
+    <Using Remove="System.Windows.Forms;System.Drawing" />
+    <AssemblyMetadata Include="AASharpUpdateKey" Value="$(AASharpUpdateKey)" Condition="'$(AASharpUpdateKey)' != ''" />
+    <AssemblyMetadata Include="AASharpSequence" Value="$(AASharpSequence)" Condition="'$(AASharpSequence)' != ''" />
     <ProjectReference Include="../bridge/windows/MaaGuiBridge.csproj" ReferenceOutputAssembly="false" Private="false" />
     <EmbeddedResource Include="../bridge/windows/bin/$(Configuration)/net10.0/MaaGuiBridge.dll" LogicalName="MaaGuiBridge.dll" />
     <EmbeddedResource Include="../references/manual/*.md" LogicalName="manual/%(Filename)%(Extension)" />

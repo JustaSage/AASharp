@@ -63,21 +63,34 @@ namespace MaaWpfGui.Configuration.Single.MaaTask {
      public bool Orundum {get;set;} public bool Mining {get;set;} public bool FreeGacha {get;set;} }
 }
 namespace MaaWpfGui.Configuration.Factory {
+ public class MockMumu {
+    public bool IsEnabled {get;set;}=true;
+    public string EmulatorPath {get;set;}="local-install";
+    public bool EnableBridgeConnection=>Connection.Mode("mock-bridge-index");
+    public int InstanceIndex=>2;
+ }
  public class Connection {
     public static bool Mode(string name)=>File.Exists(Path.Combine(Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR")!,name));
-    public string Address=>"127.0.0.1:12345"; public string AdbPath=>"adb.exe";
-    public bool AlwaysAutoDetect=>false; public bool AutoDetect=>!Mode("mock-fixed-adb");
+    public string Address {get;set;}="127.0.0.1:12345"; public string AdbPath {get;set;}="adb.exe";
+    public List<string> AddressHistory {get;}=["127.0.0.1:12345"];
+    private bool autoDetect=true;
+    public bool AlwaysAutoDetect {get;set;}
+    public bool AutoDetect {get=>autoDetect && !Mode("mock-fixed-adb");set=>autoDetect=value;}
     public bool KillAdbOnExit=>Mode("mock-kill-adb");
-    public string Config=>Mode("mock-general")?"General":"MuMuEmulator12";
-    public string TouchMode=>"MiniTouch";
+    string preset="MuMuEmulator12", touch="MiniTouch";
+    public string Config {get=>Mode("mock-general")?"General":preset;set=>preset=value;}
+    public string TouchMode {get=>touch;set {
+        if (!Mode("mock-refuse-touch") || value!="MumuExtras") touch=value;
+    }}
+    public MockMumu Mumu12 {get;}=new();
     public object Extras=>Mode("mock-old-extra")?(object)new {}:
-        new { Mumu12=new { IsEnabled=true, EmulatorPath="local-install", EnableBridgeConnection=Mode("mock-bridge-index"), InstanceIndex=2 } };
+        new { Mumu12 };
  }
  public class Config {
     public List<BaseTask> TaskQueue {get;}=[new StartUpTask(),new AwardTask()];
     public MockActions PostActions{get;set;}=MockActions.None;
     public Config Gui=>this; public Config StartUpSettings=>this; public Config RuntimeSettings=>this; public Connection ConnectSettings {get;}=new();
-    public string ClientType=>"Official";public string PreRunScript=>"";public string PostRunScript=>"";
+    public string ClientType {get;set;}="Official";public string PreRunScript=>"";public string PostRunScript=>"";
     public string Address=>"127.0.0.1:12345";public string AdbPath=>"adb.exe";public string EmulatorPath=>"";
     public bool AlwaysAutoDetect=>false;public bool AutoDetect=>true;public bool RunDirectly {get;set;}
  }
@@ -108,14 +121,23 @@ namespace MaaWpfGui.Configuration.Factory {
 }
 namespace MaaWpfGui.ViewModels.UI {
  public class SettingsViewModel { public static SettingsViewModel ConnectSettings {get;}=new(); public bool IsPCConnectConfig=>false;
- private bool autoDetect=true;
- public bool AutoDetectConnection {get=>autoDetect && !Connection.Mode("mock-fixed-adb");set=>autoDetect=value;}
- public bool AlwaysAutoDetectConnection=>false;
- public string ConnectConfig=>ConfigFactory.CurrentConfig.ConnectSettings.Config;
- public string AdbPath=>ConfigFactory.CurrentConfig.ConnectSettings.AdbPath;
- public string ConnectAddress=>Connection.Mode("mock-stale-address")?"127.0.0.1:1":ConfigFactory.CurrentConfig.ConnectSettings.Address;
+ static Connection Model=>ConfigFactory.CurrentConfig.ConnectSettings;
+ public bool AutoDetectConnection {get=>Model.AutoDetect;set=>Model.AutoDetect=value;}
+ public bool AlwaysAutoDetectConnection {get=>Model.AlwaysAutoDetect;set=>Model.AlwaysAutoDetect=value;}
+ public string ConnectConfig {get=>Model.Config;set=>Model.Config=value;}
+ public string AdbPath {get=>Model.AdbPath;set=>Model.AdbPath=value;}
+ public string TouchMode {get=>Model.TouchMode;set=>Model.TouchMode=value;}
+ public string ConnectAddress {
+    get=>Connection.Mode("mock-stale-address")?"127.0.0.1:1":Model.Address;
+    set { Model.Address=value; Model.AddressHistory.Add(value); }
+ }
  public bool KillAdbOnExit=>Connection.Mode("mock-vm-kill-adb");
- public object ExtraConfig=>new { EnableBridgeConnection=Connection.Mode("mock-vm-bridge-index") };
+ public class ExtrasVM {
+    public bool EnableBridgeConnection=>Connection.Mode("mock-vm-bridge-index");
+    public bool Enable {get=>Model.Mumu12.IsEnabled;set=>Model.Mumu12.IsEnabled=value;}
+    public string EmulatorPath {get=>Model.Mumu12.EmulatorPath;set=>Model.Mumu12.EmulatorPath=value;}
+ }
+ public ExtrasVM ExtraConfig {get;}=new();
  public string ScreencapMethod {get;set;}="MumuExtras";
  public object TestLinkImage {get;set;}=new { PixelWidth=1280, PixelHeight=720 };
  public async Task TestLinkAndGetImage() {

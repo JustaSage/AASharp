@@ -3,8 +3,24 @@ namespace AASharp;
 
 internal static partial class Cli
 {
+    internal static int TestDesktop()
+    {
+        using var lifetime = new CancellationTokenSource();
+        DesktopOwner = true;
+        var listener = Task.Run(() => ServeDesktop(lifetime.Token));
+        Console.WriteLine("ready");
+        if (Console.ReadLine() != "allow") return 2;
+        AllowMcp = true;
+        Console.WriteLine("enabled");
+        Console.ReadLine();
+        lifetime.Cancel();
+        listener.GetAwaiter().GetResult();
+        return 0;
+    }
+
     // This executable cannot auto-launch MAA: its fixture contains no MAA.exe.
     static string AppPath() => Path.Combine(Dir, "gui", "MAA.exe");
+    static Obj RegisterMaa(Obj candidate) => throw new InvalidOperationException("fixture must not register MAA");
 }
 
 internal static class Fixture
@@ -13,6 +29,8 @@ internal static class Fixture
     {
         var root = Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR");
         if (string.IsNullOrEmpty(root) || !File.Exists(Path.Combine(root, "fixture-only"))) return 2;
+        if (args is ["--test-desktop"]) return Cli.TestDesktop();
+        if (args is ["--test-emulators"]) return Cli.EmulatorCases();
         if (Path.GetFileName(Environment.ProcessPath) != "adb.exe") return Cli.Main(args);
         // The mock device is already connected. Only the exact read-only queries
         // needed by the list scan are supported. No command is forwarded.

@@ -155,8 +155,12 @@ def rpc(action, timeout=8, **kwargs):
             raise denied
         raise TimeoutError("GUI 桥接无响应。请确认桌面版已通过桥接入口启动。若命令已被接收，先核对 GUI，勿重复提交")
     finally:
-        req.unlink(missing_ok=True)
-        res.unlink(missing_ok=True)
+        # Cleanup must never turn a receipt or timeout into a different outcome.
+        for path in (req, res):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def verified_app(s, shared):

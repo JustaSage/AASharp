@@ -10,15 +10,7 @@ internal static partial class Cli
         if (string.IsNullOrWhiteSpace(input)) return null;
         if (Path.GetFileName(input).ToLowerInvariant() is not ("adb" or "adb.exe" or "hd-adb.exe" or "nox_adb.exe" or "adb_server.exe" or "adb_server"))
             return null;
-        if (Path.IsPathFullyQualified(input)) return File.Exists(input) ? Path.GetFullPath(input) : null;
-        if (Path.GetFileName(input)!=input) return null;
-        foreach (var folder in (Environment.GetEnvironmentVariable("PATH")??"").Split(Path.PathSeparator))
-        {
-            if (!Path.IsPathFullyQualified(folder)) continue;
-            var path=Path.Combine(folder,Path.HasExtension(input) ? input : input+".exe");
-            if (File.Exists(path)) return path;
-        }
-        return null;
+        return Path.IsPathFullyQualified(input) && File.Exists(input) ? Path.GetFullPath(input) : null;
     }
     static string AdbRun(string adb,params string[] args)
     {
@@ -42,24 +34,20 @@ internal static partial class Cli
     {
         if (Str(gui,"platform")!="windows" || Str(gui,"connection")!="adb" ||
             !Flag(gui,"detect_once") || Flag(gui,"auto_detect")) return gui;
-        var addr=Str(gui,"address");
-        if (addr!="" && FindAdb(gui)!=null) return gui;
-        Require(Flag(gui,"idle"),"GUI 正在工作，未检测模拟器");
         cancel?.Invoke();
-        if (Str(gui,"emulator")!="" || Flag(gui,"emulator"))
-        {
-            Rpc("emulator",new(){["pid"]=Int(gui,"pid")});
-            for (int i=0;i<5;i++) { cancel?.Invoke(); Thread.Sleep(1000); }
-        }
+        Require(Str(gui,"address")!="" && FindAdb(gui)!=null,"请先用 aa# connect 绑定设备，未自动选择其他目标");
+        return gui;
+    }
+    static bool ValidateBoundDevice(Obj gui,Action? cancel=null)
+    {
+        if (Str(gui,"connection")!="adb" || (DevicePin(gui)==null && NearbyManager(gui)==null)) return false;
         cancel?.Invoke();
-        Rpc("detect",new(){["pid"]=Int(gui,"pid")},25);
-        var after=Rpc("status");
-        var original=Identity(gui);
-        original[^1]=after["address"]?.DeepClone();
-        Require(JsonNode.DeepEquals(original,Identity(after)) && Flag(after,"idle"),"检测期间 GUI 实例或配置发生变化");
-        Require(addr=="" || addr==Str(after,"address"),"检测到另一设备，请核对 GUI 连接设置");
-        Require(Str(after,"address")!="" && FindAdb(after)!=null,"GUI 无法确定模拟器地址和 ADB 路径");
-        return after;
+        Require(!Flag(gui,"auto_detect") && !Flag(gui,"detect_once"),"请先核实固定设备，未让 MAA 重新选择模拟器");
+        var device=PrepareEmulator(new Obj(), gui, true, false, cancel);
+        Require(Flag(device,"ok"),Str(device,"error","请核实已绑定的 MuMu 实例"));
+        Require(DeviceMatches(device,gui),"当前实例连接已改变，请用 aa# connect 重新核对，未操作其他设备");
+        Require(Str(device,"game")=="installed","模拟器里没有安装对应的游戏客户端");
+        return true;
     }
     static (string adb,string addr) Emulator(Obj gui,Action? cancel=null)
     {
@@ -67,31 +55,10 @@ internal static partial class Cli
         string addr=Str(gui,"address");
         string adb=FindAdb(gui) ?? throw new InvalidOperationException("GUI 的 ADB 路径不可用，请核对连接设置");
         Require(Regex.IsMatch(addr,@"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,127}(:[0-9]{1,5})?\z"),"请先在 GUI 选择明确的模拟器地址");
-        bool Ready()
-        {
-            foreach (string line in AdbRun(adb,"devices").Split('\n'))
-            {
-                var fields=line.Split('\t');
-                if (fields.Length<2 || fields[0]!=addr) continue;
-                string state=fields[1].Trim();
-                Require(state!="unauthorized","设备未授权，需要在设备上允许调试");
-                return state=="device" && AdbRun(adb,"-s",addr,"shell","getprop","sys.boot_completed")=="1";
-            }
-            return false;
-        }
-        if (Ready()) return (adb,addr);
-        if (addr.Contains(':')) AdbRun(adb,"connect",addr);
-        if (Ready()) return (adb,addr);
-        cancel?.Invoke();
-        Rpc("emulator",new(){["pid"]=Int(gui,"pid")});
-        for(int i=0;i<45;i++)
-        {
-            cancel?.Invoke();
-            if (i%4==1 && addr.Contains(':')) AdbRun(adb,"connect",addr);
-            if (Ready()) return (adb,addr);
-            Thread.Sleep(2000);
-        }
-        throw new TimeoutException("模拟器启动或 ADB 连接超时，未运行日常");
+        if (ValidateBoundDevice(gui,cancel) || AdbReady(adb,addr)) return (adb,addr);
+        if (addr.StartsWith("127.0.0.1:", StringComparison.Ordinal)) AdbRun(adb,"connect",addr);
+        if (AdbReady(adb,addr)) return (adb,addr);
+        throw new TimeoutException("请先启动已配置的模拟器并核对 ADB，未尝试其他设备");
     }
 
     static uint[] PngTable() => Enumerable.Range(0,256).Select(i =>

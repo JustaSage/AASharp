@@ -61,6 +61,9 @@ internal static partial class Cli
         Obj preview;
         if (Str(p, "scope") == "profiles") (preview, pins) = ProfilePlan(gui, p);
         else preview = Plan(gui, p);
+        if (preview["missing_allow"] is Arr {Count:>0} missing)
+            return new Obj { ["ok"]=false, ["code"]="RESOURCE_APPROVAL", ["missing_allow"]=missing.DeepClone(),
+                ["error"]="请核对资源授权 " + string.Join(", ",missing) };
         CheckPlan(gui, preview);
         var updates = CheckUpdates(gui);
         if (updates.Any(item => item.Value?.ToString() == "in_progress"))
@@ -72,14 +75,15 @@ internal static partial class Cli
         var request = p.DeepClone().AsObject();
         var job = new Obj { ["id"] = id, ["state"] = "queued", ["scope"] = Str(preview, "scope"),
             ["completed"] = new Arr(), ["target"] = Identity(gui), ["request"] = request,
-            ["updates"] = updates.DeepClone(), ["created"] = Now() };
+            ["worker_protocol"] = 1, ["updates"] = updates.DeepClone(), ["created"] = Now() };
         if (pins != null) job["profile_pins"] = pins;
         if (request.Remove("expected_accounts"))
             job["roster_pin"] = RosterPin(p["expected_accounts"], Str(gui, "client"));
         Atomic(Job, job);
         try
         {
-            StartWorker(id);
+            if (DesktopOwner) RunOwnedJob(id);
+            else StartWorker(id);
         }
         catch (Exception error)
         {
@@ -137,6 +141,9 @@ internal static partial class Cli
             "此请求已失效");
         // O_EXCL claim: two workers can never submit the same queue.
         using (File.Open(Path.Combine(Dir, "claim-" + key), FileMode.CreateNew, FileAccess.Write)) { }
+        using var worker = Process.GetCurrentProcess();
+        job["worker_pid"] = worker.Id;
+        job["worker_birth"] = worker.StartTime.ToUniversalTime().Ticks;
         var stop = StopPath(job);
         var p = job["request"]!.AsObject();
         var scope = Str(job, "scope");
@@ -192,9 +199,12 @@ internal static partial class Cli
             Update(mode);
             Cancel();
             var proof = mode == "switch" ? new SwitchProof(gui, account!) : null;
+            job["submission_pending"] = true;
+            Update(mode);
             var receipt = Str(Rpc("start", args), "id");
             Require(receipt.Length > 0, "MAA 未返回任务回执，未重跑");
             job["receipt"] = receipt;
+            job["submission_pending"] = false;
             Update(mode);
             var elapsed = Stopwatch.StartNew();
             while (true)
@@ -251,6 +261,7 @@ internal static partial class Cli
         {
             Update("preparing");
             gui = Check(scope != "profiles");
+            if (scope != "profiles") ValidateBoundDevice(gui, Cancel);
             var resolved = scope == "profiles" ? gui : ResolveDevice(gui, Cancel);
             if (!ReferenceEquals(gui, resolved))
             {
@@ -272,6 +283,7 @@ internal static partial class Cli
                     job["index"] = index;
                     Activate(name!.GetValue<string>());
                     var selected = Check();
+                    ValidateBoundDevice(selected, Cancel);
                     Run("switch", Wake(selected));
                     if (selected["tasks"]!.AsArray().Any(t => Flag(t, "enabled") && Str(t, "type") != "StartUp"))
                         Run("remaining");
@@ -359,7 +371,7 @@ internal static partial class Cli
                 job["diagnosis"] = report;
             }
             catch (Exception) { job["diagnosis"] = new Obj(); }
-            Update(File.Exists(stop) ? "stopped" : "failed");
+            Update(Flag(job,"submission_pending") ? "needs_attention" : File.Exists(stop) ? "stopped" : "failed");
         }
     }
 }

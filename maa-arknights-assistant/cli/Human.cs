@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: CC0-1.0
+namespace AASharp;
+
+internal static partial class Cli
+{
+    const string HumanHelp = """
+        AA# for Arknights
+
+          aa#                 Open AA# and MAA
+          aa# setup           Set up MAA and the emulator
+          aa# plan            Preview the current task list
+          aa# status          Check connection and progress
+          aa# start           Run the current MAA task list
+          aa# stop            Stop the current run
+        """;
+
+    static Obj OpenMaa()
+    {
+        using var guard=Lock();
+        Require(!Active(),"A workflow is already running.");
+        var gui=Connected(launch:true,skipAutoRun:true);
+        return new() { ["ok"]=true, ["connected"]=true, ["pid"]=Int(gui,"pid"),
+            ["idle"]=Flag(gui,"idle"), ["client"]=Str(gui,"client") };
+    }
+
+    static int PrintResult(string action,Obj result,bool machine)
+    {
+        Console.WriteLine(machine ? Json(result) : Human(action,result));
+        return Flag(result,"ok") ? 0 : 1;
+    }
+
+    static string StateName(string state) => state switch {
+        "idle"=>"Idle", "running"=>"Running", "starting"=>"Starting", "stopped"=>"Stopped",
+        "completed"=>"Completed", "failed"=>"Failed", "queued"=>"Queued", "preparing"=>"Preparing",
+        "needs_attention"=>"Action needed", "waiting_for_user"=>"Waiting for you", "scanning"=>"Checking accounts",
+        "task"=>"Running task", "switch"=>"Switching accounts", "daily" or "remaining"=>"Running daily tasks",
+        "stopping"=>"Stopping", "syncing"=>"Syncing accounts", "installed"=>"Installed", "verified"=>"Verified",
+        "missing"=>"Missing", "registered"=>"Registered", "found"=>"Found", _=>"Unknown" };
+
+    static string HumanFailure(string action, Obj r)
+    {
+        string code=Str(r,"code",Str(r,"reason")).ToUpperInvariant();
+        if (code=="PERMISSION_DENIED") return "Access denied. Check the host's permissions.";
+        if (r["connected"] is not null && !Flag(r,"connected"))
+            return "MAA is disconnected. Open AA# and check the connection.";
+        string message=code switch {
+            "RESOURCE_APPROVAL"=>"Check resource use in aa# plan. Nothing started.",
+            "BUSY"=>"A task is in progress. Run aa# status to check it.",
+            "MCP_DISABLED"=>"Enable local MCP control in AA#.",
+            "DESKTOP_REQUIRED"=>"Open AA# from the Start menu.",
+            "RECEIPT_UNKNOWN"=>"The request may have been accepted. Check aa# status before retrying.",
+            "TIMEOUT" or "COMMAND_TIMEOUT"=>"Timed out. Check status before trying again.",
+            "CANCELLED"=>"Cancelled.",
+            "INVALID_ARGUMENT" or "INVALID_JSON"=>"Invalid arguments. Run aa# help.",
+            "GAME_LOGIN_REQUIRED"=>"Sign in to Arknights in the emulator.",
+            "GAME_MISSING"=>"Install Arknights in the selected emulator.",
+            "MUMU_NOT_FOUND" or "NO_INSTANCES"=>"No MuMu instance found. Check the emulator in AA#.",
+            "SELECTION_REQUIRED" or "MANAGER_SELECTION_REQUIRED"=>"Select a MuMu instance in AA#.",
+            "ADB_UNAUTHORIZED"=>"Approve the connection in the emulator.",
+            "BOOT_TIMEOUT" or "ADB_NOT_READY" or "MANUAL_START_REQUIRED"=>"Start the emulator and wait for it to finish booting.",
+            "BINDING_CONFLICT" or "TARGET_CHANGED" or "CONFIRM_DEVICE" or "UNBOUND_DEVICE"=>"Check the selected emulator in AA#.",
+            "CAPTURE_NOT_CONNECTED" or "ADB_UNVERIFIED"=>"MAA is disconnected from the emulator. Check the device in AA#.",
+            "MUMU_CAPTURE_UNVERIFIED"=>"Check MuMu capture settings in MAA.",
+            "SCREEN_UNVERIFIED"=>"Open the Arknights home screen and try again.",
+            "BRIDGE_UPDATE_REQUIRED"=>"Exit MAA when idle.",
+            "BRIDGE_INCOMPLETE" or "VERSION_CONFLICT"=>"Reopen MAA from the installed AA# app.",
+            "MAA_NOT_REGISTERED" or "MAA_MISSING" or "NO_CHECKPOINT"=>"Run aa# setup to get started.",
+            "GUI_BUSY" or "BINARY_BUSY"=>"MAA is busy. Wait for it to finish.",
+            "HOST_CONFLICT"=>"The existing skill was left unchanged. Review it in AA#.",
+            "UPDATE_KEY_UNAVAILABLE" or "UNTRUSTED_RELEASE" or "UPDATE_REPLAY"=>"The update could not be verified.",
+            "UPDATE_OFFLINE"=>"The update server is unreachable.",
+            _ when Str(r,"state")=="update_in_progress"=>"MAA is updating. Wait for it to finish.",
+            _ when action==""=>"Check the command and arguments with aa# help.",
+            _ when action=="accounts"=>"Could not verify the account list. Check the login screen.",
+            _ when action=="start"=>"Could not start. Check the task list and connection in AA#.",
+            _ when action is "doctor" or "status"=>"Could not check MAA. Open AA# to review the connection.",
+            _ when action=="desktop-status"=>"AA# desktop is unavailable. Open the app and try again.",
+            _ when Str(r,"state")=="waiting_for_user"=>"Open AA# to finish the current step.",
+            _=>"Could not complete the request. Check AA# for details."
+        };
+        return action=="setup" && Str(r,"next_action")=="resume" ? message+" Then run aa# setup --resume." : message;
+    }
+
+    static string HumanStatus(Obj r)
+    {
+        var gui=r["gui"] as Obj ?? r;
+        var job=r["workflow"] as Obj;
+        bool offline=!Flag(r,"connected",true) || !Flag(gui,"connected",true) || !Flag(gui["mumu_capture"],"connected",true);
+        var state=Str(job,"state",Str(r,"state"));
+        var status=state switch {
+            "failed"=>"Last run failed. Check MAA before restarting.",
+            "needs_attention" or "waiting_for_user"=>"Action needed. Check the game screen and AA#.",
+            "queued" or "preparing" or "scanning" or "switch" or "syncing" or "stopping" or "daily" or "remaining" or "task" or "running"=>StateName(state),
+            _ when gui["idle"]!=null && !Flag(gui,"idle")=>"Running",
+            "completed" or "stopped"=>"Idle. Last run: "+StateName(state).ToLowerInvariant()+".",
+            _ when Flag(gui,"idle") || state=="idle"=>"Idle",
+            _=>"Task status unknown"
+        };
+        if (Int(job,"total") is > 0 and var total && Int(job,"index") is > 0 and var index && index<=total)
+            status+=$" ({(Str(job,"scope")=="profiles"?"profile":"account")} {index} of {total})";
+        return offline ? "MAA is disconnected. Check the emulator in AA#."+ (status=="Idle"?"":"\n"+status)
+            : "MAA connected. "+status;
+    }
+
+    static string Human(string action,Obj r)
+    {
+        if (!Flag(r,"ok")) return HumanFailure(action,r);
+        static string Instances(JsonNode? n) => n?["instances"] is Arr rows
+            ? $"MuMu: {rows.Count} found, {rows.Count(x=>Str(x,"state")=="running")} running."
+            : "No emulator information available.";
+        return action switch {
+            "open" or "doctor" or "status"=>HumanStatus(r),
+            "install"=>"AA# installed. Open it from the Start menu.",
+            "desktop-status"=>Flag(r,"authorized")?"AA# is running. Local MCP is enabled.":"AA# is running. Local MCP is disabled.",
+            "inventory"=>$"AA# {BuildVersion.Split('+')[0]} | MAA: {StateName(Str(r["maa"],"state"))}\n"+Instances(r["emulators"]),
+            "emulators"=>Instances(r),
+            "connect"=>"Emulator connected. No tasks started.",
+            "setup" or "verify" when Str(r,"state")=="verified"=>"MAA connected. Arknights home screen verified.",
+            "profiles"=>$"MAA profiles: {(r["profiles"] as Arr)?.Count ?? 0}.",
+            "start"=>"Queued. Run aa# status to check progress.",
+            "stop"=>Str(r,"state")=="idle"?"No tasks are running.":"Stop requested.",
+            "screenshot"=>"Screenshot saved to "+Str(r,"screenshot"),
+            "catalog"=>HumanHelp,
+            "docs"=>$"Documentation matches: {(r["hits"] as Arr)?.Count ?? 0}.",
+            "plan"=>"Preview only. "+TaskSummary(r)+PlanWarnings(r),
+            "settings"=>TaskSummary(r["gui"] ?? r),
+            "accounts"=>$"Accounts verified: {(r["accounts"] as Arr)?.Count ?? Int(r,"count")}.",
+            "wait_event"=>$"Progress updates: {(r["events"] as Arr)?.Count ?? 0}.",
+            "capture_test"=>$"Capture verified: {Int(r,"width")} x {Int(r,"height")}.",
+            "self-update" when Str(r,"state")=="available"=>"An update is available.",
+            "self-update" when Str(r,"state")=="current"=>"AA# is up to date.",
+            _=>"Done."
+        };
+    }
+
+    static string PlanWarnings(Obj plan)
+    {
+        if (plan["hazards"] is Arr {Count:>0})
+            return "\nCheck MAA's scripts and completion actions before starting.";
+        if (plan["missing_allow"] is not Arr {Count:>0} missing) return "";
+        return "\nNeeds approval for "+string.Join(", ",missing.Select(x=>x?.ToString() switch {
+            "stone"=>"Originite Prime", "medicine"=>"sanity potions", "free_gacha"=>"free pulls", _=>"resource use"
+        }))+".";
+    }
+
+    static string TaskSummary(JsonNode g)
+    {
+        if (g["runs"] is Arr runs) return $"Profiles: {runs.Count}.";
+        var rows=g["tasks"] as Arr ?? g["selected"] as Arr;
+        if (rows==null) return "Check the task list in MAA.";
+        string Name(string kind) => kind switch {
+            "StartUp"=>"Wake up","Fight"=>"Combat","Mall"=>"Credit store","Infrast"=>"Base","Recruit"=>"Recruitment",
+            "Award"=>"Rewards","Roguelike"=>"Integrated Strategies",_=>"Other" };
+        var tasks=rows.Where(x=>x is not Obj || Flag(x,"enabled",true))
+            .Select(x=>Name(x is Obj ? Str(x,"type") : x?.ToString() ?? "")).ToArray();
+        return tasks.Length==0 ? "No tasks selected." : string.Join(" > ",tasks.Take(4))+(tasks.Length>4 ? $" and {tasks.Length-4} more." : "");
+    }
+}

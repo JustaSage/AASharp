@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: CC0-1.0
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using Microsoft.Win32.SafeHandles;
+
+namespace AASharp;
+
+internal static partial class Cli
+{
+    static string DesktopId {
+        get {
+            using var me=WindowsIdentity.GetCurrent();
+            using var process=Process.GetCurrentProcess();
+            var channel=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                Encoding.UTF8.GetBytes(Path.GetFullPath(Dir).ToUpperInvariant())))[..16];
+            return $"AASharp.Desktop.v1.{me.User!.Value}.{process.SessionId}.{channel}";
+        }
+    }
+    static string DesktopMutexName => @"Local\"+DesktopId;
+    static bool DesktopOwner;
+    static volatile bool AllowMcp;
+    static Action? ShowDesktop;
+    static readonly object OperationGate=new();
+    static Obj? SetupStatus;
+    static bool SettingUp => Str(SetupStatus,"state")=="preparing";
+
+    static void RunOwnedJob(string id) => _=Task.Run(() => {
+        try { Workflow(id); }
+        catch (Exception) {
+            // Do not duplicate a claim. A missing worker will be reconciled on observation.
+            var job=Current();
+            if (Str(job,"id")==id && Int(job,"worker_pid")==Environment.ProcessId && Active())
+                MarkInterrupted(job);
+        }
+    });
+
+    static void MarkInterrupted(Obj job)
+    {
+        job["state"]="needs_attention";
+        job["error"]="AA# 的任务进程已经结束。请先核对 MAA 的执行结果，未自动重试。";
+        job["updated"]=Now();
+        Atomic(Job,job);
+        try { TerminalEvent(job); } catch (IOException) { }
+    }
+
+    static void ReconcileWorker()
+    {
+        static bool Lost(Obj j) {
+            if (!ActiveStates.Contains(Str(j,"state")) || Int(j,"worker_protocol")!=1) return false;
+            if (Int(j,"worker_pid")==0) return Now()-Num(j,"created")>30;
+            try {
+                using var process=Process.GetProcessById(Int(j,"worker_pid"));
+                return process.StartTime.ToUniversalTime().Ticks!=j["worker_birth"]?.GetValue<long>();
+            } catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return true; }
+            catch (System.ComponentModel.Win32Exception) { return false; }
+        }
+        if (!Lost(Current())) return;
+        using var guard=Lock();
+        var job=Current();
+        if (Lost(job)) MarkInterrupted(job);
+    }
+
+    static Obj QueueSetup(Obj input)
+    {
+        lock(OperationGate)
+        {
+            if (SettingUp) return SetupStatus!.DeepClone().AsObject();
+            var id=Guid.NewGuid().ToString("N");
+            var pending=new Obj { ["ok"]=true,["state"]="preparing",["id"]=id,["next_action"]="check_status" };
+            SetupStatus=pending;
+            _=Task.Run(() => {
+                var result=Invoke("setup",input);
+                result["id"]=id;
+                lock(OperationGate) SetupStatus=result;
+            });
+            return pending.DeepClone().AsObject();
+        }
+    }
+
+    static Obj DesktopStatus()
+    {
+        var result=new Obj { ["ok"]=true, ["authorized"]=AllowMcp, ["state"]="running" };
+        lock(OperationGate)
+        {
+            if (SetupStatus!=null) {
+                var brief=new Obj();
+                foreach(var k in new[]{"ok","id","code","state","stage","next_action","requires_user","retryable","message"})
+                    if (SetupStatus.ContainsKey(k)) brief[k]=SetupStatus[k]?.DeepClone();
+                result["setup"]=brief;
+            }
+        }
+        return result;
+    }
+
+    static Obj InvokeModel(string action,Obj p)
+    {
+        // The transport exposes task state, not the native installation or IPC details.
+        static void Trim(JsonNode? value)
+        {
+            if (value is Arr items) { foreach(var item in items) Trim(item); return; }
+            if (value is not Obj obj) return;
+            foreach(var key in new[]{"worker_pid","worker_birth","worker_protocol","request","profile_pins",
+                "roster_pin","manager","managers","adb","configured_adb","maa_dir","cli","path","root","host_link",
+                "terminal_path","shortcut_sha256","bundle","target","emulator","help"})
+                obj.Remove(key);
+            foreach(var pair in obj) Trim(pair.Value);
+        }
+        var reply=CallModel(action,p);
+        Trim(reply);
+        return reply;
+    }
+
+    static Obj CallModel(string action,Obj p)
+    {
+        if (action is "setup" or "start" or "connect" or "repair" or "configure" or "shutdown" or "accounts" or "desktop-status")
+            return DesktopRequest(action,p);
+        var result=Invoke(action,p);
+        if (action=="status")
+        {
+            var desk=DesktopRequest("desktop-status",new());
+            if (desk["setup"]!=null) result["setup"]=desk["setup"]!.DeepClone();
+        }
+        return result;
+    }
+
+    static Obj ReceiveDesktop(string action,Obj p)
+    {
+        switch(action)
+        {
+            case "desktop-status": Options(p); return DesktopStatus();
+            case "show": Options(p); ShowDesktop?.Invoke(); return new() { ["ok"]=true };
+        }
+        if (!AllowMcp) return Problem("MCP_DISABLED","请在 AA# 中开启本机 MCP 控制。","desktop","enable_mcp",true);
+        switch(action)
+        {
+            case "setup": Options(p,"client","index","resume"); return QueueSetup(p);
+            case "connect": Options(p,"client","index"); break;
+            case "start": case "configure": case "shutdown": case "accounts": case "repair": break;
+            default: return Problem("UNKNOWN_ACTION","不支持此操作");
+        }
+        if (SettingUp) return Problem("BUSY","正在准备环境，请稍后查询状态。");
+        return Invoke(action,p);
+    }
+
+    [DllImport("kernel32.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern bool GetNamedPipeClientProcessId(SafePipeHandle handle,out uint pid);
+    [DllImport("kernel32.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern bool GetNamedPipeServerProcessId(SafePipeHandle handle,out uint pid);
+
+    static void CheckPeer(PipeStream pipe)
+    {
+        uint pid;
+        bool found=pipe is NamedPipeServerStream ? GetNamedPipeClientProcessId(pipe.SafePipeHandle,out pid)
+            : GetNamedPipeServerProcessId(pipe.SafePipeHandle,out pid);
+        if (!found || pid==0) throw new UnauthorizedAccessException();
+        using var peer=Process.GetProcessById(checked((int)pid));
+        using var local=Process.GetCurrentProcess();
+        if (peer.SessionId!=local.SessionId || peer.MainModule?.FileName is not string path)
+            throw new UnauthorizedAccessException();
+        if (string.Equals(path,Self,StringComparison.OrdinalIgnoreCase)) return;
+        var active=InstalledAssistant(new());
+        if (!Flag(active,"legacy_command") || !IsRegularLocal(path) || !IsRegularLocal(Self)
+            || !Path.GetFileName(path).Equals("aa#.exe",StringComparison.OrdinalIgnoreCase)
+            || BinaryHash(path)!=Str(active,"sha256") || BinaryHash(Self)!=Str(active,"sha256"))
+            throw new UnauthorizedAccessException();
+    }
+
+    static async Task<Obj> ReceivePacket(Stream pipe,int limit,CancellationToken ct)
+    {
+        var head=new byte[4];
+        await pipe.ReadExactlyAsync(head,ct);
+        int size=BitConverter.ToInt32(head);
+        Require(size>0 && size<=limit,"无效的消息长度");
+        var bytes=new byte[size];
+        await pipe.ReadExactlyAsync(bytes,ct);
+        return JsonNode.Parse(bytes,documentOptions:new(){AllowDuplicateProperties=false})!.AsObject();
+    }
+    static async Task SendPacket(Stream pipe,Obj packet,CancellationToken ct)
+    {
+        var bytes=JsonSerializer.SerializeToUtf8Bytes(packet,Format);
+        Require(bytes.Length<=4194304,"消息过长");
+        await pipe.WriteAsync(BitConverter.GetBytes(bytes.Length),ct);
+        await pipe.WriteAsync(bytes,ct);
+    }
+
+    static async Task ServeDesktop(CancellationToken stop)
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            try
+            {
+                using var pipe=new NamedPipeServerStream(DesktopId,PipeDirection.InOut,4,PipeTransmissionMode.Byte,
+                    PipeOptions.CurrentUserOnly|PipeOptions.Asynchronous);
+                await pipe.WaitForConnectionAsync(stop);
+                CheckPeer(pipe);
+                using var deadline=CancellationTokenSource.CreateLinkedTokenSource(stop);
+                deadline.CancelAfter(5000);
+                var request=await ReceivePacket(pipe,135168,deadline.Token);
+                string id=Str(request,"id");
+                Require(Int(request,"version")==1 && Guid.TryParseExact(id,"N",out _),"无效的请求");
+                Obj result;
+                try { result=ReceiveDesktop(Str(request,"action"),request["arguments"]!.AsObject()); }
+                catch(Exception e) { result=Failure(e); }
+                deadline.CancelAfter(5000);
+                await SendPacket(pipe,new(){["id"]=id,["result"]=result},deadline.Token);
+            }
+            catch(Exception) { if(!stop.IsCancellationRequested) await Task.Delay(100); }
+        }
+    }
+
+    static Obj DesktopRequest(string action,Obj p)
+    {
+        using var pipe=new NamedPipeClientStream(".",DesktopId,PipeDirection.InOut,
+            PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly,TokenImpersonationLevel.Identification);
+        try { pipe.Connect(700); }
+        catch(TimeoutException) { return Problem("DESKTOP_REQUIRED","请从开始菜单打开 AA#。","desktop","open_desktop",true); }
+        CheckPeer(pipe);
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        string id=Guid.NewGuid().ToString("N");
+        try
+        {
+            SendPacket(pipe,new() { ["version"]=1,["id"]=id,["action"]=action,["arguments"]=p.DeepClone() },deadline.Token).GetAwaiter().GetResult();
+            var reply=ReceivePacket(pipe,4194304,deadline.Token).GetAwaiter().GetResult();
+            Require(Str(reply,"id")==id,"桌面助手回执不匹配");
+            return reply["result"]!.DeepClone().AsObject();
+        }
+        catch(Exception e) when (e is IOException or OperationCanceledException or JsonException) {
+            return Problem("RECEIPT_UNKNOWN","未能核对回执，请先查询状态，勿重复提交。","desktop","check_status");
+        }
+    }
+}

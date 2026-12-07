@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NuGetAudit>false</NuGetAudit>
+    <CliSource>../../../maa-arknights-assistant/cli</CliSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(CliSource)/Installation*.cs;$(CliSource)/ProvisionMaa.cs;$(CliSource)/ProvisionLocations.cs;$(CliSource)/Registration.cs" />
+  </ItemGroup>
+</Project>

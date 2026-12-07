@@ -1,0 +1,214 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Exercise the native MCP transport against an isolated mailbox, never a real GUI.
+
+Usage: py -3 -B tests/windows/check_cli_mcp.py <published-aa#.exe>
+"""
+import base64
+import json
+import os
+from pathlib import Path
+import queue
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import winreg
+
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "maa-arknights-assistant/scripts"))
+import mcp_server as legacy
+
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+NS = "io.modelcontextprotocol/"
+
+
+def expected_dir(root):
+    # Match the production client's registration check without writing to HKCU.
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+            path = winreg.QueryValueEx(k, "MAA_SKILL_APP_PATH")[0]
+        return str(Path(path).parent)
+    except FileNotFoundError:
+        return str(root / "gui")
+
+
+class Client:
+    def __init__(self, exe, root):
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("MAA_", "AASHARP_", "PYTHON"))}
+        env.update(MAA_BRIDGE_DIR=str(root), PATH=str(Path(os.environ["SystemRoot"]) / "System32"),
+                   DOTNET_BUNDLE_EXTRACT_BASE_DIR=str(root / "runtime"))
+        config = json.loads(subprocess.check_output([str(exe), "mcp", "--config"], cwd=root, env=env, timeout=20))
+        entry = config["mcpServers"]["maa-gui"]
+        assert Path(entry["command"]) == exe and entry["args"] == ["mcp"]
+        self.proc = subprocess.Popen([str(exe), "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE, cwd=root, env=env)
+        self.messages = queue.Queue()
+
+        def receive():
+            for line in self.proc.stdout:
+                self.messages.put(json.loads(line.decode("ascii")))
+            self.messages.put(None)
+
+        self.reader = threading.Thread(target=receive, daemon=True)
+        self.reader.start()
+
+    def send(self, method, rid=None, **params):
+        doc = dict(jsonrpc="2.0", method=method, params=params)
+        if rid is not None:
+            doc["id"] = rid
+        self.raw(json.dumps(doc, ensure_ascii=False).encode())
+
+    def raw(self, data):
+        self.proc.stdin.write(data + b"\n")
+        self.proc.stdin.flush()
+
+    def receive(self, rid=None, timeout=5):
+        msg = self.messages.get(timeout=timeout)
+        assert msg and msg["jsonrpc"] == "2.0" and msg.get("id") == rid, msg
+        return msg
+
+    def call(self, rid, name, **args):
+        self.send("tools/call", rid, name="maa_" + name, arguments=args)
+
+    def close(self):
+        self.proc.stdin.close()
+        try:
+            assert self.proc.wait(timeout=7) == 0, self.proc.stderr.read()[:200]
+        finally:
+            if self.proc.poll() is None:
+                self.proc.kill()
+                self.proc.wait()
+            self.reader.join(2)
+            self.proc.stdout.close()
+            self.proc.stderr.close()
+
+
+def respond(root, action, **fields):
+    start = time.monotonic()
+    while time.monotonic() - start < 4:
+        for path in root.glob("request-*.json"):
+            req = json.loads(path.read_bytes())
+            assert req["action"] == action, req["action"]
+            path.unlink()
+            reply = root / ("response-" + req["id"] + ".json")
+            stage = reply.with_suffix(".tmp")
+            stage.write_text(json.dumps(dict(ok=True, id=req["id"], **fields)), encoding="utf-8")
+            stage.rename(reply)
+            return
+        time.sleep(.02)
+    raise AssertionError("missing synthetic bridge request " + action)
+
+
+def check(exe, root):
+    c = Client(exe, root)
+    try:
+        c.send("tools/list", 0)
+        assert c.receive(0)["error"]["code"] == -32602
+        c.send("initialize", 1, protocolVersion="2025-11-25")
+        info = c.receive(1)["result"]
+        assert info["protocolVersion"] == "2025-11-25" and "logging" in info["capabilities"]
+        c.send("notifications/initialized")
+        c.send("tools/list", 2)
+        tools = {t["name"]: t for t in c.receive(2)["result"]["tools"]}
+        assert all(tools[name] == spec for name, spec in legacy.TOOLS.items())
+        assert set(tools) == set(legacy.TOOLS) | {"maa_" + name for name in
+            ("inventory", "emulators", "connect", "verify", "setup", "self_update", "desktop_status")}
+        for name in ("connect", "setup"):
+            assert not tools["maa_" + name]["annotations"]["readOnlyHint"]
+        assert tools["maa_self_update"]["annotations"]["readOnlyHint"]
+        for name in set(tools) - set(legacy.TOOLS):
+            props = tools[name]["inputSchema"]["properties"]
+            assert not (set(props) - {"index", "client", "resume"})
+        c.call(3, "docs", query="应用保活")
+        answer = c.receive(3)["result"]
+        assert not answer["isError"] and "触控增强" in answer["structuredContent"]["hits"][0]["section"]
+        assert json.loads(answer["content"][0]["text"]) == answer["structuredContent"]
+        c.send("tools/call", name="maa_stop")
+        c.send("ping", "safe")
+        assert c.receive("safe")["result"] == {}
+        assert not list(root.glob("request-*.json"))
+        for name, args in [("accounts", {"sync":"no"}), ("setup", {"command":"ignored"}),
+                           ("setup", {"offline_maa":"blocked"}), ("setup", {"host":"blocked"}),
+                           ("connect", {"provider":"blocked"}), ("self_update", {"apply":True}),
+                           ("start", {"scope":"everything"}), ("wait_event", {"after":-1}),
+                           ("shutdown", {}), ("connect", {"replace":1}), ("start", {"allow":["all"]}),
+                           ("start", {"profiles":["one","one"]}), ("emulators", {"index":-1})]:
+            c.call(name, name, **args)
+            result = c.receive(name)["result"]
+            assert result["isError"] and not result["structuredContent"]["ok"], name
+        for data, code in [(b"{",-32700), (b"[]",-32600), (b"X" * 1048577,-32600),
+                           (b'{"jsonrpc":"2.0","id":1,"method":"ping","params":{"bad":"\xff"}}',-32700),
+                           (b'{"jsonrpc":"2.0","id":1,"method":"ping","method":"ping"}',-32700),
+                           (b'{"jsonrpc":"2.0","id":1,"method":"ping","params":{"bad":1,"bad":2}}',-32700)]:
+            c.raw(data)
+            assert c.receive()["error"]["code"] == code
+        c.send("ping", 4)
+        assert c.receive(4)["result"] == {}
+
+        # The two outstanding polls must never block stop. This job has no running GUI,
+        # and cancels before the connection code can even read the registry.
+        job = root / "workflow.json"
+        token = "a" * 32
+        job.write_text(json.dumps(dict(scope="profiles", state="preparing", id=token, next_profile="fixture")))
+        for rid in (10, 11, 12):
+            c.call(rid, "wait_event", timeout=25)
+        assert c.receive(12)["error"]["code"] == -32603
+        c.call(13, "stop")
+        assert c.receive(13, timeout=3)["result"]["structuredContent"]["state"] == "stopping"
+        assert (root / ("cancel-" + token)).exists()
+        job.unlink()
+        for rid in (10, 11):
+            c.send("notifications/cancelled", requestId=rid)
+        cancelled = [c.messages.get(timeout=3) for _ in range(2)]
+        assert {msg["id"] for msg in cancelled} == {10, 11}
+        assert all(msg["result"]["structuredContent"]["events"] == [] for msg in cancelled)
+
+        # Verify the only image block comes from the bridge, not a host file reference.
+        c.call(20, "screenshot")
+        identity = dict(pid=1919, client="Official", address="127.0.0.1:19999")
+        respond(root, "status", platform="windows", connection="adb", idle=True, maa_dir=expected_dir(root), **identity)
+        respond(root, "capture_frame", png=PNG, width=1, height=1, **identity)
+        result = c.receive(20)["result"]
+        assert result["content"][1] == {"type":"image", "mimeType":"image/png", "data":PNG}
+        assert "png" not in result["structuredContent"] and not list(root.glob("*.png"))
+        assert base64.b64decode(PNG).startswith(b"\x89PNG")
+        c.send("logging/setLevel", 21, level="warning")
+        assert c.receive(21)["result"] == {}
+        with sqlite3.connect(root / "alerts.sqlite3") as db:
+            db.execute("CREATE TABLE events(id INTEGER PRIMARY KEY,created REAL,kind TEXT,task TEXT,"
+                       "workflow_id TEXT,receipt_id TEXT,idle_seconds INTEGER,code TEXT)")
+            db.execute("INSERT INTO events VALUES(1,123,'stalled','private','private',NULL,4,'private')")
+        db.close()
+        pushed = c.receive(timeout=6)
+        assert pushed["method"] == "notifications/message" and "private" not in json.dumps(pushed)
+        assert pushed["params"]["data"]["task"] == "Unknown"
+        c.call(22, "wait_event", timeout=0)
+        assert c.receive(22)["result"]["structuredContent"]["next_cursor"] == 1
+        meta = {NS+"protocolVersion":legacy.MODERN, NS+"clientCapabilities":{}}
+        c.send("server/discover", 23, _meta=meta)
+        discovery = c.receive(23)["result"]
+        assert discovery["supportedVersions"] == [legacy.MODERN, *legacy.LEGACY]
+        assert discovery["resultType"] == "complete" and NS+"serverInfo" in discovery["_meta"]
+        c.send("logging/setLevel", 24, _meta=meta, level="debug")
+        assert c.receive(24)["error"]["code"] == -32601
+        c.send("tools/list", 25, _meta={NS+"protocolVersion":"invalid"})
+        assert c.receive(25)["error"]["code"] == -32022
+        c.send("tools/list", 26, _meta={NS+"protocolVersion":legacy.MODERN})
+        assert c.receive(26)["error"]["code"] == -32602
+        c.send("initialize", 27, protocolVersion="2024-11-05")
+        assert c.receive(27)["result"]["protocolVersion"] == "2024-11-05"
+        c.call(28, "catalog")
+        assert "structuredContent" not in c.receive(28)["result"]
+        c.call(29, "wait_event", after=1, timeout=25)
+    finally:
+        c.close()
+    assert c.receive(29)["result"]["isError"] is False
+    print("Native MCP transport, schemas, validation, alert redaction, concurrent stop, inline PNG and EOF passed")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="AA MCP 测试 ") as folder:
+        check(Path(sys.argv[1]).resolve(), Path(folder))

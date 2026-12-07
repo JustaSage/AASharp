@@ -32,6 +32,14 @@ class Tools(unittest.TestCase):
         write.assert_called_once()
         launch.assert_not_called()
 
+    def test_cleanup_denied_does_not_change_the_receipt_or_timeout(self):
+        with patch.object(agent, "atomic"), patch.object(Path, "unlink", side_effect=PermissionError("cleanup")) as cleanup:
+            with self.assertRaises(TimeoutError):
+                agent.rpc("status", timeout=0)
+            with patch.object(agent, "read", return_value={"ok": True}):
+                self.assertTrue(agent.rpc("status")["ok"])
+            self.assertEqual(cleanup.call_count, 4)
+
     def test_windows_receipt_distinguishes_denial_from_timeout_and_temporary_lock(self):
         denied=PermissionError("receipt")
         denied.winerror=5

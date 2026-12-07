@@ -1,0 +1,30 @@
+# Windows 单文件 MCP 接入
+
+在 AA# 桌面端开启本机 MCP 控制，按宿主的配置方式添加 AA#。模型通过 MCP 使用工具，无需查找程序路径、指定安装包或运行 shell 命令。
+
+以下步骤供手动接入的用户和开发者使用。将 `$exe` 设为已核验的 AA# Windows 可执行文件的完整路径。以下命令仅打印本机 MCP 配置，不修改宿主。使用安装器生成配置时，若本机安装记录校验通过，会优先指向已经安装的程序。
+
+```powershell
+& $exe mcp --config
+```
+
+将结果中的 `maa-gui` 项按宿主格式合并到现有配置。以下示例假设已核实的程序位于 `C:\Tools\AA#\aa#.exe`，实际路径以本机输出为准。
+
+```json
+{
+  "mcpServers": {
+    "maa-gui": {
+      "command": "C:\\Tools\\AA#\\aa#.exe",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+重新连接后，用 `tools/list` 核对 `maa_inventory`、`maa_emulators`、`maa_setup`、`maa_verify` 和现有的 `maa_wait_event`、`maa_stop`。先用 `maa_inventory` 盘点。只在用户请求安装时使用 `maa_setup`。遇到需要本人操作的结果，待完成后用 `{"resume":true}` 继续。宿主拒绝访问时停止该操作并报告，不切换执行通道重试。
+
+`maa_setup` 和 `maa_connect` 只在需要区分实例或客户端时指定 `index` 和 `client`。`maa_self_update` 仅检查更新，安装和回滚由用户在桌面端处理。`maa_desktop_status` 用于确认桌面端的控制授权及准备进度。`maa_screenshot` 成功时返回一个 PNG 图片块，文本和结构化结果中只保留图片元数据。升级或回滚导致可执行文件路径变化时，从新的文件再生成一次配置并重连。
+
+普通 CLI 命令默认输出英文摘要，重定向和管道也保持该格式。脚本需要机器可读结果时显式传 `--json`。原生 `mcp` 始终使用标准输入输出传递 JSON-RPC，`mcp --config` 始终打印 JSON 配置，二者均不需要 `--json` 或 Python。
+
+通过 Python 版 `mcp_server.py` 接入的宿主仍可保留已有配置。切换到原生版时替换同一个 `maa-gui` 条目，避免重复注册同名工具。

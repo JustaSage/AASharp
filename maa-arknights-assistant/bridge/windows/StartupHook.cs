@@ -529,6 +529,7 @@ internal static partial class Gui
             profile=Get(Get(Factory,"Root"),"Current"), client=Client, connection=Pc ? "PC":"adb",
             adb=string.IsNullOrWhiteSpace(adb) ? "" : Path.GetFullPath(adb,dir), address=Get(Connect,"Address"), maa_dir=dir,
             emulator=Get(Startup,"EmulatorPath"), auto_detect=Get(Connect,"AlwaysAutoDetect"), detect_once=Get(Connect,"AutoDetect"),
+            connection_api=1, configured_adb=adb,
             mumu_capture=MuMuCapture(), tasks, hazards=Hazards(), logs, run=new { id=runId,state=runState,reason,evidence } };
     }
 
@@ -686,6 +687,7 @@ internal static partial class Gui
             return new {ok=true};
         }
         if (!Idle || busy) throw new Exception("GUI 正忙，不能覆盖当前操作");
+        if (action=="bind_connection") return BindConnection(req);
         if (action=="switch_profile") return PrepareProfileSwitch(req);
         if (action=="capture_connect") return CaptureConnect(req);
         if (action=="capture_frame") return CaptureFrame(req);

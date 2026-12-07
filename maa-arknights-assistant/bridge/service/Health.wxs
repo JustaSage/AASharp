@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="AA# Health (optional)" Manufacturer="AA# Community" Language="1033"
+           Version="0.3.1" UpgradeCode="50C01C17-2C55-4DFF-9FD3-2DC0AA899E69">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" InstallPrivileges="elevated"
+             Description="Optional local health observation for AA# Desktop"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer AA# Health release is already installed." />
+    <MediaTemplate EmbedCab="yes"/>
+    <Condition Message="AA# Health requires 64-bit Windows.">Installed OR VersionNT64</Condition>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="HealthRoot" Name="AASharpHealth">
+          <Component Id="HealthBinary" Guid="B737763F-2FA9-45DE-916A-0419C6C447AD" Win64="yes">
+            <File Id="HealthFile" KeyPath="yes" Source="$(var.PublishDir)\AASharpHealth.exe"/>
+            <ServiceInstall Id="AASharpHealth" Name="AASharpHealth" DisplayName="AA# Health"
+                    Description="Reports local AA# Desktop availability using Windows ETW. Does not run games or commands."
+                    Account="NT AUTHORITY\LocalService" Start="auto" Type="ownProcess" ErrorControl="normal" Vital="yes">
+              <ServiceConfig OnInstall="yes" OnReinstall="yes" DelayedAutoStart="yes">
+                <RequiredPrivilege>SeChangeNotifyPrivilege</RequiredPrivilege>
+              </ServiceConfig>
+              <ServiceConfigFailureActions OnInstall="yes" OnReinstall="yes" ResetPeriod="86400">
+                <Failure Action="restartService" Delay="30000"/>
+                <Failure Action="restartService" Delay="120000"/>
+                <Failure Action="none" Delay="0"/>
+              </ServiceConfigFailureActions>
+            </ServiceInstall>
+            <ServiceControl Id="ControlHealth" Name="AASharpHealth" Start="install" Stop="both" Remove="uninstall" Wait="yes"/>
+          </Component>
+          <Component Id="HealthNotices" Guid="E1C70785-78E9-4496-B9C9-CDA948244084" Win64="yes">
+            <File Id="HealthReadme" Source="$(var.ProjectDir)\README.md" KeyPath="yes"/>
+            <File Id="RuntimeLicense" Source="$(var.PublishDir)\LICENSE.TXT"/>
+            <File Id="RuntimeNotices" Source="$(var.PublishDir)\THIRD-PARTY-NOTICES.TXT"/>
+            <File Id="ModuleLicense" Source="$(var.ProjectDir)\..\..\references\notices\MAA-AGPL-3.0.txt"/>
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Health" Title="Optional AA# Health monitor" Level="1">
+      <ComponentRef Id="HealthBinary"/>
+      <ComponentRef Id="HealthNotices"/>
+    </Feature>
+    <UIRef Id="WixUI_Minimal"/>
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.ProjectDir)\Notice.rtf"/>
+  </Product>
+</Wix>

@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: CC0-1.0
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+
+namespace AASharp;
+
+internal static partial class Cli
+{
+    const string SupportedMaa = "v6.23.3";
+    const string MaaReleaseRoot = "https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/download";
+    static readonly string[] RequiredMaaFiles = ["MAA.exe", "MAA.dll", "MaaCore.dll", "MAA.runtimeconfig.json", "resource/tasks/tasks.json"];
+    static string WindowsArch => RuntimeInformation.OSArchitecture switch { Architecture.X64 => "x64", Architecture.Arm64 => "arm64", _ => "" };
+
+    // Identical pins to the source installer. Never trust a hash fetched alongside the ZIP.
+    static (long Size,string Hash) MaaAsset(string arch) => arch switch
+    {
+        "x64" => (295536298, "6ca71bc60b54b09a4a6b59246ce71c2ae07bf40cf67f4e8bf78599192ad2643a"),
+        "arm64" => (290900107, "e9a38e1acaa2ab987bd094f9a10eec242c50f60ea8c742e46701445f583d6310"),
+        _ => throw new PlatformNotSupportedException("当前架构没有验证过的官方 MAA 安装包")
+    };
+
+    static void CopyVerified(Stream source, Stream target, long size, string sha256, CancellationToken token = default)
+    {
+        byte[] buffer = new byte[1024 * 1024];
+        long remaining = size;
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        while (true)
+        {
+            int read = source.ReadAsync(buffer.AsMemory(), token).AsTask().GetAwaiter().GetResult();
+            if (read == 0) break;
+            remaining -= read;
+            if (remaining < 0) throw new InvalidDataException("安装包长度超出预期");
+            hash.AppendData(buffer,0,read);
+            target.Write(buffer,0,read);
+        }
+        if (remaining != 0) throw new InvalidDataException("安装包下载不完整");
+        if (!Convert.ToHexStringLower(hash.GetHashAndReset()).Equals(sha256,StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("安装包 SHA-256 不匹配");
+    }
+
+    static void DownloadVerified(Uri url, Stream target, long size, string sha256)
+    {
+        Require(url.Scheme == Uri.UriSchemeHttps && size > 0, "安装包地址或长度无效");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("AASharp/0.3");
+        using var response = client.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,timeout.Token).GetAwaiter().GetResult();
+        response.EnsureSuccessStatusCode();
+        Require(response.RequestMessage?.RequestUri?.Scheme == Uri.UriSchemeHttps, "拒绝非 HTTPS 安装包");
+        if (response.Content.Headers.ContentLength is long actual && actual != size)
+            throw new InvalidDataException("安装包长度与已验证版本不符");
+        using var source = response.Content.ReadAsStream(timeout.Token);
+        CopyVerified(source,target,size,sha256,timeout.Token);
+    }
+
+    static bool CompleteMaa(string folder) => RequiredMaaFiles.All(name =>
+    {
+        var file = new FileInfo(Path.Combine(folder,name));
+        return file.Exists && file.Length > 0 && IsRegularLocal(file.FullName);
+    });
+
+    static void UnpackMaa(Stream archive, string folder)
+    {
+        archive.Position = 0;
+        using var zip = new ZipArchive(archive, ZipArchiveMode.Read, leaveOpen:true);
+        if (!RequiredMaaFiles.All(n => zip.GetEntry(n) is {Length: > 0}))
+            throw new InvalidDataException("缺少官方 MAA 组件");
+        long expanded = zip.Entries.Sum(e => e.Length);
+        if (new DriveInfo(Path.GetPathRoot(folder)!).AvailableFreeSpace - 64 * 1024 * 1024 < expanded)
+            throw new IOException("安装 MAA 的磁盘可用空间不足");
+        foreach (var entry in zip.Entries)
+        {
+            string name = entry.FullName.Replace('\\','/');
+            if (name.Contains(':') || name.StartsWith('/') || name.Split('/').Contains("..") ||
+                ((entry.ExternalAttributes >> 16) & 0xf000) == 0xa000)
+                throw new InvalidDataException("安装包包含不安全的路径");
+        }
+        zip.ExtractToDirectory(folder, overwriteFiles:false);
+        if (!CompleteMaa(folder)) throw new InvalidDataException("MAA 安装包缺少完整组件");
+    }
+
+    static Obj EnsureMaa(bool install) => EnsureMaa(install, null);
+    static Obj EnsureMaa(bool install, string? archive)
+    {
+        try
+        {
+            var existing = FindMaa();
+            if (!Flag(existing,"ok") || Str(existing,"state") != "missing")
+                return install && Flag(existing,"ok") ? RegisterMaa(existing) : existing;
+            if (!install) return existing;
+
+            string arch = WindowsArch;
+            if (arch == "") return InstallFailure("UNSUPPORTED_ARCH", "当前架构没有验证过的 MAA 完整包");
+            var asset = MaaAsset(arch);
+            string dest = Path.Combine(LocalPrograms,"MAA");
+            Require(IsRegularLocal(dest), "MAA 安装目录包含目录链接或无效路径");
+            if (Path.Exists(dest)) return InstallFailure("MAA_DESTINATION_OCCUPIED", "MAA 目标已被占用，已保留原目录");
+            Directory.CreateDirectory(LocalPrograms);
+            if (new DriveInfo(Path.GetPathRoot(dest)!).AvailableFreeSpace < asset.Size)
+                return InstallFailure("INSUFFICIENT_SPACE", "下载 MAA 的磁盘空间不足");
+
+            var stage = Directory.CreateDirectory(Path.Combine(LocalPrograms,".maa-stage-" + Guid.NewGuid().ToString("N")));
+            try
+            {
+                string folder = Path.Combine(stage.FullName,"app");
+                using (var copy = new FileStream(Path.Combine(stage.FullName,"release.zip"),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None))
+                {
+                    if (!string.IsNullOrWhiteSpace(archive))
+                    {
+                        Require(IsRegularLocal(archive), "需要本地 MAA 官方完整 ZIP 的绝对路径");
+                        using var input = File.OpenRead(archive);
+                        CopyVerified(input,copy,asset.Size,asset.Hash);
+                    }
+                    else
+                    {
+                        var url = new Uri($"{MaaReleaseRoot}/{SupportedMaa}/MAA-{SupportedMaa}-win-{arch}.zip");
+                        DownloadVerified(url,copy,asset.Size,asset.Hash);
+                    }
+                    UnpackMaa(copy,folder);
+                }
+                // An unregistered portable GUI may have appeared while downloading.
+                var current = FindMaa();
+                if (Str(current,"state") != "missing" || !Flag(current,"ok") || Path.Exists(dest))
+                    return InstallFailure("MAA_TARGET_CHANGED","已有 MAA 或登记发生变化，保留现场并重新盘点");
+                for (int attempt = 0;; attempt++)
+                {
+                    try { Directory.Move(folder,dest); break; }
+                    catch (IOException e) when (attempt < 3 && (e.HResult & 0xffff) is 32 or 33 && !Path.Exists(dest))
+                    { Thread.Sleep(150 << attempt); }
+                }
+                var result = RegisteredCandidate(Path.Combine(dest,"MAA.exe"), "installed", false);
+                if (!Flag(result,"ok")) return result;
+                result["sha256"] = asset.Hash;
+                return RegisterMaa(result);
+            }
+            finally
+            {
+                try { stage.Delete(true); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* Do not obscure the original outcome. */ }
+            }
+        }
+        catch (UnauthorizedAccessException) { return InstallFailure("PERMISSION_DENIED", "当前权限不足，未尝试提升权限"); }
+        catch (HttpRequestException) { return InstallFailure("MAA_DOWNLOAD_FAILED", "无法获取官方 MAA 完整包，可提供经核验的本地 ZIP"); }
+        catch (OperationCanceledException) { return InstallFailure("MAA_DOWNLOAD_TIMEOUT", "官方 MAA 下载超时"); }
+        catch (InvalidDataException e) { return InstallFailure("MAA_INVALID_PACKAGE", e.Message); }
+        catch (Exception e) when (e is IOException or ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        { return InstallFailure("MAA_CHECK_FAILED", e.Message); }
+    }
+}

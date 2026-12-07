@@ -7,7 +7,6 @@ global using System.Text.RegularExpressions;
 global using Obj = System.Text.Json.Nodes.JsonObject;
 global using Arr = System.Text.Json.Nodes.JsonArray;
 using System.Diagnostics.CodeAnalysis;
-using System.Text.Encodings.Web;
 
 namespace AASharp;
 
@@ -17,7 +16,9 @@ internal static partial class Cli
         "accounts","profiles","docs","diagnose","repair","catalog","wait_event","updates","capture","capture_test","screenshot"];
     static readonly string[] Tasks = ["StartUp","Fight","Mall","Infrast","Recruit","Award","Roguelike"];
     static readonly string[] ActiveStates = ["queued","preparing","scanning","syncing","switch","remaining","daily","task","stopping"];
-    static readonly JsonSerializerOptions Format = new(JsonSerializerOptions.Default) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    // ASCII-safe JSON survives Windows shells which decode native UTF-8 as GBK.
+    static readonly JsonSerializerOptions Format = new(JsonSerializerOptions.Default);
+    static readonly string[] ManagementActions = ["inventory","emulators","connect","verify","setup","self-update","desktop-status"];
     static string Self => Environment.ProcessPath ?? throw new InvalidOperationException("无法确定当前 AA# 入口");
     static string Json(JsonNode node) => node.ToJsonString(Format);
     static double Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000d;
@@ -38,6 +39,7 @@ internal static partial class Cli
     static Obj Catalog() => new()
     {
         ["ok"] = true, ["actions"] = JsonSerializer.SerializeToNode(Actions), ["tasks"] = JsonSerializer.SerializeToNode(Tasks),
+        ["management"] = JsonSerializer.SerializeToNode(ManagementActions), ["protocol"]=1,
         ["examples"] = JsonNode.Parse("""
             [{"scope":"all"},{"task":"Fight","overrides":{"Fight.StagePlan":["1-7"],"Fight.TimesLimit":3,"Fight.EnableTimesLimit":true}},{"changes":{"Infrast.DormThreshold":35}}]
             """)
@@ -107,44 +109,44 @@ internal static partial class Cli
             ?? throw new InvalidOperationException("参数必须为 JSON 对象");
     }
 
+    [STAThread]
     public static int Main(string[] args)
     {
         Console.OutputEncoding = new UTF8Encoding(false);
-        Obj result;
+        bool machine = args.Contains("--json");
         try
         {
+            if (args is ["_finish-uninstall", var token]) return FinishUninstall(token);
+            if (args is ["mcp"]) return RunMcp();
+            if (args is ["mcp","--config"]) { Console.WriteLine(Json(McpConfig())); return 0; }
             if (args is ["_work", var key])
             {
                 Require(Regex.IsMatch(key, @"\A[a-f0-9]{32}\z"), "无效任务 ID");
                 Workflow(key);
                 return 0;
             }
-            if (args is [] or ["--help"] or ["-h"])
-            {
-                Console.WriteLine("AA#  |  Windows · .NET 10\n用法  aa# <操作> [JSON 对象或 - 从标准输入读取]\n" +
-                    string.Join("  ",Actions) + "\n\n  aa# catalog\n  aa# doctor\n  aa# docs '{\"query\":\"应用保活\"}'\n" +
-                    "  aa# --version\n  aa# --bundle-info\n  aa# --launch\n  aa# --licenses");
-                return 0;
-            }
-            if (args is ["--version"]) { Console.WriteLine("AA# " + BuildVersion); return 0; }
+            if (args is [] or ["desktop"] or ["desktop","--tray"])
+                return RunDesktop(args.Length==2, args.Length==0 && Path.GetFileName(Self).StartsWith("AASharp-Setup",StringComparison.OrdinalIgnoreCase));
+            if (args is ["uninstall"] or ["uninstall","--quiet"])
+                return UninstallInteractive(args.Length==2);
+            if (args is ["--help"] or ["-h"] or ["help"]) { Console.WriteLine(HumanHelp); return 0; }
+            if (args is ["--version"] or ["version"] or ["-V"]) { Console.WriteLine("AA# " + BuildVersion); return 0; }
             if (args is ["--licenses"]) { PrintLicenses(); return 0; }
             if (args is ["--bundle-info"]) { Console.WriteLine(Json(BundleInfo())); return 0; }
-            if (args is ["--launch"])
-            {
-                using var guard=Lock();
-                Require(!Active(),"已有工作流，未尝试启动 GUI");
-                var gui=Connected(launch:true,skipAutoRun:true);
-                Console.WriteLine(Json(new Obj { ["ok"]=true, ["connected"]=true, ["pid"]=Int(gui,"pid") }));
-                return 0;
-            }
-            Require(args.Length is 1 or 2, "用法  aa# <操作> [JSON 对象或 -]");
-            result = Dispatch(args[0], ParsePayload(args.Length == 2 ? args[1] : "{}"));
+            if (args[0] is "--text" or "--json") args=args[1..];
+            else if (args[^1] is "--text" or "--json") args=args[..^1];
+            if (args is ["install","--migrate"]) args=["install","{\"migrate\":true}"];
+            if (args is ["setup","--resume"]) args=["setup","{\"resume\":true}"];
+            if (args is ["--launch","--skip-startup-auto-run"]) args=["--launch"];
+            if (args is ["--launch"] or ["open"]) return PrintResult("open",OpenMaa(),machine);
+            bool desktop = args.Length>0 && args[0]=="--desktop";
+            if (desktop) args=args[1..];
+            Require(args.Length is 1 or 2, "请使用 aa# help 查看用法");
+            Require(Actions.Contains(args[0]) || ManagementActions.Contains(args[0]) || args[0]=="install",
+                "未知命令或选项，请用 aa# help 查看用法");
+            var payload=ParsePayload(args.Length==2 ? args[1] : "{}");
+            return PrintResult(args[0],desktop ? DesktopRequest(args[0],payload) : Invoke(args[0],payload),machine);
         }
-        catch (Exception e)
-        {
-            result = new Obj { ["ok"]=false, ["error"]=e is JsonException ? "JSON 格式无效或包含重复字段" : e.Message };
-        }
-        Console.WriteLine(Json(result));
-        return Flag(result,"ok") ? 0 : 1;
+        catch (Exception e) { return PrintResult("", Failure(e),machine); }
     }
 }

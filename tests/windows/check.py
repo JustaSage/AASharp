@@ -128,6 +128,53 @@ with tempfile.TemporaryDirectory(prefix='GUI hook ') as d:
             assert r['run']['id']==receipt['id'] and r['run']['state']==status,r
             assert r['tasks'][0]['settings']['AccountName']=='original'
         folder=Path(d)
+        # Exercise the real WPF dispatcher and property rollback with inert
+        # files in the mock's directory. No emulator or adb process is started.
+        root=folder/'测试 MuMu'
+        nx=root/'nx_main'
+        nx.mkdir(parents=True)
+        adb=nx/'adb.exe'
+        adb.touch()
+        (nx/'MuMuManager.exe').touch()
+        before=a.rpc('status')
+        assert before['connection_api']==1 and before['configured_adb']=='adb.exe',before
+        bind=dict(pid=proc.pid,expected_profile=before['profile'],expected_address=before['address'],
+                  expected_adb=before['configured_adb'],expected_client=before['client'],
+                  expected_detect=before['detect_once'],expected_always=before['auto_detect'],
+                  address='127.0.0.1:17171',adb=str(adb),root=str(root),client='YoStarJP',
+                  replace=True,enhance=True)
+        def bind_rejected(**changes):
+            try: a.rpc('bind_connection',**(bind | changes))
+            except ValueError: pass
+            else: raise AssertionError(('unexpected bind',changes))
+            after=a.rpc('status')
+            for key in ('profile','client','configured_adb','address','detect_once','auto_detect','mumu_capture','tasks'):
+                assert after[key]==before[key],(key,before[key],after[key])
+        bind_rejected()  # Missing renderer.
+        (nx/'external_renderer_ipc.dll').touch()
+        for change in (dict(replace=False),dict(expected_profile='other'),dict(expected_address=''),
+                       dict(expected_client='YoStarEN'),dict(expected_adb='wrong.exe'),dict(pid=proc.pid+1),
+                       dict(expected_detect=not before['detect_once']),dict(expected_always=True),
+                       dict(address='192.0.2.1:5555'),dict(address='127.0.0.1:0'),dict(root=d),
+                       dict(client='unsupported'),dict(adb=str(nx/'MuMuManager.exe'))):
+            bind_rejected(**change)
+        for name in ('mock-busy','mock-bridge-index','mock-refuse-touch'):
+            flag=folder/name
+            flag.touch()
+            try:
+                if name=='mock-bridge-index':
+                    before=a.rpc('status')
+                bind_rejected()
+            finally:
+                flag.unlink()
+            before=a.rpc('status')
+        reply=a.rpc('bind_connection',**bind)
+        assert reply==dict(ok=True,pid=proc.pid,address=bind['address'],client='YoStarJP'),reply
+        before=a.rpc('status')
+        assert before['client']=='YoStarJP' and before['configured_adb']==str(adb) and before['address']==bind['address']
+        assert not before['auto_detect'] and not before['detect_once']
+        assert before['mumu_capture']['touch_mode']=='MumuExtras' and before['mumu_capture']['enabled']
+        bind_rejected()  # Original snapshot no longer matches.
         def refused(**args):
             try: a.rpc('shutdown',**args)
             except ValueError: pass

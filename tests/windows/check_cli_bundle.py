@@ -26,19 +26,23 @@ def check(executable):
 
         info = json.loads(run("--bundle-info"))
         assert info["ok"] and info["runtime"] == "dotnet-single-file" and len(info["bridge_sha256"]) == 64
-        actions = json.loads(run("catalog"))["actions"]
+        help_text = run("--help").decode("utf-8")
+        assert "aa# status" in help_text and "aa# stop" in help_text and "状态" not in help_text
+        assert not run("catalog").lstrip().startswith(b"{")
+        assert b"aa# help" in run("bogus", code=1)
+        actions = json.loads(run("catalog", "--json"))["actions"]
         assert len(set(actions)) == info["actions"] == 19
         assert "wait_event" in actions and "accounts" in actions and "screenshot" in actions
         assert info["version"] in run("--version").decode()
         licenses = run("--licenses")
         assert b"GNU AFFERO GENERAL PUBLIC LICENSE" in licenses and b"Microsoft" in licenses
         query = json.dumps({"query": "应用保活"}, ensure_ascii=False).encode()
-        docs = json.loads(run("docs", "-", data=query))
+        docs = json.loads(run("--json", "docs", "-", data=query))
         assert "触控增强" in docs["hits"][0]["section"]
         for raw in (b"[]", b"{", b'{"query":"a","query":"b"}', b"x" * 131073):
-            assert not json.loads(run("docs", "-", data=raw, code=1))["ok"]
+            assert not json.loads(run("--json", "docs", "-", data=raw, code=1))["ok"]
         assert not (home / "mailbox").exists()
-        assert json.loads(run("wait_event", '{"timeout":0}'))["events"] == []
+        assert json.loads(run("--json", "wait_event", '{"timeout":0}'))["events"] == []
         assert list(work.iterdir()) == [exe]
         print("Single-file resources, UTF-8, validation, command inventory and private event store passed")
 

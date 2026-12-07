@@ -146,7 +146,7 @@ class Mailbox:
             self.error = exc
 
     def call(self, action, payload=None, success=True):
-        proc = subprocess.run([str(self.exe), action, "-"], input=json.dumps(payload or {}), timeout=12,
+        proc = subprocess.run([str(self.exe), "--json", action, "-"], input=json.dumps(payload or {}), timeout=12,
                               cwd=self.root, capture_output=True, encoding="utf-8")
         if self.error:
             raise self.error
@@ -172,6 +172,58 @@ class Mailbox:
             time.sleep(.1)
         raise AssertionError(job)
 
+    def desktop_handoff(self):
+        self.requests.clear()
+        self.mode = "hold"
+        with subprocess.Popen([str(self.exe), "--test-desktop"], cwd=self.root, text=True,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as desktop:
+            try:
+                assert desktop.stdout.readline().strip() == "ready"
+                assert self.call("desktop-status")["authorized"] is False
+                denied = subprocess.run([str(self.exe), "--json", "--desktop", "start", "-"],
+                                        input=json.dumps(FIGHT), capture_output=True, text=True, timeout=10)
+                assert json.loads(denied.stdout)["code"] == "MCP_DISABLED" and not self.requests
+                desktop.stdin.write("allow\n")
+                desktop.stdin.flush()
+                assert desktop.stdout.readline().strip() == "enabled"
+                with subprocess.Popen([str(self.exe), "mcp"], cwd=self.root, encoding="utf-8",
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE) as client:
+                    def rpc(i, method, **params):
+                        client.stdin.write(json.dumps(dict(jsonrpc="2.0", id=i, method=method, params=params))+"\n")
+                        client.stdin.flush()
+                        while line := client.stdout.readline():
+                            response = json.loads(line)
+                            assert "error" not in response, response
+                            if response.get("id") == i:
+                                return response["result"]
+                        raise AssertionError("unexpected EOF")
+                    rpc(1, "initialize", protocolVersion="2025-11-25")
+                    submitted = rpc(2, "tools/call", name="maa_start", arguments=FIGHT)["structuredContent"]
+                    assert submitted["state"] == "queued", submitted
+                    client.stdin.close()
+                    assert client.wait(timeout=6) == 0
+                for _ in range(40):
+                    if self.run.get("state") == "running":
+                        break
+                    time.sleep(.1)
+                assert self.run["state"] == "running"
+                self.run["state"] = "completed"
+                for _ in range(20):
+                    job = self.call("status")["workflow"]
+                    if job["state"] == "completed":
+                        break
+                    time.sleep(.2)
+                assert job["worker_pid"] == desktop.pid and job["id"] == submitted["id"], job
+                assert job["state"] == "completed" and len(self.requests) == 1
+            finally:
+                desktop.stdin.close()
+                desktop.wait(timeout=10)
+        self.mode = ""
+        job.update(state="task", worker_pid=desktop.pid)
+        (self.root / "workflow.json").write_text(json.dumps(job), encoding="utf-8")
+        assert self.call("status")["workflow"]["state"] == "needs_attention"
+        assert len(self.requests) == 1
+
     def exercise(self):
         assert self.call("plan", {"task": "Fight"})["missing_allow"] == ["medicine", "stone"]
         self.call("start", {"task": "Fight"}, success=False)
@@ -179,6 +231,7 @@ class Mailbox:
         assert not self.requests and not (self.root / "workflow.json").exists()
         assert self.call("plan", {})["tasks"][0]["settings"]["AccountSwitchEnabled"] is False
         assert self.run_job(FIGHT)["completed"] == [1]
+        self.desktop_handoff()
         self.mode = "hold"
         self.run_job(FIGHT, "stopped")
         assert [r["action"] for r in self.requests] == ["start", "stop"]
@@ -243,6 +296,7 @@ def check(dotnet, single_file=False):
             exe, = (root / "out/bin").rglob("AAFlowFixture.exe")
         shutil.copy2(exe, exe.with_name("adb.exe"))
         box = Mailbox(root, exe)
+        subprocess.run([str(exe), "--test-emulators"], check=True, timeout=30)
         thread = threading.Thread(target=box.serve, daemon=True)
         thread.start()
         try:

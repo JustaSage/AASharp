@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
     <OutputType>Exe</OutputType>
     <StartupObject>AASharp.Fixture</StartupObject>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -9,6 +11,7 @@
     <CliSource>../../../maa-arknights-assistant/cli</CliSource>
   </PropertyGroup>
   <ItemGroup>
+    <Using Remove="System.Windows.Forms;System.Drawing" />
     <!-- Compile the same CLI, except the production Windows user registration. -->
     <Compile Include="$(CliSource)/*.cs" Exclude="$(CliSource)/Registration.cs" />
     <EmbeddedResource Include="$(CliSource)/*.json;$(CliSource)/*.ps1" LogicalName="%(Filename)%(Extension)" />

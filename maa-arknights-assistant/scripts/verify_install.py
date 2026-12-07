@@ -19,7 +19,7 @@ from provision_maa import VERSION
 
 
 def _cli_json(exe, action):
-    proc = subprocess.run([str(exe), action], cwd=exe.parent, stdin=subprocess.DEVNULL,
+    proc = subprocess.run([str(exe), action] + ([] if action == "--bundle-info" else ["--json"]), cwd=exe.parent, stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30)
     # Never echo CLI output. Even a successful doctor can include private GUI settings.
     try:

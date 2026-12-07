@@ -154,14 +154,21 @@ internal static partial class Cli
                 { denied=e; Thread.Sleep(50); continue; }
                 if (reply==null) { Thread.Sleep(100); continue; }
                 Require(Flag(reply,"ok"),Str(reply,"error","GUI 拒绝请求"));
-                if (action is "capture_frame" or "start" or "switch_profile" or "shutdown")
+                if (action is "capture_frame" or "start" or "switch_profile" or "shutdown" or "bind_connection")
                     Require(Str(reply,"id")==key,"GUI 操作回执 ID 不匹配");
                 if (action=="capture_frame" && Now()>=until) throw new TimeoutException("MAA 引擎截图已过期");
                 return reply;
             }
             throw denied ?? new TimeoutException("GUI 桥接无响应，请核对桌面版是否已从桥接入口启动，勿重复提交。");
         }
-        finally { File.Delete(req); File.Delete(res); }
+        finally
+        {
+            // A consumer or a host trash filter can have moved the file already.
+            // Never mask the first error or turn a received start into a retry.
+            foreach (string file in new[]{req,res})
+                try { if (File.Exists(file)) File.Delete(file); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     static Obj VerifiedApp(Obj gui,string? shared)

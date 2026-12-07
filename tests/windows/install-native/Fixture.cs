@@ -1,0 +1,292 @@
+// SPDX-License-Identifier: CC0-1.0
+// A private application hive and temporary files. No user registry or real installation.
+global using System.Text;
+global using System.Text.Json;
+global using System.Text.Json.Nodes;
+global using System.Text.RegularExpressions;
+global using System.Diagnostics;
+global using Obj = System.Text.Json.Nodes.JsonObject;
+global using Arr = System.Text.Json.Nodes.JsonArray;
+using System.Diagnostics.CodeAnalysis;
+using System.Security.Cryptography;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
+
+namespace AASharp;
+
+internal static partial class Cli
+{
+    static string Home => throw new InvalidOperationException("Access to real install forbidden");
+    static string Self => "external-fixture-only.exe";
+    static string BuildVersion => "test";
+    static string DesktopMutexName => @"Local\AASharp-Fixture-" + Environment.ProcessId;
+    static bool Busy;
+    static bool Active() => Busy;
+    static IDisposable Lock() => new MemoryStream();
+    static IDisposable FileLock(string file)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        return File.Open(file,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+    }
+    static Obj? ReadObject(string file,int limit) => JsonNode.Parse(File.ReadAllBytes(file))?.AsObject();
+    static void Atomic(string file,JsonNode node) => File.WriteAllText(file,node.ToJsonString());
+    static string Str(JsonNode? node,string key,string fallback="") => node?[key]?.GetValue<string>() ?? fallback;
+    static bool Flag(JsonNode? node,string key,bool fallback=false) => node?[key]?.GetValue<bool>() ?? fallback;
+    static int Int(JsonNode? node,string key,int fallback=0) => node?[key]?.GetValue<int>() ?? fallback;
+    static void Require([DoesNotReturnIf(false)] bool condition,string message="assertion failed")
+    { if (!condition) throw new InvalidOperationException(message); }
+
+    static void Reject<T>(Action action) where T: Exception
+    {
+        try { action(); }
+        catch (T) { return; }
+        throw new Exception("did not reject " + typeof(T).Name);
+    }
+
+    static void CheckManifest()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string pub = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo());
+        string rev = new string('c',40);
+        var payload = new Obj { ["schema"]=1, ["arch"]=WindowsArch, ["tag"]="v0.3.0-preview.2",
+            ["version"]="0.3.0-preview.2+" + rev, ["sequence"]=2, ["size"]=1234, ["source"]=rev, ["sha256"]=new string('a',64) };
+        var data = JsonSerializer.SerializeToUtf8Bytes(payload);
+        var signature = key.SignData(data,HashAlgorithmName.SHA256);
+        byte[] Encode() => JsonSerializer.SerializeToUtf8Bytes(new
+            {payload=Convert.ToBase64String(data),signature=Convert.ToBase64String(signature)});
+        Require(Str(NativeInstall.CheckSignature(Encode(),pub),"arch")==WindowsArch);
+        signature[2] ^= 1;
+        Reject<CryptographicException>(()=> NativeInstall.CheckSignature(Encode(),pub));
+        payload["arch"]="fake";
+        data=JsonSerializer.SerializeToUtf8Bytes(payload);
+        signature=key.SignData(data,HashAlgorithmName.SHA256);
+        Reject<InvalidDataException>(()=> NativeInstall.CheckSignature(Encode(),pub));
+    }
+
+    static void CheckArchive(string home)
+    {
+        var bytes = "private fixture"u8.ToArray();
+        var hash=Convert.ToHexStringLower(SHA256.HashData(bytes));
+        CopyVerified(new MemoryStream(bytes),Stream.Null,bytes.Length,hash);
+        Reject<InvalidDataException>(()=>CopyVerified(new MemoryStream(bytes),Stream.Null,bytes.Length+1,hash));
+        Reject<InvalidDataException>(()=>CopyVerified(new MemoryStream(bytes),Stream.Null,bytes.Length-1,hash));
+        Reject<InvalidDataException>(()=>CopyVerified(new MemoryStream(bytes),Stream.Null,bytes.Length,"bad"));
+        using var source=new MemoryStream();
+        using(var zip = new ZipArchive(source,ZipArchiveMode.Create,true))
+            foreach(var name in RequiredMaaFiles) { using var file=zip.CreateEntry(name).Open(); file.Write(bytes); }
+        string folder=Path.Combine(home,"maa");
+        UnpackMaa(source,folder);
+        Require(CompleteMaa(folder));
+        source.Position=0;
+        using(var zip=new ZipArchive(source,ZipArchiveMode.Update,true))
+            zip.CreateEntry("../escaping");
+        Reject<InvalidDataException>(()=>UnpackMaa(source,Path.Combine(home,"bad")));
+        Require(!File.Exists(Path.Combine(home,"escaping")));
+        Require(MaaAsset("arm64").Size == 290900107 && MaaAsset("x64").Size==295536298);
+    }
+
+    [DllImport("advapi32.dll",EntryPoint="RegLoadAppKeyW", CharSet=CharSet.Unicode, ExactSpelling=true)]
+    static extern int LoadHive(string file,out SafeRegistryHandle handle,int access,int options,int reserved);
+
+    static void CheckLegacy(string parent,string source,RegistryKey hive,bool userEdited)
+    {
+        string home=Path.Combine(parent,userEdited?"legacy edited":"legacy clean");
+        string bin=Directory.CreateDirectory(Path.Combine(home,".local","bin")).FullName;
+        string legacy=Path.Combine(bin,"aa#.exe"),other=Path.Combine(bin,"other.exe");
+        File.WriteAllText(legacy,"previous AA#");
+        File.WriteAllText(other,"unrelated command");
+        string oldHash=BinaryHash(legacy);
+        string data=Path.Combine(home,".maa-skill");
+        string record=Path.Combine(Directory.CreateDirectory(Path.Combine(data,"managed")).FullName,"cli.json");
+        string backups=Path.Combine(data,"backups");
+        string root=Path.Combine(home,"apps","AASharp");
+        var manager=new NativeInstall(root,home,hive,Path.Combine(home,"menu"));
+        var request=new Obj { ["migrate"]=true };
+        var trusted=new Obj { ["state"]="installed", ["runtime"]="dotnet-single-file", ["path"]=legacy, ["sha256"]=oldHash };
+        Obj Install()=>manager.Install(request,source,"0.3.0-preview.1");
+        void RejectUntrusted()
+        {
+            Reject<InvalidOperationException>(()=>Install());
+            Require(BinaryHash(legacy)==oldHash && File.ReadAllText(other)=="unrelated command");
+            Require(!File.Exists(Path.Combine(root,"current.json")));
+        }
+        if (!userEdited)
+        {
+            RejectUntrusted(); // An existing command with no ownership record is not AA#'s to replace.
+            foreach (var (field,value) in new[]{("state","pending"),("runtime","other"),("path",other),("sha256",BinaryHash(source))})
+            {
+                var invalid=trusted.DeepClone().AsObject();
+                invalid[field]=value;
+                Atomic(record,invalid);
+                RejectUntrusted();
+                Require(JsonNode.DeepEquals(ReadObject(record,0),invalid));
+            }
+        }
+        Atomic(record,trusted);
+        var result=Install();
+        Require(Flag(result,"ok") && Flag(result,"legacy_command"));
+        Require(BinaryHash(legacy)==BinaryHash(source) && BinaryHash(Str(result,"path"))==BinaryHash(source));
+        string backup=Directory.EnumerateFiles(backups,"*",SearchOption.AllDirectories).Single(file=>BinaryHash(file)==oldHash);
+        var backupRecord=Path.Combine(Path.GetDirectoryName(backup)!,"cli.json");
+        Require(JsonNode.DeepEquals(ReadObject(backupRecord,0),trusted));
+        Require(!Directory.EnumerateFiles(bin).Any(file=>BinaryHash(file)==oldHash));
+        if (!userEdited)
+        {
+            var upgrade=Path.Combine(home,"upgrade.exe");
+            File.WriteAllText(upgrade,"next build");
+            var current=ReadObject(Path.Combine(root,"current.json"),0)!;
+            var next=manager.Stage(upgrade,BinaryHash(upgrade),"0.3.1",2);
+            Require(Str(manager.Activate(current,next,false),"state")=="updated" && BinaryHash(legacy)==BinaryHash(upgrade));
+            Require(Str(manager.Update(new Obj{["rollback"]=true}),"state")=="rolled_back" && BinaryHash(legacy)==BinaryHash(source));
+        }
+        if (userEdited) File.WriteAllText(legacy,"user replacement");
+        Require(Str(manager.Uninstall(new()),"state")=="uninstalled");
+        Require(userEdited ? File.ReadAllText(legacy)=="user replacement" : !File.Exists(legacy));
+        Require(BinaryHash(backup)==oldHash && File.ReadAllText(other)=="unrelated command");
+        Require(JsonNode.DeepEquals(ReadObject(backupRecord,0),trusted));
+    }
+
+    static void CheckWindows(string home,string source)
+    {
+        const string uninstall = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\JustaSage.AASharp";
+        const string startup = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        int status=LoadHive(Path.Combine(home,"test.hiv"),out var handle,0xf003f,1,0);
+        Require(status==0,"Private test hive unavailable: "+status);
+        using var hive=RegistryKey.FromHandle(handle);
+        string menu=Path.Combine(home,"isolated menu"),link=Path.Combine(menu,"AA#.lnk");
+        var root=Path.Combine(home,"apps","AASharp");
+        var manager=new NativeInstall(root,home,hive,menu);
+        using var env=hive.CreateSubKey("Environment");
+        string? RawPath()=>env.GetValue("Path",null,RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+        var request=new Obj { ["terminal"]=true };
+        string original=$"%TEMP%\\AA-testing-{Guid.NewGuid():N};;\"{home}\";";
+        env.SetValue("Path",original,RegistryValueKind.ExpandString);
+        var first=manager.Install(new Obj(),source,"0.3.0-preview.1");
+        string path=Str(first,"path");
+        Require(Flag(first,"ok") && File.Exists(link) && RawPath()==original);
+        var terminal=manager.Install(request,source,"0.3.0-preview.1");
+        string folder=Path.GetDirectoryName(path)!;
+        Require(Str(terminal,"terminal_state")=="registered" && RawPath()==original+";"+folder);
+        Require(Flag(manager.Install(request,source,"0.3.0-preview.1"),"ok") && RawPath()==original+";"+folder);
+        string tail=$";;{home}\\extra";
+        env.SetValue("Path",RawPath()+tail,RegistryValueKind.ExpandString);
+        using (var key=hive.OpenSubKey(uninstall))
+        {
+            Require(key?.GetValue("UninstallString") as string == $"\"{path}\" uninstall");
+            Require(key?.GetValue("QuietUninstallString") as string == $"\"{path}\" uninstall --quiet");
+        }
+        using var run=hive.CreateSubKey(startup);
+        run.SetValue("AASharp",$"\"{path}\" desktop --tray");
+        run.SetValue("Other","keep");
+        string replacement=Path.Combine(home,"verified-update.exe");
+        File.WriteAllText(replacement,"mock upgrade");
+        var active=ReadObject(Path.Combine(root,"current.json"),0)!;
+        var newer=manager.Stage(replacement,BinaryHash(replacement),"0.3.1",2);
+        Require(Str(manager.Activate(active,newer,false),"state")=="updated");
+        string updated=Str(newer,"path");
+        Require(RawPath()==original+";"+Path.GetDirectoryName(updated)+tail);
+        Require(run.GetValue("AASharp") as string==$"\"{updated}\" desktop --tray");
+        using (var key=hive.OpenSubKey(uninstall))
+            Require(key?.GetValue("UninstallString") as string==$"\"{updated}\" uninstall");
+        Require(Str(manager.Update(new Obj { ["rollback"]=true }),"state")=="rolled_back");
+        Require(RawPath()==original+";"+folder+tail);
+        Require(run.GetValue("AASharp") as string==$"\"{path}\" desktop --tray");
+        Require(Str(manager.Uninstall(new Obj { ["quiet"]=true }),"state")=="uninstalled");
+        Require(!File.Exists(link) && !File.Exists(path) && !File.Exists(updated) && hive.OpenSubKey(uninstall)==null);
+        Require(run.GetValue("AASharp")==null && run.GetValue("Other") as string=="keep");
+        Require(RawPath()==original+tail && env.GetValueKind("Path")==RegistryValueKind.ExpandString);
+        string external=Directory.CreateDirectory(Path.Combine(home,"other bin")).FullName;
+        File.WriteAllText(Path.Combine(external,"aa#.cmd"),"mock");
+        env.SetValue("Path",external,RegistryValueKind.String);
+        Require(Str(manager.Install(request,source,"test"),"terminal_state")=="conflict" && RawPath()==external);
+        Require(Flag(manager.Uninstall(new()),"ok") && RawPath()==external);
+        env.SetValue("Path",original,RegistryValueKind.String);
+        Require(Str(manager.Install(request,source,"test"),"terminal_state")=="registered");
+        Require(env.GetValueKind("Path")==RegistryValueKind.String);
+        string edited=RawPath()+";"+folder;
+        env.SetValue("Path",edited,RegistryValueKind.String);
+        Require(Flag(manager.Uninstall(new()),"ok") && RawPath()==edited);
+        env.DeleteValue("Path");
+        Require(Str(manager.Install(request,source,"test"),"terminal_state")=="registered" && RawPath()==folder);
+        Require(Flag(manager.Uninstall(new()),"ok") && RawPath()==null);
+        env.SetValue("Path",new[]{external},RegistryValueKind.MultiString);
+        Require(Str(manager.Install(request,source,"test"),"terminal_state")=="unavailable");
+        Require(Flag(manager.Uninstall(new()),"ok") && env.GetValue("Path") is string[] values && values.Single()==external);
+        env.SetValue("Path","",RegistryValueKind.String);
+        Require(Str(manager.Install(request,source,"test"),"terminal_state")=="registered");
+        env.SetValue("Path",folder+";"+external,RegistryValueKind.String);
+        active=ReadObject(Path.Combine(root,"current.json"),0)!;
+        newer=manager.Stage(replacement,BinaryHash(replacement),"0.3.1",2);
+        Require(Str(manager.Activate(active,newer,false),"terminal_state")=="conflict");
+        Require(RawPath()==external && Flag(manager.Uninstall(new()),"ok") && RawPath()==external);
+        CheckLegacy(home,source,hive,userEdited:false);
+        CheckLegacy(home,source,hive,userEdited:true);
+    }
+
+    [STAThread]
+    public static int Main()
+    {
+        var stage=Directory.CreateTempSubdirectory("AA# 安装验证 ");
+        try
+        {
+            string home=stage.FullName;
+            string root=Path.Combine(home,"user","AASharp");
+            var manager=new NativeInstall(root,home);
+            var host=new Obj { ["host"]="workbuddy" };
+            string source=Path.Combine(home,"AASharp-Setup.exe");
+            File.WriteAllText(source,"mock a");
+            CheckWindows(home,source);
+            string link=Path.Combine(home,"AA#.lnk");
+            NativeInstall.CreateShortcut(link,source);
+            Require(new FileInfo(link).Length>80);
+            var first=manager.Install(host,source,"0.3.0-preview.1");
+            Require(Flag(first,"ok") && Str(first,"host_state")=="matched");
+            string installed=Str(first,"path");
+            Require(BinaryHash(installed)==BinaryHash(source));
+            Require(Flag(manager.Install(host,source,"0.3.0-preview.1"),"ok"));
+            foreach (var name in new[] { "codex","doubao" })
+                Require(Flag(manager.Install(new Obj{["host"]=name},source,"0.3.0-preview.1"),"ok"));
+            Require(Str(manager.Update(new Obj()),"code")=="UPDATE_KEY_UNAVAILABLE");
+            Reject<InvalidOperationException>(()=>manager.Install(new Obj{["host"]=home},source,"test"));
+            var skill=Path.Combine(Str(first,"host_link"),"SKILL.md");
+            string guide=File.ReadAllText(skill);
+            Require(guide.Contains("maa_setup") && guide.Contains("maa_verify") && !guide.Contains("aa#.exe") && !guide.Contains("scripts/"));
+            File.AppendAllText(skill,"local edit");
+            Require(Str(manager.Install(host,source,"0.3.0-preview.1"),"code")=="HOST_CONFLICT");
+            Require(File.ReadAllText(skill).EndsWith("local edit"));
+            string pointer=Path.Combine(root,"current.json");
+            Obj original=ReadObject(pointer,0)!;
+            File.WriteAllText(source,"mock b");
+            Require(Str(manager.Install(new Obj(),source,"0.3.1"),"code")=="VERSION_CONFLICT");
+            var newer=manager.Stage(source,BinaryHash(source),"0.3.1",2);
+            Busy=true;
+            Require(Str(manager.Activate(original,newer,false),"code")=="BUSY");
+            Busy=false;
+            Require(Str(manager.Activate(original,newer,false),"state")=="updated");
+            Require(Str(manager.Activate(original,newer,false),"code")=="TARGET_CHANGED");
+            Require(Str(manager.Update(new Obj { ["rollback"]=true }),"state")=="rolled_back");
+            Require(Str(manager.Inspect(new Obj()),"path")==installed);
+            File.AppendAllText(installed,"changed");
+            Reject<InvalidOperationException>(()=>manager.Inspect(new Obj()));
+            Reject<InvalidOperationException>(()=>manager.Install(new Obj(),source,"test"));
+            Require(File.ReadAllText(installed).EndsWith("changed"));
+            File.WriteAllText(installed,"mock a");
+            string unrelated=Path.Combine(root,"my-notes.txt");
+            File.WriteAllText(unrelated,"keep");
+            Busy=true;
+            Require(Str(manager.Uninstall(new Obj()),"code")=="BUSY");
+            Busy=false;
+            Require(Str(manager.Uninstall(new Obj()),"state")=="uninstalled");
+            Require(!File.Exists(installed) && !File.Exists(pointer) && File.Exists(unrelated) && File.Exists(skill));
+            Require(!File.Exists(Path.Combine(home,"Doubao","skills","maa-arknights-assistant","SKILL.md")));
+            Require(Str(manager.Uninstall(new Obj()),"code")=="NOT_INSTALLED");
+            CheckManifest();
+            CheckArchive(home);
+            Console.WriteLine("Native setup, legacy migration, private registry, PATH, uninstall, update/rollback, signature and MAA archive tests passed.");
+            return 0;
+        }
+        finally { stage.Delete(true); }
+    }
+}
