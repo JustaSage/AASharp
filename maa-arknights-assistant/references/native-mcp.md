@@ -1,10 +1,12 @@
 # Windows 单文件 MCP 接入
 
-Windows 0.3.0-preview.4 只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独立的 `%LOCALAPPDATA%\AASharp\state` 目录。不复用原 MAA，不复制其配置或 Profile。安装、CLI 和 MCP 均不依赖 Python。
+Windows 0.3.0-preview.5 只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独立的 `%LOCALAPPDATA%\AASharp\state` 目录。不复用原 MAA，不复制其配置或 Profile。安装、CLI 和 MCP 均不依赖 Python。
 
 从开始菜单打开 AA#。在 MAA「设置」右侧的 **AA#** 页检查「允许本机助手通过 MCP 控制 MAA」，点击「复制接入配置」，按宿主格式导入。模型通过 MCP 使用工具，无需查找程序路径、指定安装包或运行 shell 命令。
 
-以下步骤供手动接入的用户和开发者使用。将 `$exe` 设为已核验的 AA# Windows 可执行文件的完整路径。以下命令仅打印本机 MCP 配置，不修改宿主。安装器生成的配置可能指向先前已安装的版本。导入前确认输出路径指向本次 preview.4 安装的 `aa#.exe`。
+在 Windows 上，安装器会为已检测到的豆包添加技能。缺少原生连接器时，可用 `aa# call maa_setup` 和 `aa# call maa_desktop_status` 通过相同的 MCP 工具接口准备环境，无需手写 JSON-RPC。这种用法不向宿主注册服务。带参数时可用 `'{"scope":"all"}' | & $exe call maa_plan -`，输出始终为 JSON。`maa_plan` 不会扫描账号。双号日常在 `maa_start` 后扫描并逐号唤醒，可用 `expected_accounts` 限定名单。`preserve_inventory=true` 会跳过可能消耗库存交付订单的基建任务。提交后用 `maa_status {}` 核对 `workflow.id` 和每个序号的 `receipts`，不要向 `maa_status` 传入 ID。
+
+以下步骤供手动接入的用户和开发者使用。将 `$exe` 设为已核验的 AA# Windows 可执行文件的完整路径。以下命令仅打印本机 MCP 配置，不修改宿主。安装器生成的配置可能指向先前已安装的版本。导入前确认输出路径指向本次 preview.5 安装的 `aa#.exe`。
 
 ```powershell
 & $exe mcp --config

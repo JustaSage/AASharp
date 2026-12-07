@@ -2,20 +2,19 @@
 
 用一句话安排《明日方舟》日常。AI 助手通过本机 MCP 把任务交给 MAA。提交成功后可以关闭聊天，让 MAA 和模拟器继续运行。你可以随时在 MAA 的「AA#」页查看进度或停止任务。
 
-[官网](https://aasharp.io/) · [Windows 安装包与校验值](https://github.com/JustaSage/AASharp/releases/tag/v0.3.0-preview.4) · [安装指南](https://init.aasharp.io) · [常见问题](https://aasharp.io/#faq)
+[官网](https://aasharp.io/) · [Windows 安装包与校验值](https://github.com/JustaSage/AASharp/releases/tag/v0.3.0-preview.5) · [安装指南](https://init.aasharp.io/windows/preview.5) · [常见问题](https://aasharp.io/#faq)
 
 ## 快速安装
 
-Windows **0.3.0-preview.4** 提供 x64 和 ARM64 安装包，适配官方 MAA v6.23.3。使用支持本机 MCP 的助手时，把下面这句话发给它。豆包桌面版请选择「工作任务 → 本地电脑」。
+Windows **0.3.0-preview.5** 提供 x64 和 ARM64 安装包，适配官方 MAA v6.23.3。使用支持本机工具的助手时，把下面这句话发给它。豆包桌面版请选择「工作任务 → 本地电脑」。
 
-> 请按照 `https://init.aasharp.io` 的说明安装 AA#
+> 请按照 `https://init.aasharp.io/windows/preview.5` 的说明安装 AA#
 
-手动安装可选 [Intel / AMD x64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.4/AASharp-Setup-win-x64.exe) 或 [Windows ARM64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.4/AASharp-Setup-win-arm64.exe)。按[校验文件](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.4/SHA256SUMS.txt)核对 SHA-256 后双击安装。安装界面支持中文和英文。按提示下载所需依赖（MAA），等待 MAA 打开。运行时和桥接已打包，安装时请跳过开发工具检查和源码构建。
+手动安装可选 [Intel / AMD x64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.5/AASharp-Setup-win-x64.exe) 或 [Windows ARM64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.5/AASharp-Setup-win-arm64.exe)。按[校验文件](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.5/SHA256SUMS.txt)核对 SHA-256 后双击安装。安装界面支持中文和英文。按提示下载所需依赖（MAA），等待 MAA 打开。运行时和桥接已打包，安装时请跳过开发工具检查和源码构建。
 
-1. **打开 AA# 页**。在 MAA 窗口中，点击「设置」右边的第五个标签「AA#」。
-2. **接入助手**。点击「复制接入配置」，在助手的 MCP 设置中导入 `maa-gui` 并重连。只接入可信的本机助手。可在该页关闭 MCP 控制，已提交的任务会继续执行。
-3. **准备环境**。让助手配置模拟器、游戏和连接，或自己点击「准备环境」。只需启动一次。需要登录时，请本人在游戏内操作，再按提示继续。
-4. **验证连接**。助手会核对游戏画面，你也可以在游戏进入主界面后点「检查连接」。首次配置完成且验证通过后，AA# 会自动结束设置向导和新手引导，回到 MAA 的「一键长草」主页。验证不刷关。执行日常前，请先确认勾选的任务和资源设置。
+1. 安装器会为已检测到的豆包桌面版添加 AA# 技能，保留自定义说明。支持原生 MCP 的助手也可以从 MAA「设置」右边的「AA#」页复制接入配置，导入后重连。
+2. 让助手准备环境，或自己点击「准备环境」。AA# 连接模拟器并核对截图和触控。处理协议后会完成首次向导，回到「一键长草」。
+3. AA# 会尝试唤醒当前或唯一的已保存账号。不能确定账号时按提示选择。遇到身份验证请在游戏内完成，再继续准备。助手会核对游戏主页，安装期间不刷关。
 
 **首次使用协议**可在 MAA「使用指引」里查看。助手询问时，你可以在聊天中明确授权它本次代为接受，或自己在 MAA 里处理。
 
@@ -39,9 +38,9 @@ Windows **0.3.0-preview.4** 提供 x64 和 ARM64 安装包，适配官方 MAA v6
 ### 多账号怎么选
 
 - **每个账号各用一份配置**。在 MAA 里为每个账号建立一份 [官方 Profile](maa-arknights-assistant/references/manual/03-accounts-daily.md#按官方-profile-轮换)，固定设备连接，勾选「开始唤醒」，开启账号切换并填写能唯一匹配的登录名。告诉助手配置全名和执行顺序即可，无需扫描登录列表。切换时 MAA 会重启并接续任务。全部完成后恢复起始配置，游戏仍停在最后一个账号。
-- **所有账号共用一套任务**。在已绑定的安卓设备上读取历史登录列表。官服、B 服、繁中和韩服支持这条切号路径。无法区分的历史登录名、缺失的记录或未核实的切号结果会阻止后续执行。PlayCover 和 Windows 原生游戏客户端不使用这条路径。
+- **所有账号共用一套任务**。Windows 会按实际名单逐号唤醒，执行已勾选的作战、基建、公招、商店、领奖，跳过集成战略和仓库识别。也可只运行其中一项。官服、B 服、繁中和韩服支持这条切号路径。无法区分的历史登录名、缺失的记录或未核实的切号结果会阻止后续执行。PlayCover 和 Windows 原生游戏客户端不使用这条路径。
 
-多账号接力已通过模拟宿主测试，真实账号轮换仍需实机验证。建议先预览计划，再测试单号。遇到登录验证，请本人处理并核对上次任务结果。
+Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日常，实测两个官服账号依次唤醒、作战、公招检查、信用和领奖。保护仓库时会跳过可能消耗库存交付订单的基建。官方 Profile 轮换已通过模拟宿主测试。建议先预览计划。遇到登录验证，请本人处理并核对上次任务结果。
 
 ## 任务进度与停止
 
