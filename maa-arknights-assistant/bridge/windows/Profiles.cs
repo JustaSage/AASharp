@@ -56,7 +56,7 @@ internal static partial class Gui
                 var settings=Fields.GetValueOrDefault(kind,[]).Append("IsEnable").ToDictionary(k=>k,k=>Optional(item,k));
                 return new { type=kind,enabled=Enabled(item),settings,index };
             }).ToArray();
-            return new { name,snapshot=new { platform="windows",pid=Environment.ProcessId,profile=name,client,
+            return new { name,snapshot=new { platform="windows",pid=Environment.ProcessId,profile=name,client,queue_selection=1,
                 connection=pc ? "PC":"adb",address=Get(connect,"Address"),auto_detect=Get(connect,"AlwaysAutoDetect"),
                 detect_once=Get(connect,"AutoDetect"),tasks,hazards=name==current ? Hazards() : SavedHazards(gui,runtime,pc) } };
         }).ToArray();

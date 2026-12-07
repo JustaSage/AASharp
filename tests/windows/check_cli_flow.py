@@ -44,15 +44,26 @@ class Mailbox:
         if self.mode == "changed" and self.profile == name == PROFILES[0]:
             account = "123****9998"
         default = name == "默认"
-        return dict(platform="windows", pid=self.pid, idle=self.run.get("state") != "running", profile=name,
+        return dict(platform="windows", queue_selection=0 if self.mode=="old-bridge" else 1,
+                    pid=self.pid, idle=self.run.get("state") != "running", profile=name,
                     client="Official", connection="adb", address=ADDRESS, maa_dir=str(self.log.parent.parent),
                     adb=str(self.exe.with_name("adb.exe")), auto_detect=False, detect_once=False, emulator="",
                     hazards=[], logs=[], run=self.run if name == self.profile else {},
                     tasks=[task("StartUp", AccountSwitchEnabled=True, AccountName=account),
-                           task("Award", Award=True, FreeGacha=False),
-                           task("Fight", not default, StagePlan=["CE-6"], TimesLimit=3, EnableTimesLimit=True,
+                           task("Award", Award=True, FreeGacha=self.mode=="protect", Orundum=True, Mining=True,
+                                Mail=self.mode=="drift" and bool(self.requests)),
+                           task("Fight", not default or self.mode=="protect", StagePlan=["CE-6"], TimesLimit=3, EnableTimesLimit=True,
+                                UseWeeklySchedule=True, UseOptionalStage=True, UseCustomAnnihilation=True,
+                                UseExpiringMedicine=self.mode=="protect",
                                 UseStone=default or (self.mode == "cost" and name == PROFILES[1]),
-                                UseMedicine=default, UseExpireMedicineForActivity=default)])
+                                UseMedicine=default, UseExpireMedicineForActivity=default)]
+                    + ([task("Mall", Shopping=True, CreditFight=True, VisitFriends=False),
+                        task("Roguelike", StartCount=999999), task("UserDataUpdate")]
+                       if self.mode in ("daily", "old-bridge","protect") else [])
+                    + ([task("Recruit", UseExpedited=True, RefreshLevel3=True, ForceRefresh=True,
+                             Level3Choose=True, Level4Choose=True, Level5Choose=True, Level6Choose=True),
+                        task("Infrast", UsesOfDrones="Money", SendClue=True, ReceptionClueExchange=True,
+                             OriginiumShardAutoReplenishment=True, ContinueTraining=True)] if self.mode=="protect" else []))
 
     def switch_log(self, account):
         prefix = f"[2026-01-02 12:00:00.123][INF][Px{self.pid}][Tx1] "
@@ -107,7 +118,7 @@ class Mailbox:
             self.run = {}
             return dict(reply, state="restart_requested", pid=self.pid - 1, profile=self.profile)
         if action == "sync":
-            assert self.mode == "daily" and request["accounts"] == NAMES
+            assert self.mode in ("daily", "drift", "protect") and request["accounts"] == NAMES
             return dict(reply, count=len(NAMES))
         assert action == "start" and request["client"] == "Official" and request["address"] == ADDRESS
         mode = request["mode"]
@@ -117,9 +128,15 @@ class Mailbox:
                 assert request["account"] == NAMES[PROFILES.index(self.profile)]
             self.switch_log(request["account"])
         elif mode == "task":
-            assert request["task"] == "Fight" and request["overrides"] == FIGHT["overrides"]
+            assert [row["type"] for row in request["queue"]] == [request["task"]]
+            if self.mode == "protect":
+                assert request["task"] == "Fight" and request["overrides"]["Fight.StagePlan"] == ["1-7"]
+            elif request["task"] == "Award":
+                assert "overrides" not in request
+            else:
+                assert request["task"] == "Fight" and request["overrides"] == FIGHT["overrides"]
         else:
-            assert mode == "remaining" and (self.mode == "daily" or self.profile in PROFILES)
+            assert mode == "remaining" and (self.mode in ("daily","protect") or self.profile in PROFILES)
         self.run = dict(id=key, state="running" if self.mode == "hold" else "completed", evidence=[mode])
         if self.mode == "stale":
             self.run["id"] = "stale-receipt"
@@ -240,8 +257,61 @@ class Mailbox:
         assert [r["mode"] for r in self.requests] == ["switch", "task"] * 2
         assert [r["account_verification"] for r in job["receipts"][::2]] == ["current_ocr", "selected_row"]
         self.mode = "daily"
+        plan = self.call("plan", {"scope": "all"})
+        assert plan["account_scan"] == "pending_on_start" and plan["accounts_scanned"] is False
+        assert plan["wake_per_account"] and [t["type"] for t in plan["tasks"]] == ["Award","Mall"]
         assert self.run_job({"scope": "all"})["completed"] == [1, 2]
         assert [r.get("mode", r["action"]) for r in self.requests] == ["sync"] + ["switch", "remaining"] * 2
+        for req in self.requests[2::2]:
+            assert [(t["index"],t["type"]) for t in req["queue"]] == [(1,"Award"),(3,"Mall")]
+        filters = {"Mall.IsEnable":False, "Roguelike.IsEnable":False, "UserDataUpdate.IsEnable":False}
+        assert self.run_job({"scope":"all","overrides":filters})["completed"] == [1, 2]
+        for req in self.requests[2::2]:
+            assert [t["type"] for t in req["queue"]] == ["Award"] and "overrides" not in req
+        assert [t["type"] for t in self.call("plan", {"scope":"all"})["tasks"]] == ["Award","Mall"]
+        award = {"scope":"all", "task":"Award", "expected_accounts":NAMES}
+        assert self.call("plan",award)["sync"] is False
+        assert self.run_job(award)["completed"] == [1, 2]
+        assert [r["mode"] for r in self.requests] == ["switch","task"] * 2
+        for invalid in ({"Fight.IsEnable":True}, {"StartUp.IsEnable":False},
+                        {"Mall.IsEnable":False,"Mall.Shopping":False}, {"Award.IsEnable":False,"Mall.IsEnable":False}):
+            self.call("plan", {"scope":"all","overrides":invalid},success=False)
+        self.call("plan", {"scope":"all","task":"Roguelike"},success=False)
+        self.mode = "old-bridge"
+        self.call("plan", {"scope":"all"},success=False)
+        self.mode = "protect"
+        safe = {"scope":"all","stage":"1-7","preserve_inventory":True}
+        assert self.call("plan", {"scope":"all"})["missing_allow"] == ["free_gacha","medicine","stone"]
+        plan = self.call("plan",safe)
+        assert plan["missing_allow"]==[]
+        rows = {t["type"]: t["settings"] for t in plan["tasks"]}
+        assert set(rows)=={"Award","Fight","Recruit","Mall"}
+        assert rows["Fight"]["StagePlan"]==["1-7"] and rows["Mall"]["VisitFriends"] is True
+        for name,fields in [("Fight","UseMedicine UseStone UseExpiringMedicine UseExpireMedicineForActivity UseOptionalStage UseWeeklySchedule UseCustomAnnihilation"),
+                            ("Recruit","UseExpedited Level3Choose Level4Choose Level5Choose Level6Choose RefreshLevel3 ForceRefresh"),
+                            ("Mall","Shopping CreditFight"),("Award","FreeGacha Mining Orundum")]:
+            assert all(rows[name][field] is False for field in fields.split()),rows[name]
+        assert self.run_job(safe)["completed"] == [1,2]
+        for req in self.requests[2::2]:
+            restored={row["type"]:row["settings"].copy() for row in req["queue"]}
+            for key,value in req["overrides"].items():
+                kind, field = key.split(".")
+                restored[kind][field]=value
+            assert restored==rows
+        assert self.run_job(dict(safe,task="Fight"))["completed"] == [1,2]
+        for req in self.requests[1::2]:
+            assert all(k.startswith("Fight.") for k in req["overrides"])
+        for bad in ({"scope":"all","task":"Infrast","preserve_inventory":True},
+                    dict(safe,overrides={"Infrast.IsEnable":True}),
+                    dict(safe,allow=["medicine"]),dict(safe,overrides={"Mall.Shopping":True}),
+                    dict(safe,overrides={"Fight.StagePlan":["CE-6"]}),dict(safe,preserve_inventory="yes"),
+                    dict(safe,task="Award"),dict(safe,stage=""),dict(safe,scope="current"),
+                    dict(safe,overrides={"Fight.IsEnable":False}),dict(safe,stage="--help")):
+            self.call("plan",bad,success=False)
+        assert self.call("plan", {"scope":"all"})["missing_allow"] == ["free_gacha","medicine","stone"]
+        self.mode = "drift"
+        self.run_job({"scope":"all"}, "failed")
+        assert [r["action"] for r in self.requests] == ["sync"]
         self.mode = "stale"
         self.run_job(ALL, "failed")
         assert [r["mode"] for r in self.requests] == ["switch"]

@@ -398,6 +398,51 @@ internal static partial class Cli
         Console.WriteLine($"Removed official programs and verified preserved fixture data in {elapsed.Elapsed.TotalSeconds:F2}s.");
     }
 
+    static void CheckDoubaoIntegration(string stage,string source)
+    {
+        string home=Path.Combine(stage,"isolated-user");
+        var manager=new NativeInstall(Path.Combine(home,"program"),home);
+        string folder=Path.Combine(home,"Doubao","skills","maa-arknights-assistant");
+        string file=Path.Combine(folder,"SKILL.md");
+        Obj Install()=>manager.Install(new Obj(),source,"0.3.0-preview.5");
+        Require(Flag(Install(),"ok") && !Directory.Exists(Path.Combine(home,"Doubao")));
+        Directory.CreateDirectory(Path.Combine(home,"Doubao","skills"));
+        Require(Str(Install(),"doubao_skill")=="matched");
+        Require(Directory.GetFiles(folder).Length==1 && File.ReadAllText(file).Contains("call maa_desktop_status -"));
+        Require(Flag(manager.Uninstall(new Obj()),"ok") && !Directory.Exists(folder));
+
+        string PreviousGuide() => """
+            ---
+            name: maa-arknights-assistant
+            description: 通过本机 AA# 协助安装、验证和操作明日方舟 MAA 桌面版，支持日常、账号轮换、查询与停止。
+            ---
+
+            # AA# for Windows
+
+            只使用已授权的 AA# MCP 工具。缺少 MCP 连接时说明需要启用 AA# 接入，等待连接恢复。不要自行探测环境或绕过权限拒绝。
+
+            用 maa_catalog 查看可用操作，maa_docs 查询手册。安装和补齐使用 maa_setup，按返回的状态接续。只读检查用 maa_inventory、maa_verify 和 maa_doctor。安装验收不启动任务，登录由玩家本人完成。
+
+            仅在玩家明确要求任务后才用 maa_plan 预览，再对同一目标调用 maa_start。核对客户端、设备、消费权限和账号范围。仅按明确授权使用药剂、源石或仓库物品。任务中断先查 maa_status 或 maa_wait_event，禁止重复提交。玩家要求停止时用 maa_stop。不要在聊天中展示登录凭据、验证码和个人截图。
+            """ + "\n";
+
+        Directory.CreateDirectory(folder);
+        string extra=Path.Combine(folder,"personal-note.txt");
+        File.WriteAllText(extra,"keep");
+        File.WriteAllText(file,PreviousGuide().ReplaceLineEndings("\r\n"));
+        var original=File.ReadAllBytes(file);
+        FailNextCommit=true;
+        Reject<IOException>(()=>Install());
+        Require(original.SequenceEqual(File.ReadAllBytes(file)) && Directory.GetFiles(folder).Length==2);
+        Require(Str(Install(),"doubao_skill")=="matched" && File.ReadAllText(file).Contains("maa_confirm_agreement"));
+        Require(Flag(manager.Uninstall(new Obj()),"ok") && !File.Exists(file) && File.ReadAllText(extra)=="keep");
+        Require(Str(Install(),"doubao_skill")=="matched" && File.Exists(file));
+        Require(Flag(manager.Uninstall(new Obj()),"ok") && !File.Exists(file) && File.ReadAllText(extra)=="keep");
+        File.WriteAllText(file,PreviousGuide()+"user edit");
+        Require(Str(Install(),"doubao_skill")=="conflict" && File.ReadAllText(file).EndsWith("user edit"));
+        Require(Flag(manager.Uninstall(new Obj()),"ok") && File.ReadAllText(file).EndsWith("user edit"));
+    }
+
     [STAThread]
     public static int Main(string[] args)
     {
@@ -416,6 +461,7 @@ internal static partial class Cli
             string source=Path.Combine(home,"AASharp-Setup.exe");
             File.WriteAllText(source,"mock a");
             CheckWindows(home,source);
+            CheckDoubaoIntegration(home,source);
             string link=Path.Combine(home,"AA#.lnk");
             NativeInstall.CreateShortcut(link,source);
             Require(new FileInfo(link).Length>80);
@@ -430,7 +476,7 @@ internal static partial class Cli
             Reject<InvalidOperationException>(()=>manager.Install(new Obj{["host"]=home},source,"test"));
             var skill=Path.Combine(Str(first,"host_link"),"SKILL.md");
             string guide=File.ReadAllText(skill);
-            Require(guide.Contains("maa_setup") && guide.Contains("maa_verify") && !guide.Contains("aa#.exe") && !guide.Contains("scripts/"));
+            Require(guide.Contains("maa_setup") && guide.Contains("maa_verify") && guide.Contains("call maa_desktop_status -") && !guide.Contains("scripts/"));
             File.AppendAllText(skill,"local edit");
             Require(Str(manager.Install(host,source,"0.3.0-preview.1"),"code")=="HOST_CONFLICT");
             Require(File.ReadAllText(skill).EndsWith("local edit"));

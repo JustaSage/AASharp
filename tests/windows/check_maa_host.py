@@ -154,9 +154,18 @@ def check(dotnet, mock, hook, exe, root):
 
         # Both profiles use inert tasks and synthetic authentication callbacks.
         # No MCP client remains to drive either handoff or initiate a retry.
+        (ipc / "mock-hold-core-tail").touch()
         with MCP(exe, ipc, env) as mcp:
             host(mcp, proc.pid)
             key = submit(mcp, scope="profiles", profiles=["test", "夜班 / B"])
+            wait_for((ipc / "mock-core-polled-after-idle").is_file, bool)
+            # The GUI reports idle and StartUp has its completion callback, but
+            # MaaCore would reject (or pick up) the following queue prematurely.
+            pending = mcp.call("status")
+            assert pending["workflow"]["id"] == key and pending["workflow"]["state"] == "switch", pending
+            assert not pending["gui"]["idle"] and pending["gui"]["run"]["state"] == "running", pending
+            assert not pending["workflow"].get("receipts") and len(runs()) == 2, pending
+        (ipc / "mock-hold-core-tail").unlink()
         done = finished(key)
         assert done["completed"] == [1, 2] and done["target"][2] == "test", done
         assert [r["mode"] for r in done["receipts"]] == ["switch", "remaining"] * 2, done
@@ -191,6 +200,7 @@ def check(dotnet, mock, hook, exe, root):
         assert not stopped["completed"] and "hosted_handoff" not in stopped and len(runs()) == 5
         print("A stop during the acknowledged handoff prevented all successor tasks")
     finally:
+        (ipc / "mock-hold-core-tail").unlink(missing_ok=True)
         (ipc / "mock-hold-queue").unlink(missing_ok=True)
         (ipc / "mock-hold-restart").unlink(missing_ok=True)
         (ipc / "mock-profiles-end").touch()

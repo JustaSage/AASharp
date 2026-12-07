@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Version>0.3.0-preview.4</Version>
+    <Version>0.3.0-preview.5</Version>
     <DefineConstants>$(DefineConstants);MAA_HOST</DefineConstants>
     <DefineConstants Condition="'$(AASharpFixture)' == 'true'">$(DefineConstants);AASHARP_FIXTURE</DefineConstants>
     <TargetFramework>net10.0</TargetFramework>
@@ -16,6 +16,7 @@
     <Compile Include="../../cli/*.cs" Exclude="../../cli/DesktopUi.cs;../../cli/Mcp.cs" />
     <EmbeddedResource Include="../../cli/*.json;../../cli/*.ps1" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../references/manual/*.md" LogicalName="manual/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../SKILL.md" LogicalName="AA.Skill.md" />
     <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
       <_Parameter1>windows</_Parameter1>
     </AssemblyAttribute>

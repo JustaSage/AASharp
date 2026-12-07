@@ -117,6 +117,19 @@ with tempfile.TemporaryDirectory(prefix='GUI hook ') as d:
         for value in (False,True):
             assert a.dispatch('configure',{'changes':{'Award.IsEnable':value}})['ok']
             assert a.rpc('status')['tasks'][1]['enabled']==value
+        snap=a.rpc("status")
+        assert snap["queue_selection"]==1
+        award=snap["tasks"][1]
+        for changed in ([award, award], [dict(award, index=0)], [dict(award, settings={})], []):
+            try: a.rpc("start",mode="daily",queue=changed)
+            except ValueError: pass
+            else: raise AssertionError("stale or ambiguous queue accepted")
+        receipt=a.rpc("start",mode="daily",queue=[award])
+        for _ in range(25):
+            filtered=a.rpc("status")
+            if filtered["idle"]: break
+        assert filtered["run"]["id"]==receipt["id"] and filtered["run"]["evidence"]==["Award:Completed"]
+        assert [t["settings"] for t in filtered["tasks"]]==[t["settings"] for t in snap["tasks"]]
         all_names=['135****1234','135****2345']
         assert len(a.rpc('sync',accounts=all_names)['created'])==2
         assert not a.rpc('sync',accounts=all_names)['created']

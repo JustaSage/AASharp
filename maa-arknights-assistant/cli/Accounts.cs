@@ -93,7 +93,7 @@ internal static partial class Cli
         Require(Int(receipt, "count", -1) == names.Length, "GUI 未确认完整账号数量");
     }
 
-    static Obj Scan(Obj gui, Action? cancel = null, bool prepareSwitch = false)
+    static Obj Scan(Obj gui, Action? cancel = null, bool prepareSwitch = false, bool setupOnly = false)
     {
         string client = Str(gui, "client");
         Require(SupportsAccounts(client), "此客户端不支持切号");
@@ -130,8 +130,15 @@ internal static partial class Cli
         var device = new AccountReader.Device(adb, address, client, Str(gui, "maa_dir"), () => Guard(), Capture);
         try
         {
-            device.EnsureGame(launch: true);
-            var result = AccountReader.ScanList(client, device.Page, device.Act, prepareSwitch, Thread.Sleep);
+            device.EnsureGame(launch: !setupOnly);
+            AccountReader.Observation ReadPage()
+            {
+                var page = device.Page();
+                if (setupOnly && page.Step is not ("" or "进入标题页" or "账号管理" or "帳號管理" or "展开账号列表" or "展开登录记录"))
+                    throw new InvalidOperationException("游戏已离开登录页，未返回标题或切换账号");
+                return page;
+            }
+            var result = AccountReader.ScanList(client, ReadPage, device.Act, prepareSwitch, Thread.Sleep, setupOnly:setupOnly);
             Guard();
             return result;
         }
@@ -145,7 +152,7 @@ internal static partial class Cli
                 ["source"] = "", ["pages"] = 0, ["reason"] = reason,
                 ["guidance"] = "账号管理列表已展开时保留现场，按失败原因核对历史行。列表上方的当前账号栏可与历史行显示同一登录名。未确认列表完整前不要同步或执行全账号任务。遇到登录、验证或删除提示应停止。" };
             if (ex is AccountReader.SensitivePageException) result["sensitive"] = true;
-            else if (device.Diagnostic is { } png)
+            else if (!setupOnly && device.Diagnostic is { } png)
             {
                 try
                 {

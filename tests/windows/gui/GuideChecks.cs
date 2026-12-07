@@ -54,6 +54,8 @@ internal static class GuideChecks {
         void Set(string key,object value)=>cli.GetField(key,flags).SetValue(null,value);
         bool Confirm(JsonObject input)=>((JsonObject)cli.GetMethod("ConfirmAgreement",flags)
             .Invoke(null,[input]))["ok"].GetValue<bool>();
+        bool ConfirmViaHost(JsonObject input)=>((JsonObject)cli.GetMethod("ReceiveDesktop",flags)
+            .Invoke(null,["confirm_agreement",input]))["ok"].GetValue<bool>();
         void Pending() {
             var target=Activator.CreateInstance(gui.GetNestedType("GuideTarget",BindingFlags.NonPublic),
                 ["test","Official","127.0.0.1:12345","adb.exe",""]);
@@ -66,12 +68,12 @@ internal static class GuideChecks {
         Check(!Confirm(yes));
         Pending();
         Check(!Confirm(new()) && !Confirm(new() {["accept"]="true"}));
-        Check(Confirm(new() {["accept"]=false}) && !Confirm(yes));
+        Check(ConfirmViaHost(new() {["accept"]=false}) && !Confirm(yes));
         Pending(); Set("AllowMcp",false); Check(!Confirm(yes));
         Pending(); ConfigFactory.CurrentConfig.ConnectSettings.AutoDetect=true;
         Check(!Confirm(yes)); ConfigFactory.CurrentConfig.ConnectSettings.AutoDetect=false;
         Check(settings.LinkClicks==0 && settings.GuideStepIndex==1);
-        Pending(); Check(Confirm(yes) && !Confirm(yes));
+        Pending(); Check(ConfirmViaHost(yes) && !ConfirmViaHost(yes));
         Check(settings.LinkClicks==1 && settings.GuideStepIndex==2);
         Console.WriteLine("Agreement missing, malformed, declined, revoked, changed device and single use passed");
         root.ActiveItem=settings;

@@ -145,13 +145,22 @@ class InstallBridgeTest(unittest.TestCase):
         self.assertFalse(self.launch.exists())
         self.assertFalse(self.release.exists())
 
-    def test_cli_builds_before_binding_linking_and_provisioning(self):
+    def test_internal_bridge_build_can_retry_after_missing_sdk(self):
+        self.m.build = mock.Mock(side_effect=FileNotFoundError("missing SDK"))
+        with self.assertRaisesRegex(updater.UpdateError, "--dotnet"):
+            self.ensure()
+        self.assertFalse(self.launch.exists())
+        self.assertFalse(self.release.exists())
+        self.m.build = self.compile
+        self.assertEqual(self.ensure()["state"], "built")
+
+    def test_legacy_windows_cli_redirects_before_build_binding_or_linking(self):
         target = self.root / "host" / updater.SKILL
         target.mkdir(parents=True)
         (target / "old").write_bytes(b"keep")
         argv = ["updater", "install", "--target", str(target), "--dotnet", "sdk", "--build-windows"]
         with (mock.patch.object(sys, "platform", "win32"), mock.patch.object(sys, "argv", argv),
-              mock.patch.object(updater, "ManagedInstall", return_value=self.m),
+              mock.patch.object(updater, "ManagedInstall", return_value=self.m) as manager,
               mock.patch.object(self.m, "remember_sdk", return_value="sdk") as sdk,
               mock.patch("maa_install_binding.bind_for_install", return_value={}) as bind,
               mock.patch("maa_install_link.link_skill", return_value=target) as link,
@@ -159,16 +168,18 @@ class InstallBridgeTest(unittest.TestCase):
             self.m.build = mock.Mock(side_effect=FileNotFoundError("missing SDK"))
             with contextlib.redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(updater.main(), 1)
-            self.assertIn("--dotnet", json.loads(output.getvalue())["error"])
-            sdk.assert_called_once_with("sdk")
+            result = json.loads(output.getvalue())
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["code"], "USE_WINDOWS_INSTALLER")
+            self.assertEqual(result["state"], "windows_installer_required")
+            self.assertEqual(result["next_action"], "read_install_guide")
+            self.assertEqual(Path(result["guide"]), Path(__file__).resolve().parents[1] / "INSTALL.md")
+            manager.assert_not_called()
+            self.m.build.assert_not_called()
+            sdk.assert_not_called()
             bind.assert_not_called()
             link.assert_not_called()
             cli.assert_not_called()
             self.assertEqual((target / "old").read_bytes(), b"keep")
-            self.m.build = self.compile
-            link.side_effect = lambda *_: self.launch.read_bytes()
-            with contextlib.redirect_stdout(io.StringIO()) as output:
-                self.assertEqual(updater.main(), 0)
-            self.assertEqual(json.loads(output.getvalue())["windows_bridge"]["state"], "built")
-            link.assert_called_once_with(self.m.skill, target)
-            cli.assert_called_once()
+            self.assertFalse(self.launch.exists())
+            self.assertFalse(self.release.exists())

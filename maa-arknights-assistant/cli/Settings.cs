@@ -23,9 +23,12 @@ internal static partial class Cli
         foreach (var (key,v) in changes)
         {
             var pair=key.Split('.');
-            Require(pair.Length==2 && Tasks.Contains(pair[0]) && pair[1]!="","请用 任务类型.属性名 格式");
+            Require(pair.Length==2 && (Tasks.Contains(pair[0]) || (temporary && key=="UserDataUpdate.IsEnable"))
+                && pair[1]!="","请用 任务类型.属性名 格式");
             var field=pair[1];
-            Require(!temporary || field is not ("IsEnable" or "AccountSwitchEnabled" or "AccountName"),"临时覆盖不可修改队列或切号");
+            Require(!temporary || field is not ("AccountSwitchEnabled" or "AccountName"),"临时覆盖不可修改切号设置");
+            Require(!temporary || field!="IsEnable" || v?.GetValueKind()==JsonValueKind.False,
+                "临时队列只能用 IsEnable=false 排除任务。运行未勾选的单项请指定 task");
             bool valid;
             if (BooleanSettings.Contains(field)) valid=v is JsonValue b && b.TryGetValue<bool>(out _);
             else if (NumberSettings.TryGetValue(field,out var bounds))

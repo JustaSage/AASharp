@@ -117,6 +117,11 @@ internal static partial class Cli
         int reads=0;
         var list=AccountReader.ScanList("Official",()=>++reads==7?collapsed:roster,(s,_)=>actions.Add(s),true,_=>{},2);
         Check(JsonNode.DeepEquals(list["accounts"],new Arr(A,B)) && actions.SequenceEqual(["up","up","down","down","tap"]),"header and verified collapse");
+        Check(!list.ContainsKey("current_index"),"regular scans should not expose setup details");
+        int SetupIndex(AccountReader.Observation page) => Int(AccountReader.ScanList("Official",
+            ()=>page with { Scroll=false },(_,_)=>throw new Exception("unexpected action"),false,_=>{},setupOnly:true),"current_index",-2);
+        Check(SetupIndex(roster)==0 && SetupIndex(roster with { Current=[B] })==1,"prefer verified current over first history row");
+        Check(SetupIndex(Native(A,B))==-1 && SetupIndex(Native(A))==0,"require selection for ambiguous history");
         Reject(()=>AccountReader.ScanList("Official",()=>Visual(Dialog(A)),(_,_)=>{},false,_=>{}));
         var damaged=Dialog();
         damaged["lines"]![1]=Line("123““1001",550,411);

@@ -57,6 +57,7 @@ internal static partial class Cli
         using var lease = Lock();
         Require(!Active(), "已有任务未结束，请检查 status");
         var gui = Connected(true, true);
+        p = ExpandDailyOptions(gui, p);
         Obj? pins = null;
         Obj preview;
         if (Str(p, "scope") == "profiles") (preview, pins) = ProfilePlan(gui, p);
@@ -77,6 +78,7 @@ internal static partial class Cli
             ["completed"] = new Arr(), ["target"] = Identity(gui), ["request"] = request,
             ["worker_protocol"] = 1, ["updates"] = updates.DeepClone(), ["created"] = Now() };
         if (pins != null) job["profile_pins"] = pins;
+        else job["queue_pin"] = Pin(CanonicalPlan(preview["tasks"])!);
         if (request.Remove("expected_accounts"))
             job["roster_pin"] = RosterPin(p["expected_accounts"], Str(gui, "client"));
         Atomic(Job, job);
@@ -193,7 +195,13 @@ internal static partial class Cli
                 Require(Str(job["profile_pins"], Str(gui, "profile")) == spec.Pin, "配置或登录名自提交后发生了变化");
                 CheckPlan(gui, spec.Row);
             }
-            else CheckPlan(gui, Plan(gui, p));
+            else
+            {
+                var current = Plan(gui, p);
+                Require(Str(job,"queue_pin") == Pin(CanonicalPlan(current["tasks"])!),
+                    "待执行任务或参数与提交时不一致，已停止后续操作");
+                CheckPlan(gui, current);
+            }
             return gui;
         }
         void Run(string mode, string? account = null)
@@ -205,7 +213,40 @@ internal static partial class Cli
                 ["address"] = Str(gui, "address") };
             if (account != null) args["account"] = account;
             if (mode == "task") args["task"] = Str(p, "task");
-            if (mode != "switch" && p["overrides"] != null) args["overrides"] = p["overrides"]!.DeepClone();
+            if (mode != "switch")
+            {
+                var changes = p["overrides"] as Obj;
+                var edits = changes?.DeepClone().AsObject() ?? new Obj();
+                bool windows = Str(gui, "platform") == "windows";
+                if (windows)
+                {
+                    // LinkStartWithTasks accepts a subset. Never toggle and save excluded
+                    // checkboxes, even temporarily, while the asynchronous run is active.
+                    foreach (var key in edits.Select(e=>e.Key).Where(k=>k.EndsWith(".IsEnable",StringComparison.Ordinal)).ToArray())
+                        edits.Remove(key);
+                    if (Int(gui, "queue_selection") == 1)
+                    {
+                        var queue = new Arr();
+                        foreach (var (row, index) in TaskRows(gui).Select((r, i) => (r, i)))
+                        {
+                            var kind = Str(row, "type");
+                            if ((mode == "remaining" && kind == "StartUp") ||
+                                !SelectedForRun(row, scope, Str(p, "task"), changes)) continue;
+                            queue.Add(new Obj { ["index"] = index, ["type"] = kind,
+                                ["settings"] = row["settings"]!.DeepClone() });
+                        }
+                        args["queue"] = queue;
+                    }
+                }
+                else if (scope == "all")
+                {
+                    // The macOS bridge applies overrides on a value-copy of the list.
+                    foreach (var row in TaskRows(gui))
+                        if (Flag(row, "enabled") && Str(row, "type") != "StartUp" && !DailyTask(Str(row,"type")))
+                            edits[Str(row,"type") + ".IsEnable"] = false;
+                }
+                if (edits.Count != 0) args["overrides"] = edits;
+            }
             Update(mode);
             Cancel();
             var proof = mode == "switch" ? new SwitchProof(gui, account!) : null;
@@ -303,7 +344,8 @@ internal static partial class Cli
                     var selected = Check();
                     ValidateBoundDevice(selected, Cancel);
                     Run("switch", Wake(selected));
-                    if (selected["tasks"]!.AsArray().Any(t => Flag(t, "enabled") && Str(t, "type") != "StartUp"))
+                    if (TaskRows(selected).Any(t => Str(t, "type") != "StartUp" &&
+                        SelectedForRun(t, scope, "", p["overrides"] as Obj)))
                         Run("remaining");
                     completed.Add(index);
                     Update("preparing");

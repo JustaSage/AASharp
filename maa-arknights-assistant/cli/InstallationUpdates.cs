@@ -85,7 +85,8 @@ internal static partial class Cli
             if (Active()) return InstallFailure("BUSY","请等待当前工作流结束");
             if (rollback) candidate["sequence"] = Sequence(active);
             candidate["previous"] = Previous(active);
-            Publish(candidate,active);
+            if (rollback) Publish(candidate,active);
+            else PublishWithGuide(candidate,active);
             var result = Describe(candidate,"",rollback ? "rolled_back" : "updated");
             result["restart_required"] = true;
             return result;

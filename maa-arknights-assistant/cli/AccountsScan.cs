@@ -58,7 +58,7 @@ internal static partial class Cli
         }
 
         internal static Obj ScanList(string client, Func<Observation> read, Action<string, Box> act,
-            bool prepareSwitch, Action<int> wait, int maxPages = 22)
+            bool prepareSwitch, Action<int> wait, int maxPages = 22, bool setupOnly = false)
         {
             var page = Navigate(read, act, wait);
             var first = page;
@@ -123,8 +123,13 @@ internal static partial class Cli
                 if (after.Sensitive) throw new SensitivePageException("收起列表后出现验证提示");
                 Require(after.Step == "展开账号列表" && after.Source == first.Source, "未确认历史列表已收起，未开始切号");
             }
-            return new Obj { ["ok"] = true, ["complete"] = true, ["accounts"] = roster, ["selectors"] = AccountStrings(selectors),
+            var result = new Obj { ["ok"] = true, ["complete"] = true, ["accounts"] = roster, ["selectors"] = AccountStrings(selectors),
                 ["source"] = first.Source, ["pages"] = pages, ["reason"] = "" };
+            // The first history row is not necessarily the selected account.
+            // Only an observed, stable header (or a single choice) proves which one to wake.
+            if (setupOnly)
+                result["current_index"] = first.Current is [var current] ? Array.IndexOf(rows,current) : rows.Length==1 ? 0 : -1;
+            return result;
         }
     }
 }

@@ -94,7 +94,8 @@ internal static partial class Cli
         {
             if (SetupStatus!=null) {
                 var brief=new Obj();
-                foreach(var k in new[]{"ok","id","code","state","stage","next_action","requires_user","retryable","message","guide"})
+                foreach(var k in new[]{"ok","id","code","state","stage","next_action","requires_user","retryable","message","guide",
+                    "screen","capture","account_count","wake","mode","client","provider","index","live_bridge"})
                     if (SetupStatus.ContainsKey(k)) brief[k]=SetupStatus[k]?.DeepClone();
                 result["setup"]=brief;
             }
@@ -125,6 +126,18 @@ internal static partial class Cli
         if (action is "setup" or "start" or "connect" or "repair" or "configure" or "accounts" or "plan" or "profiles")
             return CallHost(action,p,true);
         if (action is "desktop-status" or "verify" or "confirm_agreement") return DesktopRequest(action,p);
+        // These operations observe the MAA instance that owns the job. The MCP
+        // client must not need write access to the host's file mailbox for a read.
+        if (action is "settings" or "status" or "doctor" or "diagnose" or "updates" or
+            "capture" or "capture_test" or "screenshot" or "wait_event" or "stop")
+        {
+            var answer=DesktopRequest(action,p);
+            if (Str(answer,"code")!="DESKTOP_REQUIRED") return answer;
+            // A detached profile transition may temporarily have no live host.
+            // Offline diagnostics and cancellation still work for local clients.
+            if (!FixtureBuild && action is not ("status" or "doctor" or "stop" or "wait_event"))
+                return answer;
+        }
         if (action is "shutdown" or "stop")
         {
             var status=DesktopRequest("desktop-status",new());
@@ -148,7 +161,7 @@ internal static partial class Cli
         if (!launch || Str(result,"code")!="DESKTOP_REQUIRED") return result;
         // The first connection did not reach a server. Never retry an ambiguous receipt.
         if (action=="setup") {
-            var ready=EnsureMaa(true);
+            var ready=EnsureMaa(true,Str(p,"offline_maa") is {Length:>0} local ? local : null);
             if (!Flag(ready,"ok")) return ready;
         }
         var gui=Connected(launch:true,skipAutoRun:true);
@@ -174,8 +187,17 @@ internal static partial class Cli
 #endif
         switch(action)
         {
-            case "setup": Options(p,"client","index","resume"); return QueueSetup(p);
-            case "verify": Options(p); break;
+            case "status":
+                var status=Invoke(action,p);
+                if (DesktopStatus()["setup"] is Obj setup) status["setup"]=setup.DeepClone();
+                return status;
+            case "wait_event":
+                Require(Int(p,"timeout",20) is >=0 and <=1,"请通过 MCP 客户端分段等待");
+                return Invoke(action,p);
+            case "settings": case "doctor": case "diagnose": case "updates": return Invoke(action,p);
+            case "capture": case "capture_test": case "screenshot": break;
+            case "setup": SetupOptions(p); return QueueSetup(p);
+            case "verify": Options(p,"host"); break;
             case "connect": Options(p,"client","index"); break;
             case "start": case "configure": case "accounts": case "repair": case "plan": case "profiles": case "stop": break;
             default: return Problem("UNKNOWN_ACTION","不支持此操作");
@@ -244,6 +266,8 @@ internal static partial class Cli
                 using var deadline=CancellationTokenSource.CreateLinkedTokenSource(stop);
                 deadline.CancelAfter(5000);
                 var request=await ReceivePacket(pipe,135168,deadline.Token);
+                // The read deadline must not expire during a slow OCR / emulator operation.
+                deadline.CancelAfter(Timeout.Infinite);
                 string id=Str(request,"id");
                 Require(Int(request,"version")==1 && Guid.TryParseExact(id,"N",out _),"无效的请求");
                 Obj result;

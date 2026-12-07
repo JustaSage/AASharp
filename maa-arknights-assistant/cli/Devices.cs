@@ -111,7 +111,7 @@ internal static partial class Cli
         Require(!Active(),"多步任务执行中，不能请求截图");
         var png=CaptureFrame(Connected());
         var result=new Obj{["ok"]=true,["source"]="MaaCore",["width"]=PngInt(png,16),["height"]=PngInt(png,20)};
-        if (Environment.GetEnvironmentVariable("MAA_SKILL_MCP_CALL")=="1") result["png"]=Convert.ToBase64String(png);
+        if (InMaaHost || Environment.GetEnvironmentVariable("MAA_SKILL_MCP_CALL")=="1") result["png"]=Convert.ToBase64String(png);
         else
         {
             string path=Path.Combine(Dir,"screen-"+Guid.NewGuid().ToString("N")+".png");

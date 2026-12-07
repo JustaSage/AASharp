@@ -73,22 +73,41 @@ internal static partial class Cli
             return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         }
 
-        // Keep this entry static across releases. A user may have edited it.
-        // Inspect compares bytes and never silently resets an existing skill.
-        static string Guide() => """
-            ---
-            name: maa-arknights-assistant
-            description: 通过本机 AA# 协助安装、验证和操作明日方舟 MAA 桌面版，支持日常、账号轮换、查询与停止。
-            ---
+        // The same standalone document ships in the installer and in the repository.
+        static readonly Lazy<string> Guide = new(() =>
+        {
+            using var stream = typeof(Cli).Assembly.GetManifestResourceStream("AA.Skill.md")
+                ?? throw new InvalidDataException("缺少 AA# 技能说明");
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            return reader.ReadToEnd().ReplaceLineEndings("\n");
+        });
 
-            # AA# for Windows
+        static string GuideState(byte[] bytes)
+        {
+            // Git checkouts may have CRLF. Only accept exact known releases, never a name or a prefix.
+            string text = Encoding.UTF8.GetString(bytes).Replace("\r\n", "\n");
+            if (text == Guide.Value) return "matched";
+            return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text))) switch
+            {
+                "32c2381dedbe7b1ddf5f3909163ae693384115e6bdb0a20e3c7a2b199882a3f6" or // embedded previews 1–4
+                "49894b2ad09ed29aee2be0051a78f5adae9a66b73f03871dc1f4044eeae30b51" or // a6d8ac4
+                "8f501900982d60604b918267eeb8653eb650942489f5ef4b86a1aef594229f53" or // e54add7
+                "9a7e21e6ffc40d47ca2c3440966d8b3ba0abc28cee833849a6304f0c336df926" or // 2160fe3
+                "7f07f5513c89d4458e1bfefed9ecaf7eeec232de1be6f69fa48fe71549b63f90" or // 0162acc
+                "4a4ad28e682169f46473d745894d3b2e03c8a750a604610c7dc3ee704166adc0" or // a9db74e
+                "511f0980e4357f30dd90b5cc88a2f066ab70ad02371eabb38ba6092cb44f5056" or // d201f1d
+                "7bf5801a0c1dd32282d2d65fea61e8c8d1ccb679f8166c59148a69939e78c8c7" => "official_previous",
+                _ => "conflict"
+            };
+        }
 
-            只使用已授权的 AA# MCP 工具。缺少 MCP 连接时说明需要启用 AA# 接入，等待连接恢复。不要自行探测环境或绕过权限拒绝。
-
-            用 maa_catalog 查看可用操作，maa_docs 查询手册。安装和补齐使用 maa_setup，按返回的状态接续。只读检查用 maa_inventory、maa_verify 和 maa_doctor。安装验收不启动任务，登录由玩家本人完成。
-
-            仅在玩家明确要求任务后才用 maa_plan 预览，再对同一目标调用 maa_start。核对客户端、设备、消费权限和账号范围。仅按明确授权使用药剂、源石或仓库物品。任务中断先查 maa_status 或 maa_wait_event，禁止重复提交。玩家要求停止时用 maa_stop。不要在聊天中展示登录凭据、验证码和个人截图。
-            """ + "\n";
+        string DesktopSkill()
+        {
+            string folder = Path.Combine(home,"Doubao");
+            return Directory.Exists(folder) && IsRegularLocal(folder) &&
+                (Directory.Exists(Path.Combine(folder,"skills")) || Directory.Exists(Path.Combine(folder,"chats")))
+                ? Path.Combine(folder,"skills",Skill) : "";
+        }
 
         string CheckHost(string host)
         {
@@ -104,8 +123,12 @@ internal static partial class Cli
             if (!IsRegularLocal(host) || File.Exists(host)) return "conflict";
             if (!folder.Exists) return "missing";
             string file = Path.Combine(host, "SKILL.md");
-            return IsRegularLocal(file) && File.Exists(file) && new FileInfo(file).Length <= 16384 &&
-                File.ReadAllBytes(file).AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(Guide())) ? "matched" : "conflict";
+            // Uninstall removes only our guide. An older source-based install can still
+            // have scripts or user notes in the same directory. Never replace those.
+            if (IsRegularLocal(file) && !Path.Exists(file) && SamePath(host,DesktopSkill()))
+                return "missing_guide";
+            return IsRegularLocal(file) && File.Exists(file) && new FileInfo(file).Length <= 16384
+                ? GuideState(File.ReadAllBytes(file)) : "conflict";
         }
 
         void AddHost(string host)
@@ -115,7 +138,7 @@ internal static partial class Cli
             var stage = Directory.CreateDirectory(Path.Combine(parent, ".aa-stage-" + Guid.NewGuid().ToString("N")));
             try
             {
-                File.WriteAllText(Path.Combine(stage.FullName, "SKILL.md"), Guide(), new UTF8Encoding(false));
+                File.WriteAllText(Path.Combine(stage.FullName, "SKILL.md"), Guide.Value, new UTF8Encoding(false));
                 Require(CheckHost(host) == "missing", "宿主目录已变化，保留原文件");
                 Directory.Move(stage.FullName, host);
             }
@@ -188,21 +211,62 @@ internal static partial class Cli
                 return InstallFailure("VERSION_CONFLICT","已存在其他版本，请用当前版本的 self-update 检查更新，未覆盖现有安装");
             var before = active?.DeepClone().AsObject();
             active ??= Stage(source, hash, version, BuildSequence);
-            bool createHost = CheckHost(host) == "missing";
-            if (createHost)
+            string integration = PublishWithGuide(active,before,host,Flag(p,"terminal"),Flag(p,"migrate"));
+            var result = Describe(active,host,"installed");
+            if (host.Length==0) result["doubao_skill"] = integration;
+            return result;
+        }
+
+        string PublishWithGuide(Obj record,Obj? prior,string requested="",bool terminal=false,bool migrate=false)
+        {
+            string host = requested.Length>0 ? requested : DesktopSkill();
+            string state = CheckHost(host);
+            if (requested.Length>0) Require(state!="conflict","宿主目录已变化，保留原文件");
+            string file = Path.Combine(host,"SKILL.md");
+            string stage = file+"."+Guid.NewGuid().ToString("N")+".tmp";
+            string backup = stage+".bak";
+            bool created=false,replaced=false,committed=false;
+            try
             {
-                AddHost(host);
-                active["hosts"] ??= new Arr();
-                var hosts = active["hosts"]!.AsArray();
-                if (!hosts.Any(h => SamePath(h!.GetValue<string>(),host))) hosts.Add(host);
+                if (state=="missing")
+                {
+                    AddHost(host);
+                    created=true;
+                }
+                else if (state is "official_previous" or "missing_guide")
+                {
+                    // Full repository copies can contain user files. Only replace SKILL.md.
+                    File.WriteAllText(stage,Guide.Value,new UTF8Encoding(false));
+                    Require(CheckHost(host)==state,"技能说明已被修改，保留原文件");
+                    if (state=="missing_guide")
+                    {
+                        File.Move(stage,file);
+                        created=true;
+                    }
+                    else
+                    {
+                        File.Replace(stage,file,backup);
+                        replaced=true;
+                        Require(GuideState(File.ReadAllBytes(backup))==state,"技能说明已被修改，保留原文件");
+                    }
+                }
+                if (created || replaced || state=="matched")
+                {
+                    record["hosts"] ??= prior?["hosts"]?.DeepClone() ?? new Arr();
+                    var hosts=record["hosts"]!.AsArray();
+                    if (!hosts.Any(h=>SamePath(h!.GetValue<string>(),host))) hosts.Add(host);
+                }
+                Publish(record,prior,terminal,migrate);
+                committed=true;
+                return created || replaced ? "matched" : state;
             }
-            try { Publish(active,before,Flag(p,"terminal"),Flag(p,"migrate")); }
-            catch
+            finally
             {
-                if (createHost && CheckHost(host) == "matched") RemoveHost(host);
-                throw;
+                if (created && !committed) RemoveHost(host);
+                if (replaced && !committed && CheckHost(host)=="matched") File.Replace(backup,file,null);
+                if (replaced && committed) File.Delete(backup);
+                if (state is "official_previous" or "missing_guide" && File.Exists(stage)) File.Delete(stage);
             }
-            return Describe(active, host, "installed");
         }
 
         internal Obj Stage(string source, string digest, string version, long sequence)

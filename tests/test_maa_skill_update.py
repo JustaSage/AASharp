@@ -432,6 +432,19 @@ class ManagedSkillTest(unittest.TestCase):
         with self.assertRaises(updater.UpdateError):
             other._build("project","output")
 
+    def test_stale_windows_install_stops_before_any_legacy_action(self):
+        for flags in ([], ["--build-windows", "--target", str(self.tmp / "ignored")]):
+            out = io.StringIO()
+            with mock.patch.object(updater, "sys", types.SimpleNamespace(platform="win32")), \
+                 mock.patch.object(sys, "argv", ["maa_skill_update.py", "install", *flags]), \
+                 mock.patch.object(updater, "ManagedInstall") as manager, contextlib.redirect_stdout(out):
+                self.assertEqual(updater.main(), 1)
+                manager.assert_not_called()
+            result = json.loads(out.getvalue())
+            self.assertEqual(result["code"], "USE_WINDOWS_INSTALLER")
+            self.assertEqual(Path(result["guide"]), SCRIPTS.parents[1] / "INSTALL.md")
+            self.assertFalse((self.tmp / "ignored").exists())
+
     def test_cli_auto_respects_scope_and_interval_and_install_passes_app(self):
         def run(args):
             out=io.StringIO()
@@ -445,7 +458,8 @@ class ManagedSkillTest(unittest.TestCase):
             with mock.patch.object(self.manager,"git",side_effect=AssertionError("auto must respect 24h")):
                 self.assertEqual(run(["auto"])["state"],"cached")
             bind=mock.Mock(return_value={"state":"pending"})
-            with mock.patch.dict(sys.modules,{"maa_install_binding":types.SimpleNamespace(bind_for_install=bind)}):
+            with mock.patch.object(updater,"sys",types.SimpleNamespace(platform="darwin")), \
+                 mock.patch.dict(sys.modules,{"maa_install_binding":types.SimpleNamespace(bind_for_install=bind)}):
                 result = run(["install","--app","explicit-app","--bin-dir",str(self.tmp / "cli")])
                 self.assertEqual(result["app_registration"]["state"],"pending")
                 self.assertEqual(result["cli"]["state"],"installed")

@@ -8,10 +8,14 @@ internal static partial class Cli
 
           aa#                 Open MAA with AA#
           aa# setup           Set up MAA and the emulator
+          aa# setup --resume  Continue after a prompt
+          aa# verify          Check the game screen
+          aa# desktop-status  Check setup progress
           aa# plan            Preview the current task list
           aa# status          Check connection and progress
           aa# start           Run the current MAA task list
           aa# stop            Stop the current run
+          aa# call maa_status Call an MCP tool once and print JSON
         """;
 
     static Obj OpenMaa()
@@ -58,6 +62,10 @@ internal static partial class Cli
             "CANCELLED"=>"Cancelled.",
             "INVALID_ARGUMENT" or "INVALID_JSON"=>"Invalid arguments. Run aa# help.",
             "GAME_LOGIN_REQUIRED"=>"Sign in to Arknights in the emulator.",
+            "GAME_WAKE_AVAILABLE"=>"A saved game account may be available. Run aa# setup.",
+            "GAME_WAKE_UNVERIFIED"=>"Could not confirm that the game reached the home screen. Check the emulator.",
+            "ACCOUNT_SELECTION_REQUIRED"=>"Choose a saved account in the game, then resume setup.",
+            "MAA_AGREEMENT_REQUIRED"=>"Review the MAA agreement in the app before continuing.",
             "GAME_MISSING"=>"Install Arknights in the selected emulator.",
             "MUMU_NOT_FOUND" or "NO_INSTANCES"=>"No MuMu instance found. Check the emulator in AA#.",
             "SELECTION_REQUIRED" or "MANAGER_SELECTION_REQUIRED"=>"Select a MuMu instance in AA#.",
@@ -118,10 +126,12 @@ internal static partial class Cli
             "install" when Str(r,"state")=="updated"=>"AA# updated. Run aa# to open MAA.",
             "install" when Str(r,"state")=="current"=>"AA# is up to date.",
             "install"=>"AA# installed. Open it from the Start menu.",
+            "desktop-status" when r["setup"] is Obj setup=>Human("setup",setup),
             "desktop-status"=>Flag(r,"authorized")?"MAA is hosting AA#. MCP control is on.":"MAA is hosting AA#. MCP control is off.",
             "inventory"=>$"AA# {BuildVersion.Split('+')[0]} | Private MAA: {StateName(Str(r["maa"],"state"))}\n"+Instances(r["emulators"]),
             "emulators"=>Instances(r),
             "connect"=>"Emulator connected. No tasks started.",
+            "setup" or "verify" when Str(r,"state")=="preparing"=>"Setting up MAA. Run aa# desktop-status to check progress.",
             "setup" or "verify" when Str(r,"state")=="verified"=>"MAA connected. Arknights home screen verified.",
             "profiles"=>$"MAA profiles: {(r["profiles"] as Arr)?.Count ?? 0}.",
             "start"=>"Queued. Run aa# status to check progress.",

@@ -15,6 +15,7 @@
     <Using Remove="System.Windows.Forms;System.Drawing" />
     <!-- Compile the same CLI, except the production Windows user registration. -->
     <Compile Include="$(CliSource)/*.cs" Exclude="$(CliSource)/Registration.cs" />
+    <EmbeddedResource Include="$(CliSource)/../SKILL.md" LogicalName="AA.Skill.md" />
     <EmbeddedResource Include="$(CliSource)/*.json;$(CliSource)/*.ps1" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

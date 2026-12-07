@@ -5,7 +5,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>aa#</AssemblyName>
     <Product>AA#</Product>
-    <Version>0.3.0-preview.4</Version>
+    <Version>0.3.0-preview.5</Version>
     <UseWindowsForms>true</UseWindowsForms>
     <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
     <RootNamespace>AASharp</RootNamespace>
@@ -27,6 +27,7 @@
     <ProjectReference Include="../bridge/windows/MaaGuiBridge.csproj" ReferenceOutputAssembly="false" Private="false" />
     <EmbeddedResource Include="../bridge/windows/bin/$(Configuration)/net10.0/MaaGuiBridge.dll" LogicalName="MaaGuiBridge.dll" />
     <EmbeddedResource Include="../references/manual/*.md" LogicalName="manual/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../SKILL.md" LogicalName="AA.Skill.md" />
     <EmbeddedResource Include="../references/notices/*" LogicalName="notices/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../references/licensing.md" LogicalName="licensing.md" />
     <EmbeddedResource Include="*.ps1;*.json" LogicalName="%(Filename)%(Extension)" />

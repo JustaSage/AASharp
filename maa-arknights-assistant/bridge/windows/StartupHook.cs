@@ -550,7 +550,7 @@ internal static partial class Gui
             profile=Get(Get(Factory,"Root"),"Current"), client=Client, connection=Pc ? "PC":"adb",
             adb=string.IsNullOrWhiteSpace(adb) ? "" : Path.GetFullPath(adb,dir), address=Get(Connect,"Address"), maa_dir=dir,
             emulator=Get(Startup,"EmulatorPath"), auto_detect=Get(Connect,"AlwaysAutoDetect"), detect_once=Get(Connect,"AutoDetect"),
-            connection_api=1, mumu_direct_enable=true, configured_adb=adb,
+            connection_api=1, queue_selection=1, mumu_direct_enable=true, configured_adb=adb,
             mumu_capture=MuMuCapture(), tasks, hazards=Hazards(), logs, run=new { id=runId,state=runState,reason,evidence } };
     }
 
@@ -642,6 +642,18 @@ internal static partial class Gui
         return new {ok=true,count=names.Length,created};
     }
 
+    // MaaCore sends AllTasksCompleted before its worker returns to idle. Appending
+    // tasks during that interval can feed the old worker or make AsstStart fail.
+    static async Task WaitForCoreIdle(object proxy)
+    {
+        long deadline=Environment.TickCount64+15000;
+        while ((bool)Call(proxy,"AsstRunning")!) {
+            if (Environment.TickCount64>=deadline) throw new Exception("MaaCore 尚未结束上一批任务，已暂停队列");
+            await Task.Delay(100);
+        }
+        if (!Idle) throw new Exception("等待 MaaCore 收尾期间 GUI 已开始其他任务");
+    }
+
     static async Task Run(string mode, object[] selected, List<Edit> changes)
     {
         busy=true;runState="running";reason="";evidence=[];
@@ -652,7 +664,9 @@ internal static partial class Gui
             if (rows.Length!=list.Length) throw new Exception("GUI 任务正在刷新");
             // AllTasksCompleted clears TaskIds and CompletedChainCount. StatusDisplay survives.
             var tracked=selected.Select(x => rows[Array.IndexOf(list,x)]).ToArray();
-            object? proxy=null;
+            var proxy=Get(T("Helper.Instances"),"AsstProxy");
+            await WaitForCoreIdle(proxy);
+            if (runState=="stopping") {runState="stopped";return;}
             EventInfo? ev=null;
             Delegate? watcher=null;
             observed=null;
@@ -665,7 +679,6 @@ internal static partial class Gui
             Apply(changes);
             try {
                 if (mode=="switch") {
-                    proxy=Get(T("Helper.Instances"),"AsstProxy");
                     ev=proxy.GetType().GetEvent("AsstSubTaskMsgEvent")!;
                     watcher=Subscribe(proxy,ev);
                 }
@@ -676,6 +689,7 @@ internal static partial class Gui
                 await started;
                 if (!began) throw new Exception("GUI 拒绝启动，请查看版本、连接及 GUI 日志");
                 while (!Idle) await Task.Delay(250);
+                await WaitForCoreIdle(proxy);
                 evidence=tracked.Select((x,i)=> Kind(selected[i])+":"+Get(x,"StatusDisplay")).ToArray();
                 if (runState=="stopping") runState="stopped";
                 else if (mode=="switch" && observed!=null && !observed.Contains((string)Get(selected[0],"AccountName"))) {
@@ -746,7 +760,11 @@ internal static partial class Gui
             throw new Exception("配置、设备或客户端已改变，未提交任务");
         if (Hazards().Length!=0) throw new Exception("GUI 有脚本或结束后动作，需先排除冲突");
         var mode=req.GetProperty("mode").GetString()!;
-        var edits=req.TryGetProperty("overrides",out var ov) ? Patch(ov) : [];
+        if (req.TryGetProperty("overrides",out var ov) &&
+            ov.EnumerateObject().Any(p=>p.Name.EndsWith(".IsEnable",StringComparison.Ordinal) ||
+                p.Name is "StartUp.AccountName" or "StartUp.AccountSwitchEnabled"))
+            throw new Exception("临时参数不能直接修改勾选或切号设置");
+        var edits=ov.ValueKind==JsonValueKind.Undefined ? [] : Patch(ov);
         object[] selected;
         if (mode=="switch" || mode=="task") {
             var kind=mode=="switch" ? "StartUp":req.GetProperty("task").GetString()!;
@@ -768,6 +786,26 @@ internal static partial class Gui
             foreach(var wake in selected.Where(x=>Kind(x)=="StartUp"))
                 edits.Add(new Edit(wake,Property(wake,"AccountSwitchEnabled"),Optional(wake,"AccountSwitchEnabled"),false));
         } else throw new Exception("不支持的模式");
+        if (req.TryGetProperty("queue",out var queue)) {
+            if (mode=="switch") throw new Exception("切号必须单独执行");
+            var list=Items(Current);
+            int previous=-1;
+            var subset=new List<object>();
+            foreach (var row in queue.EnumerateArray()) {
+                int index=row.GetProperty("index").GetInt32();
+                if (index<=previous || index>=list.Length || !selected.Contains(list[index]) ||
+                    Kind(list[index])!=row.GetProperty("type").GetString())
+                    throw new Exception("预览后队列发生变化，未提交任务");
+                var item=list[index];
+                var fields=Fields.GetValueOrDefault(Kind(item),[]).Append("IsEnable")
+                    .ToDictionary(k=>k,k=>Optional(item,k));
+                if (!JsonElement.DeepEquals(row.GetProperty("settings"),JsonSerializer.SerializeToElement(fields)))
+                    throw new Exception("预览后任务参数已变化，未提交任务");
+                previous=index;
+                subset.Add(item);
+            }
+            selected=subset.ToArray();
+        }
         if (selected.Length==0) throw new Exception("GUI 没有勾选可执行任务");
         runId=req.GetProperty("id").GetString()!;
         if (selected.Any(x=>Kind(x)=="Custom")) throw new Exception("自定义脚本任务请通过 GUI 手动执行");

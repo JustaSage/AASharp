@@ -136,7 +136,22 @@ internal static partial class Cli
             if (args is ["--bundle-info"]) { Console.WriteLine(Json(BundleInfo())); return 0; }
             if (args[0] is "--text" or "--json") args=args[1..];
             else if (args[^1] is "--text" or "--json") args=args[..^1];
+            if (args is ["call", ..])
+            {
+                machine = true;
+                Require(args.Length is 2 or 3, "Use aa# call maa_tool [JSON or -]");
+                Environment.SetEnvironmentVariable("MAA_SKILL_MCP_CALL", "1");
+                using var session = new NativeMcp();
+                return PrintResult("call",session.Once(args[1],ParsePayload(args.Length==3 ? args[2] : "{}")),true);
+            }
+            if (args is [var command, "--help"] && (Actions.Contains(command) || ManagementActions.Contains(command)))
+            {
+                using var session = new NativeMcp();
+                Console.WriteLine(session.ToolHelp(command,machine));
+                return 0;
+            }
             if (args is ["install","--upgrade"]) args=["install","{\"upgrade\":true}"];
+            if (args is ["install","--terminal"]) args=["install","{\"terminal\":true}"];
             if (args is ["install","--migrate"]) args=["install","{\"migrate\":true}"];
             if (args is ["setup","--resume"]) args=["setup","{\"resume\":true}"];
             if (args is ["--launch","--skip-startup-auto-run"]) args=["--launch"];
@@ -148,8 +163,8 @@ internal static partial class Cli
                 "未知命令或选项，请用 aa# help 查看用法");
             var payload=ParsePayload(args.Length==2 ? args[1] : "{}");
             #if !FLOW_FIXTURE
-            if (args[0]=="start" && !desktop)
-                return PrintResult("start",CallHost("start",payload,true),machine);
+            if (!desktop && args[0] is "start" or "setup" or "verify")
+                return PrintResult(args[0],CallModel(args[0],payload),machine);
 #endif
             return PrintResult(args[0],desktop ? DesktopRequest(args[0],payload) : Invoke(args[0],payload),machine);
         }

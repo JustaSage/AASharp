@@ -30,6 +30,7 @@ class Client:
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("MAA_", "AASHARP_", "PYTHON"))}
         env.update(MAA_BRIDGE_DIR=str(root), PATH=str(Path(os.environ["SystemRoot"]) / "System32"),
                    DOTNET_BUNDLE_EXTRACT_BASE_DIR=str(root / "runtime"))
+        self.env = env
         bundle = json.loads(subprocess.check_output([str(exe), "--bundle-info"], cwd=root, env=env, timeout=20))
         assert bundle.get("fixture"), "Publish with -p:AASharpFixture=true for mock mailboxes"
         config = json.loads(subprocess.check_output([str(exe), "mcp", "--config"], cwd=root, env=env, timeout=20))
@@ -105,7 +106,20 @@ def check(exe, root):
         c.send("notifications/initialized")
         c.send("tools/list", 2)
         tools = {t["name"]: t for t in c.receive(2)["result"]["tools"]}
-        assert all(tools[name] == spec for name, spec in legacy.TOOLS.items())
+        def contract(value):
+            if isinstance(value, dict):
+                return {k: contract(v) for k, v in value.items() if k != "description"}
+            return value
+        for name, spec in legacy.TOOLS.items():
+            if name in ("maa_start", "maa_plan"):
+                native = contract(tools[name])
+                fields = native["inputSchema"]["properties"]
+                assert fields.pop("stage") == {"type":"string"}
+                assert fields.pop("preserve_inventory") == {"type":"boolean"}
+                assert native == contract(spec)
+                assert "Award" in tools[name]["inputSchema"]["properties"]["task"]["description"]
+            else:
+                assert tools[name] == spec
         assert set(tools) == set(legacy.TOOLS) | {"maa_" + name for name in
             ("inventory", "emulators", "connect", "verify", "setup", "self_update", "desktop_status", "confirm_agreement")}
         for name in ("connect", "setup", "verify", "confirm_agreement"):
@@ -116,7 +130,23 @@ def check(exe, root):
             if name=="maa_confirm_agreement":
                 assert set(props)=={"accept"} and tools[name]["annotations"]["destructiveHint"]
                 continue
-            assert not (set(props) - {"index", "client", "resume"})
+            if name == "maa_setup":
+                assert set(props) == {"index", "client", "resume", "account"}
+                assert props["account"]["type"] == "string"
+            else:
+                assert not (set(props) - {"index", "client", "resume"})
+        def once(*args, payload=None):
+            proc = subprocess.run([str(exe), *args], input=payload, capture_output=True, cwd=root, env=c.env, timeout=20)
+            value = json.loads(proc.stdout)
+            assert proc.returncode == (0 if value.get("ok", True) else 1), value
+            return value
+        assert once("call", "maa_catalog")["ok"]
+        assert once("call", "maa_docs", "-", payload='{"query":"应用保活"}'.encode())["hits"]
+        assert not once("call", "maa_start", '{"scope":"everything"}')["ok"]
+        assert not once("call", "maa_setup", '{"account":true}')["ok"]
+        assert not once("call", "maa_confirm_agreement", '{"accept":"true"}')["ok"]
+        assert not once("call", "maa_unknown")["ok"]
+        assert once("start", "--help", "--json") == tools["maa_start"]
         c.call(3, "docs", query="应用保活")
         answer = c.receive(3)["result"]
         assert not answer["isError"] and "触控增强" in answer["structuredContent"]["hits"][0]["section"]

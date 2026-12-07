@@ -9,5 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(CliSource)/Installation*.cs;$(CliSource)/ProvisionMaa.cs;$(CliSource)/ProvisionLocations.cs;$(CliSource)/ProvisionPrivateMaa.cs;$(CliSource)/Registration.cs" />
+    <EmbeddedResource Include="$(CliSource)/../SKILL.md" LogicalName="AA.Skill.md" />
   </ItemGroup>
 </Project>

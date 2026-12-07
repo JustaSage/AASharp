@@ -198,6 +198,16 @@ namespace MaaWpfGui.Helper {
  public class Proxy {
     bool connected;
     bool invalidated;
+    bool coreTail;
+    public void CompleteCallbacks() => coreTail=Connection.Mode("mock-hold-core-tail");
+    public bool AsstRunning() {
+        if (!RunningState.Instance.Idle) return true;
+        if (!coreTail || !Connection.Mode("mock-hold-core-tail")) return false;
+        // The native queue is still draining after the GUI received AllTasksCompleted.
+        string folder=Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR")!;
+        File.WriteAllText(Path.Combine(folder,"mock-core-polled-after-idle"),"");
+        return true;
+    }
     public bool Connected {
         get=>!invalidated && !Connection.Mode("mock-general") && (connected || !Connection.Mode("mock-disconnected"));
         set { invalidated=!value; connected=value; }
@@ -233,6 +243,7 @@ namespace MaaWpfGui.Helper {
             TaskItemViewModels[ConfigFactory.CurrentConfig.TaskQueue.IndexOf(item)].StatusDisplay="Completed";
         }
         await Task.Delay(30);
+        Instances.AsstProxy.CompleteCallbacks();
         RunningState.Instance.Idle=true;
     }
     public Task StopManuallyAsync(){RunningState.Instance.Idle=true;return Task.CompletedTask;}

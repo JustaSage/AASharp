@@ -15,8 +15,77 @@ internal static partial class Cli
     private static string RosterPin(JsonNode? names, string client) =>
         Pin(SortedSetArray(ValidateAccounts(names, client)));
 
+    private static bool DailyTask(string kind) => kind is "Fight" or "Infrast" or "Recruit" or "Mall" or "Award";
+
+    // Queue exclusions are selectors, never writes to the GUI checkbox or profile.
+    private static bool SelectedForRun(Obj row, string scope, string task, Obj? changes)
+    {
+        var kind = Str(row, "type");
+        if (changes?.ContainsKey(kind + ".IsEnable") == true) return false;
+        if (task.Length > 0) return kind == task;
+        return Flag(row, "enabled") && (scope != "all" || DailyTask(kind));
+    }
+
+    // Resolve shortcuts once against the same GUI snapshot that is used for planning.
+    // The queued worker receives the concrete overrides, never a policy it could expand
+    // differently after switching accounts. Normal validation and queue pins still apply.
+    private static Obj ExpandDailyOptions(Obj gui, Obj request)
+    {
+        if (!request.ContainsKey("stage") && !request.ContainsKey("preserve_inventory")) return request;
+        Require(Str(request, "scope") == "all" && Str(gui, "platform") == "windows",
+            "stage 和 preserve_inventory 仅适用于 Windows 的 scope=all");
+        Require(!request.ContainsKey("preserve_inventory") ||
+            request["preserve_inventory"]?.GetValueKind() is JsonValueKind.True or JsonValueKind.False,
+            "preserve_inventory 必须为布尔值");
+        Require(!request.ContainsKey("overrides") || request["overrides"] is Obj { Count: > 0 }, "请提供非空 GUI 字段变更");
+        var normalized = request.DeepClone().AsObject();
+        normalized.Remove("stage");
+        normalized.Remove("preserve_inventory");
+        var edits = normalized["overrides"] as Obj ?? new Obj();
+        var chosen = TaskRows(gui).Where(row => SelectedForRun(row, "all", Str(request, "task"), edits))
+            .Select(row => Str(row, "type")).ToHashSet(StringComparer.Ordinal);
+
+        void Set(string key, JsonNode value)
+        {
+            if (edits.TryGetPropertyValue(key, out var old))
+                Require(JsonNode.DeepEquals(old, value), "本次快捷参数与 overrides 冲突 " + key);
+            else edits[key] = value;
+        }
+        void Disable(string kind, params string[] fields)
+        {
+            if (chosen.Contains(kind))
+                foreach (var field in fields) Set(kind + "." + field, false);
+        }
+        if (request.ContainsKey("stage"))
+        {
+            Require(chosen.Contains("Fight"), "指定 stage 时请选中作战，或指定 task=Fight");
+            var stage = Str(request, "stage");
+            Require(stage.Length > 0, "请提供关卡代号，例如 1-7");
+            Set("Fight.StagePlan", new Arr { stage });
+            Disable("Fight", "UseWeeklySchedule", "UseOptionalStage", "UseCustomAnnihilation");
+        }
+        if (Flag(request, "preserve_inventory"))
+        {
+            Require(!request.ContainsKey("allow") || request["allow"] is Arr { Count: 0 },
+                "preserve_inventory=true 不能同时授权使用药剂、源石或抽卡");
+            Disable("Fight", "UseStone", "UseMedicine", "UseExpiringMedicine", "UseExpireMedicineForActivity");
+            Disable("Recruit", "UseExpedited", "RefreshLevel3", "ForceRefresh",
+                "Level3Choose", "Level4Choose", "Level5Choose", "Level6Choose");
+            // InfrastBegin can deliver orders before any facility-specific
+            // settings take effect, consuming gold bars or originium shards.
+            Require(Str(request, "task") != "Infrast", "基建可能自动交付订单，保护仓库时不能执行基建");
+            if (chosen.Contains("Infrast")) Set("Infrast.IsEnable", false);
+            Disable("Mall", "Shopping", "CreditFight");
+            if (chosen.Contains("Mall")) Set("Mall.VisitFriends", true);
+            Disable("Award", "FreeGacha", "Orundum", "Mining");
+        }
+        if (edits.Count > 0 && !normalized.ContainsKey("overrides")) normalized["overrides"] = edits;
+        return normalized;
+    }
+
     private static Obj Plan(Obj s, Obj p)
     {
+        p = ExpandDailyOptions(s, p);
         if (Str(p, "scope") == "profiles") return ProfilePlan(s, p).Preview;
         Require(p.All(k => k.Key is "scope" or "task" or "overrides" or "allow" or "expected_accounts"),
             "不支持的计划字段");
@@ -24,9 +93,11 @@ internal static partial class Cli
         var task = Str(p, "task");
         Require(scope is "current" or "all", "scope 只能为 current、all 或 profiles");
         Require(p["task"] is null || Tasks.Contains(task), "未知任务类型");
-        Require(scope != "all" || task is "" or "Fight", "全账号支持日常或单独作战");
-        if (scope == "all" && task == "Fight")
-            Require(Str(s, "platform") == "windows", "免同步的全账号单独作战仅支持 Windows");
+        if (scope == "all" && task.Length > 0)
+        {
+            Require(DailyTask(task), "全账号可单独指定 Fight、Infrast、Recruit、Mall 或 Award。每个账号会自动唤醒");
+            Require(Str(s, "platform") == "windows", "免同步的全账号单项任务仅支持 Windows");
+        }
         if (p.ContainsKey("expected_accounts"))
         {
             Require(scope == "all", "预期登录列表仅适用于全账号扫描");
@@ -50,6 +121,9 @@ internal static partial class Cli
             changes = p["overrides"] as Obj ?? throw new InvalidOperationException("请提供非空 GUI 字段变更");
             Validate(changes, true);
             VerifyFields(s, changes);
+            Require(task.Length == 0 || !changes.Any(c => c.Key.EndsWith(".IsEnable", StringComparison.Ordinal)),
+                "单项任务已由 task 唯一指定，不能同时排除队列项目");
+            Require(scope != "all" || !changes.ContainsKey("StartUp.IsEnable"), "多账号必须逐号唤醒");
         }
 
         var selected = new Arr();
@@ -58,9 +132,9 @@ internal static partial class Cli
         foreach (var row in rows)
         {
             var kind = Str(row, "type");
-            if (!(task.Length > 0 ? kind == task : Flag(row, "enabled")) ||
-                (scope == "all" && kind == "StartUp")) continue;
+            if (!SelectedForRun(row, scope, task, changes)) continue;
             var settings = row["settings"]!.DeepClone().AsObject();
+            if (task.Length > 0 && settings.ContainsKey("IsEnable")) settings["IsEnable"] = true;
             foreach (var (name, value) in changes)
                 if (name.StartsWith(kind + ".", StringComparison.Ordinal))
                     settings[name[(kind.Length + 1)..]] = value?.DeepClone();
@@ -88,7 +162,11 @@ internal static partial class Cli
             selected.Add(new Obj { ["type"] = kind, ["settings"] = settings });
         }
         Require(selected.Count > 0 && (task.Length == 0 || selected.Count == 1), "没有可执行任务或同名任务不唯一");
-        Require(changes.All(c => selected.Any(t => Str(t, "type") == c.Key.Split('.')[0])), "临时设置包含不运行的任务");
+        Require(changes.All(c => c.Key.EndsWith(".IsEnable", StringComparison.Ordinal) ||
+            selected.Any(t => Str(t, "type") == c.Key.Split('.')[0])), "临时设置包含不运行的任务");
+        if (task.Length == 0 && Str(s, "platform") == "windows" && Int(s, "queue_selection") != 1)
+            Require(!rows.Any(r => Flag(r, "enabled") && !(scope == "all" && Str(r, "type") == "StartUp")
+                && !SelectedForRun(r, scope, task, changes)), "当前桥接无法限定本次队列，请更新并重新启动 MAA");
         var result = new Obj
         {
             ["ok"] = true, ["scope"] = scope, ["client"] = Str(s, "client"),
@@ -99,12 +177,15 @@ internal static partial class Cli
         if (scope == "all")
         {
             if (task.Length > 0)
-                Require(!Flag(s, "detect_once"), "全账号单独作战需要固定设备，请先完成 GUI 的首次连接检测");
+                Require(!Flag(s, "detect_once"), "全账号单项任务需要固定设备，请先完成 GUI 的首次连接检测");
             Require(!rows.Any(OneTimeTask), "GUI 队列含单次勾选，切号后会重置。请先明确每个任务的长期勾选状态");
             Require(SupportsAccounts(Str(s, "client")) && Str(s, "connection") == "adb", "该服或连接方式不支持模拟器多账号切换");
             Require(rows.Count(r => Str(r, "type") == "StartUp") == 1, "请在 GUI 保留唯一的开始唤醒任务");
             Require(!Flag(s, "auto_detect"), "多账号需关闭每次自动检测并固定目标设备");
             result["sync"] = task.Length == 0;
+            result["account_scan"] = "pending_on_start";
+            result["accounts_scanned"] = false;
+            result["wake_per_account"] = true;
             if (p.ContainsKey("expected_accounts")) result["expected_count"] = p["expected_accounts"]!.AsArray().Count;
         }
         return result;
@@ -130,6 +211,7 @@ internal static partial class Cli
         Require(!tasks.Any(OneTimeTask), "配置包含单次勾选，无法稳定轮换");
         Require(!tasks.Any(t => Flag(t, "enabled") && Str(t, "type") == "Custom"), "配置含有需从 GUI 手动执行的自定义任务");
         var account = Wake(s);
+        Require(p["overrides"] is not Obj changes || !changes.ContainsKey("StartUp.IsEnable"), "多配置必须逐号唤醒");
         var request = new Obj();
         foreach (var key in new[] { "allow", "overrides" })
             if (p.ContainsKey(key)) request[key] = p[key]?.DeepClone();
