@@ -1,23 +1,25 @@
 # AA#
 
-用一句话安排《明日方舟》日常。AI 助手通过本机 MCP 把任务交给 **AA# 专用的 MAA**。提交成功后可以关闭聊天，保留 MAA 和模拟器运行。你可以随时在 MAA 的「AA#」页查看进度或停止任务。
+用一句话安排《明日方舟》日常。AI 助手通过本机 MCP 把任务交给 MAA。提交成功后可以关闭聊天，让 MAA 和模拟器继续运行。你可以随时在 MAA 的「AA#」页查看进度或停止任务。
 
-[官网](https://aasharp.io/) · [Windows 安装包与校验值](https://github.com/JustaSage/AASharp/releases/tag/v0.3.0-preview.3) · [安装指南](https://init.aasharp.io) · [常见问题](https://aasharp.io/#faq)
+[官网](https://aasharp.io/) · [Windows 安装包与校验值](https://github.com/JustaSage/AASharp/releases/tag/v0.3.0-preview.4) · [安装指南](https://init.aasharp.io) · [常见问题](https://aasharp.io/#faq)
 
 ## 快速安装
 
-Windows **0.3.0-preview.3** 提供 x64 和 ARM64 安装包，适配官方 MAA v6.23.3。使用支持本机 MCP 的助手时，把下面这句话发给它。豆包桌面版请选择「工作任务 → 本地电脑」。
+Windows **0.3.0-preview.4** 提供 x64 和 ARM64 安装包，适配官方 MAA v6.23.3。使用支持本机 MCP 的助手时，把下面这句话发给它。豆包桌面版请选择「工作任务 → 本地电脑」。
 
 > 请按照 `https://init.aasharp.io` 的说明安装 AA#
 
-手动安装可选 [Intel / AMD x64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.3/AASharp-Setup-win-x64.exe) 或 [Windows ARM64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.3/AASharp-Setup-win-arm64.exe)。按[校验文件](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.3/SHA256SUMS.txt)核对 SHA-256 后双击安装。首次启动时，按提示下载专用 MAA。运行时和桥接已打包，安装时请跳过开发工具检查和源码构建。
+手动安装可选 [Intel / AMD x64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.4/AASharp-Setup-win-x64.exe) 或 [Windows ARM64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.4/AASharp-Setup-win-arm64.exe)。按[校验文件](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.4/SHA256SUMS.txt)核对 SHA-256 后双击安装。安装界面支持中文和英文。按提示下载所需依赖（MAA），等待 MAA 打开。运行时和桥接已打包，安装时请跳过开发工具检查和源码构建。
 
-1. **打开 AA# 页**。在专用 MAA 窗口中，点击「设置」右边的第五个标签「AA#」。
+1. **打开 AA# 页**。在 MAA 窗口中，点击「设置」右边的第五个标签「AA#」。
 2. **接入助手**。点击「复制接入配置」，在助手的 MCP 设置中导入 `maa-gui` 并重连。只接入可信的本机助手。可在该页关闭 MCP 控制，已提交的任务会继续执行。
-3. **准备环境**。点击「准备环境」，让 AA# 检查 MuMu、游戏和连接。若助手已经开始准备，等它完成即可。需要登录时请在游戏内操作，再按提示继续。
-4. **验证连接**。在游戏主界面点「检查连接」，或让助手检查游戏画面。此步骤不刷关。第一次执行前，先确认专用 MAA 中勾选的任务和资源设置。
+3. **准备环境**。让助手配置模拟器、游戏和连接，或自己点击「准备环境」。只需启动一次。需要登录时，请本人在游戏内操作，再按提示继续。
+4. **验证连接**。助手会核对游戏画面，你也可以在游戏进入主界面后点「检查连接」。首次配置完成且验证通过后，AA# 会自动结束设置向导和新手引导，回到 MAA 的「一键长草」主页。验证不刷关。执行日常前，请先确认勾选的任务和资源设置。
 
-**已有 MAA 的用户**可以继续使用原来的模拟器和游戏登录记录。AA# 使用独立目录，不导入原 MAA 的配置、账号方案或定时任务。请避免两份 MAA 同时操作同一个模拟器。
+**首次使用协议**可在 MAA「使用指引」里查看。助手询问时，你可以在聊天中明确授权它本次代为接受，或自己在 MAA 里处理。
+
+**已有 MAA 的用户**可以继续使用原来的模拟器和游戏登录记录。AA# 不改动或导入原有 MAA 的配置、账号方案和定时任务。请避免两份 MAA 同时操作同一个模拟器。
 
 **macOS** 需在 Apple Silicon、macOS 14 或更高版本上按[原生版说明](maa-arknights-assistant/references/setup.md#macos-原生版)单独构建。本次 Release 仅提供 Windows 安装包。
 
@@ -36,7 +38,7 @@ Windows **0.3.0-preview.3** 提供 x64 和 ARM64 安装包，适配官方 MAA v6
 
 ### 多账号怎么选
 
-- **每个账号各用一份配置**。在专用 MAA 里为每个账号建立一份 [官方 Profile](maa-arknights-assistant/references/manual/03-accounts-daily.md#按官方-profile-轮换)，固定设备连接，勾选「开始唤醒」，开启账号切换并填写能唯一匹配的登录名。告诉助手配置全名和执行顺序即可，无需扫描登录列表。切换时 MAA 会重启并接续任务。全部完成后恢复起始配置，游戏仍停在最后一个账号。
+- **每个账号各用一份配置**。在 MAA 里为每个账号建立一份 [官方 Profile](maa-arknights-assistant/references/manual/03-accounts-daily.md#按官方-profile-轮换)，固定设备连接，勾选「开始唤醒」，开启账号切换并填写能唯一匹配的登录名。告诉助手配置全名和执行顺序即可，无需扫描登录列表。切换时 MAA 会重启并接续任务。全部完成后恢复起始配置，游戏仍停在最后一个账号。
 - **所有账号共用一套任务**。在已绑定的安卓设备上读取历史登录列表。官服、B 服、繁中和韩服支持这条切号路径。无法区分的历史登录名、缺失的记录或未核实的切号结果会阻止后续执行。PlayCover 和 Windows 原生游戏客户端不使用这条路径。
 
 多账号接力已通过模拟宿主测试，真实账号轮换仍需实机验证。建议先预览计划，再测试单号。遇到登录验证，请本人处理并核对上次任务结果。
@@ -53,11 +55,11 @@ Windows **0.3.0-preview.3** 提供 x64 和 ARM64 安装包，适配官方 MAA v6
 
 | Windows 目录 | 用途 |
 | --- | --- |
-| `%LOCALAPPDATA%\Programs\AASharp\MAA` | 专用 MAA 和独立配置 |
+| `%LOCALAPPDATA%\Programs\AASharp\MAA` | MAA 程序和配置 |
 | `%LOCALAPPDATA%\AASharp\state` | 桥接、任务记录和设备绑定 |
 | `%LOCALAPPDATA%\Programs\AASharp\backups` | 卸载时保留的个人配置、任务记录和已修改文件，重装不会自动导入 |
 
-从 Windows「已安装的应用」卸载 AA#，卸载程序会清理可核验的专用 MAA 文件。原有独立 MAA、模拟器和游戏保留。
+从 Windows「已安装的应用」卸载 AA#，卸载程序只清理确认由 AA# 安装的文件。原有 MAA、模拟器和游戏都会保留。
 
 ## 命令行与开发
 
