@@ -64,7 +64,7 @@ namespace MaaWpfGui.Configuration.Single.MaaTask {
 }
 namespace MaaWpfGui.Configuration.Factory {
  public class MockMumu {
-    public bool IsEnabled {get;set;}=true;
+    public bool IsEnabled {get;set;}=!Connection.Mode("mock-cold-mumu");
     public string EmulatorPath {get;set;}="local-install";
     public bool EnableBridgeConnection=>Connection.Mode("mock-bridge-index");
     public int InstanceIndex=>2;
@@ -119,6 +119,24 @@ namespace MaaWpfGui.Configuration.Factory {
     public static bool DeleteConfiguration(string name)=>Root.Configurations.Remove(name);
  }
 }
+namespace MaaWpfGui.Models.EmulatorConnectionExtra {
+ public class MuMu12Extra {
+    static MockMumu Model=>ConfigFactory.CurrentConfig.ConnectSettings.Mumu12;
+    public bool EnableBridgeConnection=>Connection.Mode("mock-vm-bridge-index");
+    public bool Enable {get;set {
+        if (value) throw new Exception("Unexpected modal: Connection.MuMu.ExtrasEnabled.Tip");
+        field=value;
+        Model.IsEnabled=value;
+        NotifyOfPropertyChange(nameof(Enable));
+        ViewModels.UI.SettingsViewModel.ConnectSettings.OnMuMuExtrasEnableChanged(value);
+    }}=Model.IsEnabled;
+    protected void NotifyOfPropertyChange(string name) {
+        if (name!=nameof(Enable) || Enable!=Model.IsEnabled) throw new Exception("Invalid notification");
+        File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR")!,"mock-notified"),Enable.ToString());
+    }
+    public string EmulatorPath {get=>Model.EmulatorPath;set=>Model.EmulatorPath=value;}
+ }
+}
 namespace MaaWpfGui.ViewModels.UI {
  public class SettingsViewModel { public static SettingsViewModel ConnectSettings {get;}=new(); public bool IsPCConnectConfig=>false;
  static Connection Model=>ConfigFactory.CurrentConfig.ConnectSettings;
@@ -132,12 +150,10 @@ namespace MaaWpfGui.ViewModels.UI {
     set { Model.Address=value; Model.AddressHistory.Add(value); }
  }
  public bool KillAdbOnExit=>Connection.Mode("mock-vm-kill-adb");
- public class ExtrasVM {
-    public bool EnableBridgeConnection=>Connection.Mode("mock-vm-bridge-index");
-    public bool Enable {get=>Model.Mumu12.IsEnabled;set=>Model.Mumu12.IsEnabled=value;}
-    public string EmulatorPath {get=>Model.Mumu12.EmulatorPath;set=>Model.Mumu12.EmulatorPath=value;}
+ public void OnMuMuExtrasEnableChanged(bool enabled) {
+    File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR")!,"mock-touch-option"),enabled.ToString());
  }
- public ExtrasVM ExtraConfig {get;}=new();
+ public Models.EmulatorConnectionExtra.MuMu12Extra ExtraConfig {get;}=new();
  public string ScreencapMethod {get;set;}="MumuExtras";
  public object TestLinkImage {get;set;}=new { PixelWidth=1280, PixelHeight=720 };
  public async Task TestLinkAndGetImage() {
@@ -175,7 +191,11 @@ namespace MaaWpfGui.Helper {
  }
  public class Proxy {
     bool connected;
-    public bool Connected=>!Connection.Mode("mock-general") && (connected || !Connection.Mode("mock-disconnected"));
+    bool invalidated;
+    public bool Connected {
+        get=>!invalidated && !Connection.Mode("mock-general") && (connected || !Connection.Mode("mock-disconnected"));
+        set { invalidated=!value; connected=value; }
+    }
     readonly string _connectedAddress="127.0.0.1:12345";
     readonly string _connectedAdb="adb.exe";
     private nint GetHandle()=>Connected && _connectedAdb.Length!=0 && _connectedAddress.Length!=0 ? (nint)7 : 0;

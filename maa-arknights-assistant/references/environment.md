@@ -4,11 +4,13 @@
 
 ## 先确认专用 MAA，再盘点模拟器与游戏
 
-Windows 0.3.0-preview.3 按[安装指南](../../INSTALL.md)安装 AA#。它只使用 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，桥接目录为 `%LOCALAPPDATA%\AASharp\state`。已有普通版或便携版不算作专用 MAA。不要登记、启动或覆盖它们，也不要复制原配置和 Profile。运行时无需 Python。
+Windows 0.3.0-preview.4 按[安装指南](../../INSTALL.md)安装 AA#。它只使用 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，桥接目录为 `%LOCALAPPDATA%\AASharp\state`。已有普通版或便携版不算作专用 MAA。不要登记、启动或覆盖它们，也不要复制原配置和 Profile。运行时无需 Python。
 
 1. 用 `maa_desktop_status` 核对版本、`host=MAA`、`private_maa=true`、`tab_ready=true` 和 `authorized=true`。缺少专用标志时，先按[原生 MCP 接入说明](native-mcp.md)纠正连接。
 2. 用 `maa_inventory` 和 `maa_emulators` 盘点已安装的模拟器、现有实例和区服。只在玩家要求补齐环境时用 `maa_setup`。有多个目标时，按已确认的实例和客户端传 `index` 和 `client`，不要选中其他设备。设备离线时，游戏安装状态仍未知。
 3. 有任务在运行时保留现场。空闲后核对游戏包与 MAA 客户端，例如 `Bilibili` 对应 B 服包 `com.hypergryph.arknights.bilibili`，`Official` 对应鹰角官服包 `com.hypergryph.arknights`。详见[其他区服的包名](manual/02-emulator.md)。
+
+Windows preview.4 在首次绑定需要增强的 MuMu 时，先核对本机实例、安装根目录和渲染组件，再直接启用截图增强和 MuMu 触控。自动准备无需点击增强说明。官版或方舟专版需 V4.1.26 或更新，国际版需 V5.21.3 或更新。实际连接后仍须通过 MaaCore 游戏画面、目标显示屏及触控验收。手动在 MAA 中切换增强时仍可能看到原提示。不要代替玩家接受协议、登录或确认权限。
 
 已有 Windows MuMu 时，先保留原实例。若 ADB 截图只见桌面，但玩家确实打开了游戏，核对[MAA 的 MuMu 截图增强](manual/02-emulator.md#windows-mumu-截图增强)，用运行中的 MAA 的选中记录和自带截图测试验证。实例已开启应用保活时，还要确认[触控增强实际就绪](manual/02-emulator.md#mumu-应用保活与触控增强)，再验收游戏操作。现代 MuMu 的软件版本号可以是 6.x，不能只凭这一位数字认定用户装的是已停更的旧产品。
 

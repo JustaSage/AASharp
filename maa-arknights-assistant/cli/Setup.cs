@@ -171,39 +171,18 @@ internal static partial class Cli
                 if (inspect || Str(device,"provider")!="mumu" || (!Flag(p,"replace") &&
                     (Str(gui,"address")!="" || Str(gui,"adb")!="")))
                     return Finish(Problem("BINDING_CONFLICT","已有配置与目标不符。保留设置，需确认目标后再连接",stage,"review_target",true));
-                if (Int(gui,"connection_api")!=1)
+                if (Int(gui,"connection_api")!=1 ||
+                    (enhance && !Flag(gui["mumu_capture"],"enabled") && !Flag(gui,"mumu_direct_enable")))
                     return Finish(Problem("BRIDGE_UPDATE_REQUIRED","请在空闲时正常退出旧版 MAA，再用新版入口接续",stage,"resume",true));
                 var request=new Obj { ["pid"]=Int(gui,"pid"),["expected_profile"]=Str(gui,"profile"),
                     ["expected_address"]=Str(gui,"address"),["expected_adb"]=Str(gui,"configured_adb"),
                     ["expected_client"]=Str(gui,"client"),["expected_detect"]=Flag(gui,"detect_once"),
                     ["expected_always"]=Flag(gui,"auto_detect"),["replace"]=Flag(p,"replace"),["enhance"]=enhance };
                 foreach(string k in new[]{"root","address","adb","client"}) request[k]=device[k]?.DeepClone();
-                // First enablement displays MAA's own modal notice. Keep the
-                // in-host setup busy and tell MCP what the user may need to do.
-                bool notice=enhance && !Flag(gui["mumu_capture"],"enabled");
-                if (notice && InMaaHost && setup)
-                    lock(OperationGate)
-                        if (SettingUp)
-                        {
-                            var pending=SetupStatus!.DeepClone().AsObject();
-                            pending["stage"]="connection";
-                            pending["requires_user"]=true;
-                            pending["next_action"]="check_maa_dialog";
-                            pending["message"]="如 MAA 弹出 MuMu 增强说明，请阅读并确认。准备工作会自动继续。";
-                            SetupStatus=pending;
-                        }
-                try { Rpc("bind_connection",request,notice ? 115 : 30); }
+                try { Rpc("bind_connection",request,30); }
                 catch(TimeoutException)
                 {
-                    return Finish(Problem("RECEIPT_UNKNOWN","请在 MAA 中核对提示及当前连接，未重复绑定",stage,"verify",true));
-                }
-                finally
-                {
-                    if (notice && InMaaHost && setup)
-                        lock(OperationGate)
-                            if (SettingUp && Str(SetupStatus,"next_action")=="check_maa_dialog")
-                                SetupStatus=new Obj { ["ok"]=true,["state"]="preparing",["id"]=Str(SetupStatus,"id"),
-                                    ["next_action"]="check_status" };
+                    return Finish(Problem("RECEIPT_UNKNOWN","请在 MAA 中核对当前连接，未重复绑定",stage,"verify",true));
                 }
             }
             var bound=Connected();

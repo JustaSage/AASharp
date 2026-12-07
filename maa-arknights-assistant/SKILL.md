@@ -9,7 +9,7 @@ description: 使用 AA# 在 Windows、macOS 协助安装 MAA、模拟器和明�
 
 ## 连接与准备
 
-- Windows 0.3.0-preview.3 只使用 AA# 专用的 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe` 和独立桥接目录 `%LOCALAPPDATA%\AASharp\state`。不复用其他 MAA，不复制其配置或 Profile。可以沿用已确认的模拟器和游戏。无需 Python。
+- Windows 0.3.0-preview.4 只使用 AA# 专用的 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe` 和独立桥接目录 `%LOCALAPPDATA%\AASharp\state`。不复用其他 MAA，不复制其配置或 Profile。可以沿用已确认的模拟器和游戏。无需 Python。
 - Windows 初次接入或升级后，用 `maa_desktop_status` 核对版本、`host=MAA`、`private_maa=true`、`tab_ready=true` 和 `authorized=true`。缺少专用版标志时先停止操作，按[原生 MCP 接入说明](references/native-mcp.md)重新接入。不要退回旧版命令或 Python 桥接。
 - 没有 AA# 工具时，在 Windows 请玩家从开始菜单打开 AA#，进入专用 MAA「设置」右侧的 AA# 页，启用本机 MCP 并复制配置接入宿主。权限被拒绝时说明受阻操作，保留现有安全设置，不换通道重试。
 - 用 `maa_desktop_status` 查询桌面端的授权和准备进度。玩家要求安装或补齐环境时用 `maa_setup`，只在确实有多个目标时向玩家确认。收到 `preparing` 即已交给桌面端。需要本人登录时，等玩家完成后用 `maa_setup {"resume":true}` 接续。不要索取密码、验证码、完整手机号或发送个人截图。

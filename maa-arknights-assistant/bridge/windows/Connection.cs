@@ -5,6 +5,38 @@ using System.Net;
 
 internal static partial class Gui
 {
+    // In MAA 6.23.3 Enable=true always opens the path autodetection dialog,
+    // even if EmulatorPath is already set. Mirror the non-interactive parts of
+    // that setter only for the verified MuMu model. Never handle other dialogs.
+    static void EnableVerifiedMuMu(object vm, object extrasVm, object extra, List<Edit> edits)
+    {
+        bool enabled=(bool)Get(extrasVm,"Enable");
+        if (enabled!=(bool)Get(extra,"IsEnabled") || (bool)Get(extrasVm,"EnableBridgeConnection"))
+            throw new Exception("MuMu 增强状态或桥接索引不一致，请核对连接设置");
+        if (enabled) return;
+
+        var type=T("Models.EmulatorConnectionExtra.MuMu12Extra");
+        var field=type.GetField("<Enable>k__BackingField",InstancePrivate);
+        var notify=type.GetMethod("NotifyOfPropertyChange",InstancePrivate,[typeof(string)]);
+        var update=vm.GetType().GetMethod("OnMuMuExtrasEnableChanged",[typeof(bool)]);
+        var proxy=Get(T("Helper.Instances"),"AsstProxy");
+        var connected=Property(proxy,"Connected");
+        if (extrasVm.GetType()!=type || field?.FieldType!=typeof(bool) || field.IsInitOnly ||
+            field.GetValue(extrasVm) is not false || notify==null || update==null || !connected.CanWrite)
+            throw new Exception("当前 MAA 不支持自动启用 MuMu 增强，请在连接设置中手动启用后重试");
+
+        // Undo via Enable=false, which also restores the touch-mode list and
+        // notifies WPF without running autodetection. Never reuse a stale connection.
+        edits.Add(new Edit(extrasVm,Property(extrasVm,"Enable"),false,true));
+        field.SetValue(extrasVm,true);
+        Property(extra,"IsEnabled").SetValue(extra,true);
+        notify.Invoke(extrasVm,["Enable"]);
+        update.Invoke(vm,[true]);
+        connected.SetValue(proxy,false);
+        if (!(bool)Get(extrasVm,"Enable") || !(bool)Get(extra,"IsEnabled") || (bool)Get(proxy,"Connected"))
+            throw new Exception("MuMu 增强状态回读不一致");
+    }
+
     // Called on the WPF dispatcher. The caller cannot nominate an arbitrary
     // property, remote device, script, profile or executable.
     static object BindConnection(JsonElement req)
@@ -69,8 +101,7 @@ internal static partial class Gui
             {
                 var extrasVm=Get(vm,"ExtraConfig");
                 Change(extrasVm,"EmulatorPath",root);
-                Change(extrasVm,"Enable",true);
-                Change(extrasVm,"EmulatorPath",root);
+                EnableVerifiedMuMu(vm,extrasVm,extra,edits);
                 Change(vm,"TouchMode","MumuExtras");
             }
             if (!Equals(Get(Connect,"Address"),address) || !Equals(Get(Connect,"AdbPath"),adb) ||

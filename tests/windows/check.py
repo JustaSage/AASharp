@@ -217,6 +217,33 @@ with tempfile.TemporaryDirectory(prefix='GUI hook ') as d:
         assert json.loads((folder/('response-'+key+'.json')).read_bytes())==dict(
             ok=True,id=key,pid=proc.pid,state='close_requested')
         print('Windows adapter mock passed, including graceful close')
+        # A fresh profile must not enter the interactive Enable=true setter.
+        # Exercise a failed write first, then retry and verify both UI signals.
+        (folder/'mock-cold-mumu').touch()
+        proc=subprocess.Popen([sys.argv[1],sys.argv[2]],env=env)
+        cold=a.rpc('status',timeout=6)
+        assert cold['pid']==proc.pid and cold['mumu_direct_enable']
+        assert not cold['mumu_capture']['enabled']
+        bind.update(pid=proc.pid)
+        for marker in ('mock-vm-bridge-index','mock-refuse-touch'):
+            flag=folder/marker
+            flag.touch()
+            try:
+                try: a.rpc('bind_connection',**bind)
+                except ValueError: pass
+                else: raise AssertionError(marker)
+                failed=a.rpc('status')
+                assert not failed['mumu_capture']['enabled']
+                for k in ('address','client','configured_adb','detect_once'):
+                    assert failed[k]==cold[k],k
+            finally: flag.unlink()
+        signals=[folder/'mock-notified',folder/'mock-touch-option']
+        assert [p.read_text() for p in signals]==['False','False']
+        assert a.rpc('bind_connection',**bind)['ok']
+        capture=a.rpc('status')['mumu_capture']
+        assert capture['enabled'] and capture['touch_mode']=='MumuExtras' and not capture['connected']
+        assert [p.read_text() for p in signals]==['True','True']
+        print('MuMu cold enable, rollback, touch list, notification and reconnect passed')
     finally:
         if proc.poll() is None:
             proc.terminate()

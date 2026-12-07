@@ -4,7 +4,7 @@
 
 ## Windows 专用桌面版
 
-Windows AA# 0.3.0-preview.3 使用独立的官方 MAA 安装。按[Windows 安装指南](../../INSTALL.md)核对本次版本，从开始菜单启动 **AA#**，再按[原生 MCP 接入说明](native-mcp.md)连接宿主。运行安装包、CLI 和 MCP 都不需要 Python，也无需手工构建或更换 DLL。
+Windows AA# 0.3.0-preview.4 使用独立的官方 MAA 安装。按[Windows 安装指南](../../INSTALL.md)核对本次版本，从开始菜单启动 **AA#**，再按[原生 MCP 接入说明](native-mcp.md)连接宿主。运行安装包、CLI 和 MCP 都不需要 Python，也无需手工构建或更换 DLL。
 
 - 专用程序只位于 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`。AA# 不启动已有的普通版或便携版 MAA，不复制原配置、定时任务和 Profile。旧版 `MAA_SKILL_APP_PATH`、`MAA_GUI_EXE` 和 `Start-MAA.cmd` 不用于此流程。
 - 独立桥接目录为 `%LOCALAPPDATA%\AASharp\state`。里面可能有截图、任务及回执。只授权可信的本机助手，不把目录设为共享盘、网络盘或同步目录。
@@ -28,7 +28,7 @@ python3 bridge/macos/build.py --output "$HOME/Applications/MAA-Bridge.app"
 
 ## macOS 和旧版源码部署的 Agent 接入
 
-以下 Python 命令仅适用于 macOS 和旧版源码部署。Windows preview.3 使用[原生 MCP](native-mcp.md)。支持 Agent Skills 的宿主可以读取整个目录的 SKILL.md。也可只在项目对话中指定此文件，无需全局注册。不支持 Skill 但能运行本地命令的 Agent 可以调用 `aa#`。需要 Python 3.9 或更高版本。先用文档和状态命令完成无消耗检查。
+以下 Python 命令仅适用于 macOS 和旧版源码部署。Windows preview.4 使用[原生 MCP](native-mcp.md)。支持 Agent Skills 的宿主可以读取整个目录的 SKILL.md。也可只在项目对话中指定此文件，无需全局注册。不支持 Skill 但能运行本地命令的 Agent 可以调用 `aa#`。需要 Python 3.9 或更高版本。先用文档和状态命令完成无消耗检查。
 
 ```sh
 aa# docs '{"query":"所有账号 清日常"}'
@@ -56,7 +56,7 @@ macOS 的桥接目录默认为 `~/Library/Containers/com.hguandl.MeoAsstMac/Data
 
 ## 读取更新状态
 
-Windows preview.3 使用对应版本的安装包升级，安装后重新生成原生 MCP 配置。以下两个段落仅适用于旧版源码部署。
+Windows preview.4 使用对应版本的安装包升级，安装后重新生成原生 MCP 配置。以下两个段落仅适用于旧版源码部署。
 
 托管 Skill 的 `maa_skill_update.py status` 给出当前提交和上一次检查结果，无需联网。`dirty` 表示保留了本地修改，`offline` 表示这次没有连上仓库。在玩家要立即获取新版时使用 `update`，不要执行强制重置或删除旧安装。
 

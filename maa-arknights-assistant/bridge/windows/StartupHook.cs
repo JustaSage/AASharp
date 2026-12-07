@@ -550,7 +550,7 @@ internal static partial class Gui
             profile=Get(Get(Factory,"Root"),"Current"), client=Client, connection=Pc ? "PC":"adb",
             adb=string.IsNullOrWhiteSpace(adb) ? "" : Path.GetFullPath(adb,dir), address=Get(Connect,"Address"), maa_dir=dir,
             emulator=Get(Startup,"EmulatorPath"), auto_detect=Get(Connect,"AlwaysAutoDetect"), detect_once=Get(Connect,"AutoDetect"),
-            connection_api=1, configured_adb=adb,
+            connection_api=1, mumu_direct_enable=true, configured_adb=adb,
             mumu_capture=MuMuCapture(), tasks, hazards=Hazards(), logs, run=new { id=runId,state=runState,reason,evidence } };
     }
 
