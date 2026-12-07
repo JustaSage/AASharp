@@ -245,7 +245,7 @@ class ManagedInstall:
             _json_file(self.root / "dotnet.json", {"executable": value})
         return value
 
-    def _build(self, project, output):
+    def _sdk(self):
         try:
             saved = json.loads((self.root / "dotnet.json").read_text(encoding="utf-8"))
             exe = self._sdk_path(saved.get("executable") if isinstance(saved, dict) else None)
@@ -253,16 +253,50 @@ class ManagedInstall:
             exe = "dotnet"
         except ValueError as e:
             raise UpdateError("已登记的 .NET SDK 位置损坏") from e
-        _sdk_build(project, output, exe)
+        return exe
 
-    def _build_revision(self, revision, stage):
+    def _build(self, project, output):
+        _sdk_build(project, output, self._sdk())
+
+    def _archive_revision(self, revision, stage):
         # Do not let ignored local MSBuild inputs participate in the build.
         with (stage / "code.zip").open("wb") as f:
             self.git("archive", "--format=zip", revision, output=f)
         src = stage / "src"
         with zipfile.ZipFile(stage / "code.zip") as z:
             z.extractall(src)
+        return src
+
+    def _build_revision(self, revision, stage):
+        src = self._archive_revision(revision, stage)
         self.build(src / BRIDGE / "MaaGuiBridge.csproj", stage / "out")
+
+    def _publish_cli(self, revision, stage):
+        from provision_maa import architecture
+        arch = architecture()
+        if not arch:
+            raise UpdateError("AA# 单文件命令需要 Windows x64 或 ARM64")
+        # Build the Git archive outside the command directory, never untracked
+        # files or MSBuild arguments from the user's current working directory.
+        with tempfile.TemporaryDirectory(dir=self.root) as tmp:
+            src = self._archive_revision(revision, Path(tmp))
+            project = src / SKILL / "cli/AASharp.csproj"
+            env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1",
+                       DOTNET_GENERATE_ASPNET_CERTIFICATE="false")
+            compiled = subprocess.run([self._sdk(), "publish", str(project), "-c", "Release", "-r", "win-" + arch,
+                                       "--self-contained", "true", "-p:SourceRevisionId=" + revision, "-o", str(stage)],
+                                      cwd=project.parent, env=env, stdin=subprocess.DEVNULL,
+                                      capture_output=True, timeout=300)
+        binary = stage / "aa#.exe"
+        if compiled.returncode or not binary.is_file():
+            raise UpdateError("AA# 单文件编译失败，请核对 .NET 10 SDK 和 NuGet 运行时包，原命令已保留")
+        check = subprocess.run([str(binary), "--bundle-info"], cwd=stage, stdin=subprocess.DEVNULL,
+                               capture_output=True, timeout=30)
+        if check.returncode or not json.loads(check.stdout).get("ok"):
+            raise UpdateError("AA# 单文件自检失败，原命令已保留")
+        if self.verify() != revision or self._dirty():
+            raise UpdateError("编译期间托管版本已改变，原命令已保留")
+        return binary
 
     def ensure_windows_bridge(self, revision):
         """First install only creates missing artifacts. Updates own replacements."""
@@ -403,27 +437,49 @@ class ManagedInstall:
         dirty = self._dirty()
         return self.result("installed", revision=rev, dirty=dirty, last_check=self.previous() or None)
 
-    def provision_cli(self, bin_dir=None, *, once=False):
+    def provision_cli(self, bin_dir=None, *, once=False, bundle=False):
         marker = self.root / "cli.json"
+        native = sys.platform == "win32" and (self.skill / "cli/AASharp.csproj").is_file()
         if once and marker.is_file():
-            return None
+            # An automatic check never migrates a legacy command or requires a
+            # compiler on a machine that has not opted into the .NET build.
+            if not native:
+                return None
+            prior = json.loads(marker.read_text(encoding="utf-8"))
+            if not isinstance(prior, dict) or prior.get("runtime") != "dotnet-single-file":
+                return None
+            if prior.get("revision") == self.verify():
+                return None
+            bundle = True
         with _lease(self.root / "sync.lock", wait=0 if once else 10) as held:
             if not held:
                 if once:
                     return None
                 raise UpdateError("托管安装正在更新，请稍后再安装命令")
-            if once:
+            prior = {}
+            if once and not bundle:
                 if marker.is_file() or not (self.skill / "scripts/maa_install_cli.py").is_file():
                     return None
                 if self.status()["dirty"]:
                     return None
-            elif marker.is_file() and bin_dir is None:
+            elif marker.is_file():
                 prior = json.loads(marker.read_text(encoding="utf-8"))
                 if not isinstance(prior, dict) or not isinstance(prior.get("bin_dir"), str):
                     raise UpdateError("命令安装记录损坏，请用 --bin-dir 显式指定用户命令目录")
-                bin_dir = prior["bin_dir"]
-            from maa_install_cli import install_cli
-            result = install_cli(self.skill, bin_dir)
+                if bin_dir is None:
+                    bin_dir = prior["bin_dir"]
+            from maa_install_cli import install_bundle, install_cli
+            if sys.platform == "win32" and (bundle or native or prior.get("runtime") == "dotnet-single-file"):
+                revision = self.verify()
+                if self._dirty() or self.git("merge-base", "--is-ancestor", revision, "refs/remotes/origin/main",
+                                             check=False).returncode:
+                    raise UpdateError("无法核实托管源码，已保留原命令")
+                result = install_bundle(self.skill, bin_dir, prior, revision,
+                                        lambda stage: self._publish_cli(revision, stage))
+            else:
+                result = install_cli(self.skill, bin_dir)
+            if result["state"] != "installed" and marker.is_file():
+                return result
             _json_file(marker, result)
             return result
 
@@ -584,7 +640,7 @@ def main():
                 if args.target:
                     from maa_install_link import link_skill
                     result["host_link"] = str(link_skill(Path(result["skill_path"]), Path(args.target).expanduser()))
-                result["cli"] = manager.provision_cli(args.bin_dir)
+                result["cli"] = manager.provision_cli(args.bin_dir, bundle=args.build_windows)
                 if result["cli"]["state"] != "installed":
                     result["ok"] = False
         elif args.command == "status":
@@ -595,6 +651,8 @@ def main():
                 cli = manager.provision_cli(once=True)
                 if cli is not None:
                     result["cli"] = cli
+                    if cli["state"] != "installed":
+                        result["ok"] = False
     except (OSError, ValueError, UpdateError, subprocess.TimeoutExpired) as e:
         result = {"ok": False, "state": "error", "error": str(e)}
     print(json.dumps(result, ensure_ascii=True))

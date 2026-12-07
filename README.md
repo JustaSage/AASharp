@@ -22,6 +22,19 @@ AA 取自 MaaArknightsAssistant，`#` 的灵感来自 LeagueSharp（L#）。AA# 
 
 ### 命令行
 
+**Windows 单文件版**用 C# 实现全部 19 个 CLI 操作。只需复制 `aa#.exe`，无需另装 Python、.NET 运行时或复制脚本和 DLL。官方 MAA 和模拟器仍由玩家独立安装。账号识别使用系统自带的 Windows PowerShell 和 OCR，设备连接使用 MAA 选定的 ADB。
+
+在仓库根目录用 .NET 10 SDK 构建 x64 版本。首次发布需要从 NuGet 还原对应的运行时包。
+
+```powershell
+dotnet publish ./maa-arknights-assistant/cli/AASharp.csproj -c Release -r win-x64 -o ./dist/win-x64
+& './dist/win-x64/aa#.exe' --bundle-info
+& './dist/win-x64/aa#.exe' catalog
+& './dist/win-x64/aa#.exe' doctor
+```
+
+`--bundle-info` 离线检查内置桥接、识别脚本、手册与许可。`--launch` 连接或启动已登记的 MAA 并跳过本次自动执行。未登记时可先在当前终端设置 `$env:MAA_GUI_EXE` 为官方 `MAA.exe` 绝对路径。首次启动时会把内置桥接按 SHA-256 提取到用户缓存，使用前逐字节核对。单独复制的 EXE 随发布版本更新，替换 EXE 即可升级。源码安装器、macOS 命令行和 MCP 服务仍使用 Python。
+
 安装后运行 `aa# catalog` 查看可用操作，或运行 `aa# doctor` 检查桌面版连接。直接从源码试用时，在仓库根目录运行 `./aa# catalog`（macOS）或 `.\aa#.cmd catalog`（Windows）。开启了 `EXTENDED_GLOB` 的 zsh 请给命令名加引号，例如 `'aa#' doctor`。
 
 接入 AA# 的 MAA 窗口标题以 `MAA with AA#` 开头，Windows 托盘提示以 `with AA#` 结尾。

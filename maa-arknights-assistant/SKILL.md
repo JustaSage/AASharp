@@ -17,7 +17,7 @@ description: 使用 AA# 在 Windows、macOS 协助安装 MAA、模拟器和明�
 
 玩家问“Skill 更新了吗”时，用 `python scripts/maa_skill_update.py status` 读本机记录。明确要求“现在更新 Skill”才执行一次 `python scripts/maa_skill_update.py update`。若问的是 MAA 本体或资源，使用只读的 `maa_updates`。不同返回值的含义见[更新状态](references/setup.md#读取更新状态)。
 
-如果已经接入 MCP，使用 `maa_<操作>`。命令行入口为 `aa# 操作 'JSON'`。仅有源码或当前 PATH 找不到启动器时，执行 `python3 "<本文件所在目录>/scripts/maa_agent.py" 操作 'JSON'`，Windows 也可用 `py -3`。输入也可用 `-` 从标准输入读取 UTF-8 JSON。用参数数组传值，不把玩家原话拼成 shell 命令。无参数时省略 JSON。不要让玩家手写命令。
+如果已经接入 MCP，使用 `maa_<操作>`。命令行入口为 `aa# 操作 'JSON'`。Windows 优先使用安装器 `cli.path` 对应的 C# 单文件 `aa#.exe`，`--bundle-info` 可离线检查内置资源。只有源码时可执行 `python3 "<本文件所在目录>/scripts/maa_agent.py" 操作 'JSON'`，Windows 也可用 `py -3`。输入也可用 `-` 从标准输入读取 UTF-8 JSON。用参数数组传值，不把玩家原话拼成 shell 命令。无参数时省略 JSON。不要让玩家手写命令。
 
 - 不了解的功能、平台差异、错误码，先用 `docs {"query":"…"}` 查内置 [MAA 手册](references/manual/00-index.md)。仍不确定时沿结果的官方链接查对应版本，搜索仅用通用词。查不到参数时不要试填或修改用户文件。
 - Windows MuMu 遇到黑屏、ADB 只见桌面、StartUp 识别失败，先用 `capture` 核对正在运行的 MAA 与本次选中的截图方式。要看游戏画面，用 `screenshot` 从已连接的 MAA 引擎取一张新图。账号扫描也用这个图源。保活时还要核对游戏所在显示屏和触控是否就绪，保留已验证有效的增强组合，详见[保活与触控](references/manual/02-emulator.md#mumu-应用保活与触控增强)。

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: CC0-1.0
 """Install per-user AA# launchers without changing PATH or shell profiles."""
 import importlib.util
+import hashlib
 import io
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import shlex
 import shutil
 import sys
 import sysconfig
+import tempfile
 import zipfile
 
 
@@ -41,7 +43,7 @@ def _windows_exe(stub):
     return launcher + f'#!"{sys.executable}"\n'.encode("utf-8") + zipapp.getvalue()
 
 
-def install_cli(skill, bin_dir=None):
+def _location(bin_dir):
     home = Path.home()
     path_dirs = [Path(p).resolve() for p in os.get_exec_path() if p and Path(p).is_absolute()]
     if bin_dir is None:
@@ -51,20 +53,72 @@ def install_cli(skill, bin_dir=None):
         bin_dir = Path(bin_dir).expanduser()
         if not bin_dir.is_absolute():
             raise ValueError("--bin-dir 需要绝对路径")
-    folder = bin_dir.resolve()
+    return bin_dir.resolve(), path_dirs
+
+
+def _legacy_stub(script):
+    return (
+        "#!/usr/bin/env python\n"
+        "import runpy, sys\n"
+        "from pathlib import Path\n"
+        f"script = Path({ascii(str(script))})\n"
+        "sys.dont_write_bytecode = True\n"
+        "sys.path[0] = str(script.parent)\n"
+        "runpy.run_path(str(script), run_name='__main__')\n"
+    )
+
+
+def install_bundle(skill, bin_dir, previous, revision, publish):
+    """Promote a verified release, retaining unrecognized or edited commands."""
+    folder, path_dirs = _location(bin_dir)
+    command = folder / "aa#.exe"
+    info = dict(name="aa#", path=str(command), bin_dir=str(folder), runtime="dotnet-single-file", revision=revision)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tracked = previous.get("state") == "installed" and previous.get("path") == str(command)
+
+    def conflict():
+        return dict(info, state="conflict", on_path=False, hint=f"已保留现有命令 {command}。可用 --bin-dir 选择其他目录。")
+
+    def installed(digest):
+        first = next((p for d in path_dirs if (p := shutil.which(str(d / "aa#")))), None)
+        on_path = bool(first and Path(first).resolve() == command)
+        return dict(info, state="installed", sha256=digest, on_path=on_path,
+                    **({} if on_path else {"hint": f"请通过绝对路径运行 {command}。"}))
+
+    old = None
+    if os.path.lexists(command):
+        if not tracked or command.is_symlink() or not command.is_file() or command.stat().st_size > 128 * 1024**2:
+            return conflict()
+        data = command.read_bytes()
+        old = hashlib.sha256(data).hexdigest()
+        if previous.get("runtime") == info["runtime"]:
+            if previous.get("sha256") != old:
+                return conflict()
+            if previous.get("revision") == revision:
+                return installed(old)
+        elif data != _windows_exe(_legacy_stub(Path(skill).resolve() / "scripts/maa_agent.py")):
+            return conflict()
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        staged = publish(Path(tmp))
+        digest = hashlib.sha256(staged.read_bytes()).hexdigest()
+        if old is None:
+            # On Windows rename will not overwrite a concurrent install.
+            staged.rename(command)
+        elif (command.is_symlink() or not command.is_file()
+              or hashlib.sha256(command.read_bytes()).hexdigest() != old):
+            return conflict()
+        else:
+            os.replace(staged, command)
+    return installed(digest)
+
+
+def install_cli(skill, bin_dir=None):
+    folder, path_dirs = _location(bin_dir)
     script = Path(skill).resolve() / "scripts/maa_agent.py"
     if not script.is_file():
         raise ValueError("没有找到 AA# 的命令入口")
     if os.name == "nt":
-        python_stub = (
-            "#!/usr/bin/env python\n"
-            "import runpy, sys\n"
-            "from pathlib import Path\n"
-            f"script = Path({ascii(str(script))})\n"
-            "sys.dont_write_bytecode = True\n"
-            "sys.path[0] = str(script.parent)\n"
-            "runpy.run_path(str(script), run_name='__main__')\n"
-        )
+        python_stub = _legacy_stub(script)
         exe = _windows_exe(python_stub)
         if exe:
             command = folder / "aa#.exe"

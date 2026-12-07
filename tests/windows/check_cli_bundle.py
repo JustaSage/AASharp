@@ -1,0 +1,47 @@
+"""Check the *published* executable alone. Never connect to a user's GUI or device."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+def check(executable):
+    with tempfile.TemporaryDirectory(prefix="AA 单文件 ") as temp:
+        home = Path(temp)
+        work = home / "only exe"
+        work.mkdir()
+        exe = work / "aa#.exe"
+        shutil.copyfile(executable, exe)
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PYTHON", "DOTNET_", "MAA_"))}
+        env.update(PATH=str(Path(os.environ["SystemRoot"]) / "System32"), DOTNET_ROOT=str(home / "absent"),
+                   DOTNET_BUNDLE_EXTRACT_BASE_DIR=str(home / "runtime"), MAA_BRIDGE_DIR=str(home / "mailbox"))
+
+        def run(*args, data=b"", code=0):
+            result = subprocess.run([str(exe), *args], cwd=work, env=env, input=data, capture_output=True, timeout=30)
+            assert result.returncode == code, (args, result.returncode, result.stderr[:120])
+            return result.stdout
+
+        info = json.loads(run("--bundle-info"))
+        assert info["ok"] and info["runtime"] == "dotnet-single-file" and len(info["bridge_sha256"]) == 64
+        actions = json.loads(run("catalog"))["actions"]
+        assert len(set(actions)) == info["actions"] == 19
+        assert "wait_event" in actions and "accounts" in actions and "screenshot" in actions
+        assert info["version"] in run("--version").decode()
+        licenses = run("--licenses")
+        assert b"GNU AFFERO GENERAL PUBLIC LICENSE" in licenses and b"Microsoft" in licenses
+        query = json.dumps({"query": "应用保活"}, ensure_ascii=False).encode()
+        docs = json.loads(run("docs", "-", data=query))
+        assert "触控增强" in docs["hits"][0]["section"]
+        for raw in (b"[]", b"{", b'{"query":"a","query":"b"}', b"x" * 131073):
+            assert not json.loads(run("docs", "-", data=raw, code=1))["ok"]
+        assert not (home / "mailbox").exists()
+        assert json.loads(run("wait_event", '{"timeout":0}'))["events"] == []
+        assert list(work.iterdir()) == [exe]
+        print("Single-file resources, UTF-8, validation, command inventory and private event store passed")
+
+
+if __name__ == "__main__":
+    check(Path(sys.argv[1]).resolve())

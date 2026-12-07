@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <StartupObject>AASharp.NativeDiagnostics</StartupObject>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <OutputType>Exe</OutputType>
+    <NuGetAudit>false</NuGetAudit>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../maa-arknights-assistant/cli/*.cs" />
+    <EmbeddedResource Include="../../maa-arknights-assistant/cli/Knowledge.json" LogicalName="Knowledge.json" />
+  </ItemGroup>
+</Project>

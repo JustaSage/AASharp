@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../maa-arknights-assistant/cli/Accounts*.cs" Link="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../maa-arknights-assistant/cli/AccountsVision.ps1" LogicalName="AccountsVision.ps1" />
+  </ItemGroup>
+</Project>

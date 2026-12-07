@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>aa#</AssemblyName>
+    <Product>AA#</Product>
+    <Version>0.2.0-preview.1</Version>
+    <RootNamespace>AASharp</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <NuGetAudit>false</NuGetAudit>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../bridge/windows/MaaGuiBridge.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <EmbeddedResource Include="../bridge/windows/bin/$(Configuration)/net10.0/MaaGuiBridge.dll" LogicalName="MaaGuiBridge.dll" />
+    <EmbeddedResource Include="../references/manual/*.md" LogicalName="manual/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../references/notices/*" LogicalName="notices/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../references/licensing.md" LogicalName="licensing.md" />
+    <EmbeddedResource Include="*.ps1;*.json" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="EmbedRuntimeNotices" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveFrameworkReferences">
+    <ItemGroup>
+      <EmbeddedResource Include="%(ResolvedRuntimePack.PackageDirectory)/LICENSE.TXT"
+                        Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'"
+                        LogicalName="notices/dotnet-LICENSE.txt" />
+      <EmbeddedResource Include="%(ResolvedRuntimePack.PackageDirectory)/THIRD-PARTY-NOTICES.TXT"
+                        Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'"
+                        LogicalName="notices/dotnet-THIRD-PARTY-NOTICES.txt" />
+    </ItemGroup>
+  </Target>
+</Project>

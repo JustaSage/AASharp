@@ -1,0 +1,208 @@
+using System.Reflection;
+using System.Security.Cryptography;
+
+namespace AASharp;
+
+internal static partial class Cli
+{
+    static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    static readonly string Dir = Path.GetFullPath(Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR") is {Length:>0} custom
+        ? custom : Path.Combine(Home,".maa-gui-bridge"));
+    static readonly string Job = Path.Combine(Dir,"workflow.json");
+    static string BuildVersion => typeof(Cli).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "dev";
+
+    static Stream Resource(string name) => typeof(Cli).Assembly.GetManifestResourceStream(name)
+        ?? throw new InvalidOperationException("AA# 缺少内嵌资源 " + name);
+    static string ResourceText(string name)
+    {
+        using var reader = new StreamReader(Resource(name));
+        return reader.ReadToEnd();
+    }
+    static void PrintLicenses()
+    {
+        Console.WriteLine(ResourceText("licensing.md"));
+        foreach (var name in typeof(Cli).Assembly.GetManifestResourceNames().Where(x=>x.StartsWith("notices/")).Order())
+            Console.WriteLine(ResourceText(name));
+    }
+
+    static Obj BundleInfo()
+    {
+        using var bridge=Resource("MaaGuiBridge.dll");
+        var hash=Convert.ToHexStringLower(SHA256.HashData(bridge));
+        var manuals=typeof(Cli).Assembly.GetManifestResourceNames().Count(n=>n.StartsWith("manual/"));
+        Require(bridge.Length>0 && manuals>0 && ResourceText("AccountsVision.ps1").Length>0
+            && ResourceText("notices/MAA-AGPL-3.0.txt").Length>0 && ResourceText("notices/dotnet-LICENSE.txt").Length>0
+            && ResourceText("notices/dotnet-THIRD-PARTY-NOTICES.txt").Length>0 && Docs("账号切换")["hits"] is Arr { Count:>0 },
+            "AA# 内嵌资源自检失败");
+        return new() { ["ok"]=true, ["version"]=BuildVersion, ["runtime"]="dotnet-single-file", ["actions"]=Actions.Length,
+            ["manual_files"]=manuals, ["bridge_sha256"]=hash, ["architecture"]=System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString() };
+    }
+
+    // DOTNET_STARTUP_HOOKS requires a path on disk. Existing cached bytes must
+    // match the payload from this very executable before another process loads it.
+    static string BridgeFile()
+    {
+        using var stream = Resource("MaaGuiBridge.dll");
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        var data = buffer.ToArray();
+        string hash = Convert.ToHexStringLower(SHA256.HashData(data));
+        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AASharp","bridge",hash);
+        Require(Path.IsPathFullyQualified(folder) && !folder.Contains(';'), "桥接缓存目录无效");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "MaaGuiBridge.dll");
+        if (!File.Exists(path))
+        {
+            string temp = path + "." + Guid.NewGuid().ToString("N");
+            try
+            {
+                using (var f = new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)) f.Write(data);
+                try { File.Move(temp,path); } catch (IOException) when (File.Exists(path)) { }
+            }
+            finally { File.Delete(temp); }
+        }
+        var file = new FileInfo(path);
+        Require(!file.Attributes.HasFlag(FileAttributes.ReparsePoint) && file.Length == data.Length
+            && File.ReadAllBytes(path).AsSpan().SequenceEqual(data), "桥接 DLL 校验失败，未启动 MAA");
+        return path;
+    }
+
+    static IDisposable Lock() => FileLock(Path.Combine(Dir,"workflow.lock"));
+    static IDisposable FileLock(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var f = new FileStream(path,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.ReadWrite);
+        try
+        {
+            for (int i=0;;i++)
+            {
+                try { f.Lock(0,1); return f; }
+                catch (IOException e) when ((e.HResult & 0xffff) == 33 && i<100) { Thread.Sleep(100); }
+            }
+        }
+        catch { f.Dispose(); throw; }
+    }
+
+    static void Atomic(string path, JsonNode value)
+    {
+        var folder=Path.GetDirectoryName(path)!;
+        Directory.CreateDirectory(folder);
+        var temp=Path.Combine(folder,Guid.NewGuid().ToString("N")+".tmp");
+        try
+        {
+            using (var f=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                f.Write(Encoding.UTF8.GetBytes(Json(value)));
+            for (int i=0;;i++)
+            {
+                try { File.Move(temp,path,true); return; }
+                catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) &&
+                    (ex.HResult & 0xffff) is 5 or 32 or 33 && i<7) { Thread.Sleep(Math.Min(10<<i,100)); }
+            }
+        }
+        finally { File.Delete(temp); }
+    }
+
+    static Obj? Read(string path) => ReadObject(path,32*1024*1024);
+    static Obj? ReadObject(string path,int max)
+    {
+        try
+        {
+            using var file = new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);
+            Require(file.Length<=max,"本地回执过大");
+            using var reader = new StreamReader(file, new UTF8Encoding(false,true));
+            return JsonNode.Parse(reader.ReadToEnd(), documentOptions:new() { AllowDuplicateProperties=false }) as Obj
+                ?? throw new InvalidOperationException("无效的本地记录");
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return null; }
+    }
+    static Obj Current() => Read(Job) ?? new Obj { ["state"]="idle" };
+    static bool Active() => ActiveStates.Contains(Str(Current(),"state"));
+    static string StopPath(Obj job)
+    {
+        string id = Str(job,"id");
+        Require(Regex.IsMatch(id,@"\A[a-f0-9]{32}\z"),"无效任务 ID");
+        return Path.Combine(Dir,"cancel-"+id);
+    }
+    static Arr Identity(Obj gui) => new(new[] {"platform","pid","profile","client","connection","address"}
+        .Select(k=>gui[k]?.DeepClone()).ToArray());
+    static bool Same(Obj a,Obj b) => JsonNode.DeepEquals(Identity(a),Identity(b));
+
+    static Obj Rpc(string action, Obj? args=null, double timeout=8)
+    {
+        string key = Guid.NewGuid().ToString("N");
+        var req=Path.Combine(Dir,"request-"+key+".json");
+        var res=Path.Combine(Dir,"response-"+key+".json");
+        var payload=args?.DeepClone().AsObject() ?? new Obj();
+        payload["id"]=key;
+        payload["action"]=action;
+        double until=Now()+timeout;
+        payload["expires"]=until;
+        Require(Encoding.UTF8.GetByteCount(Json(payload))<=131072,"桥接请求过长");
+        Atomic(req,payload);
+        Exception? denied=null;
+        try
+        {
+            while (Now()<until)
+            {
+                Obj? reply;
+                try
+                {
+                    reply=ReadObject(res,action=="capture_frame" ? 22377816 : 32*1024*1024);
+                    denied=null;
+                }
+                catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && (e.HResult & 0xffff) is 5 or 32 or 33)
+                { denied=e; Thread.Sleep(50); continue; }
+                if (reply==null) { Thread.Sleep(100); continue; }
+                Require(Flag(reply,"ok"),Str(reply,"error","GUI 拒绝请求"));
+                if (action is "capture_frame" or "start" or "switch_profile" or "shutdown")
+                    Require(Str(reply,"id")==key,"GUI 操作回执 ID 不匹配");
+                if (action=="capture_frame" && Now()>=until) throw new TimeoutException("MAA 引擎截图已过期");
+                return reply;
+            }
+            throw denied ?? new TimeoutException("GUI 桥接无响应，请核对桌面版是否已从桥接入口启动，勿重复提交。");
+        }
+        finally { File.Delete(req); File.Delete(res); }
+    }
+
+    static Obj VerifiedApp(Obj gui,string? shared)
+    {
+        if (shared is not null)
+        {
+            var folder=Str(gui,"maa_dir");
+            Require(Str(gui,"platform")=="windows" && Path.IsPathFullyQualified(folder)
+                && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)),
+                    Path.GetDirectoryName(shared),StringComparison.OrdinalIgnoreCase),
+                "当前桥接与用户登记的 MAA 不一致，未启动或操作另一实例");
+        }
+        return gui;
+    }
+    static Obj Connected(bool launch=false,bool skipAutoRun=true)
+    {
+        var shared=AppPath();
+        var exe=shared ?? Environment.GetEnvironmentVariable("MAA_GUI_EXE");
+        try { return VerifiedApp(Rpc("status",timeout:2),shared); }
+        catch (TimeoutException) when (launch && !string.IsNullOrWhiteSpace(exe)) { }
+        using var guard=FileLock(Path.Combine(Home,".maa-skill","launch.lock"));
+        Require(shared==AppPath(),"共享 MAA 路径在启动期间发生变化");
+        try { return VerifiedApp(Rpc("status",timeout:1),shared); }
+        catch (TimeoutException) { }
+        Require(Path.IsPathFullyQualified(exe) && Path.GetFileName(exe).Equals("MAA.exe",StringComparison.OrdinalIgnoreCase)
+            && File.Exists(exe) && File.Exists(Path.ChangeExtension(exe,"dll")), "请登记完整的 MAA.exe");
+        using var self=Process.GetCurrentProcess();
+        foreach (var proc in Process.GetProcessesByName("MAA"))
+            using (proc) Require(proc.SessionId!=self.SessionId,"当前会话已有 MAA 进程，但桥接未响应，未启动第二个实例");
+        var psi=new ProcessStartInfo(exe){ UseShellExecute=false, WorkingDirectory=Path.GetDirectoryName(exe)! };
+        if (skipAutoRun) psi.ArgumentList.Add("--skip-startup-auto-run");
+        string hooks=Environment.GetEnvironmentVariable("DOTNET_STARTUP_HOOKS") ?? "";
+        psi.Environment["MAA_GUI_BRIDGE"]="1";
+        psi.Environment["MAA_OLD_HOOKS"]=hooks;
+        psi.Environment["DOTNET_STARTUP_HOOKS"]=BridgeFile()+(hooks.Length==0 ? "" : ";"+hooks);
+        using var started=Process.Start(psi) ?? throw new InvalidOperationException("无法启动 MAA");
+        for (int i=0;i<12;i++)
+        {
+            try { return VerifiedApp(Rpc("status",timeout:2),exe); }
+            catch (TimeoutException) { Thread.Sleep(500); }
+        }
+        throw new TimeoutException("GUI 未连接，请检查启动弹窗");
+    }
+}

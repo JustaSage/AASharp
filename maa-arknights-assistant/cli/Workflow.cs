@@ -1,0 +1,365 @@
+// SPDX-License-Identifier: CC0-1.0
+namespace AASharp;
+
+internal static partial class Cli
+{
+    private static Obj Shutdown(Obj p)
+    {
+        int pid = Int(p, "pid");
+        Require(p.Count == 1 && pid > 0, "请传入 status 或 doctor 返回的 GUI 进程号 pid");
+        using var lease = Lock();
+        Require(!Active(), "工作流尚未结束，未退出 MAA");
+        var gui = Connected();
+        Require(Str(gui, "platform") == "windows" && Int(gui, "pid") == pid, "GUI 实例不匹配，未退出 MAA");
+        Require(Flag(gui, "idle"), "GUI 正忙，未退出 MAA");
+        using var process = Process.GetProcessById(pid);
+        // Pin the original Windows process handle before asking WPF to exit.
+        _ = process.SafeHandle;
+        Rpc("shutdown", new Obj { ["pid"] = pid });
+        if (process.WaitForExit(5000)) return new Obj { ["ok"] = true, ["pid"] = pid, ["state"] = "exited" };
+        return new Obj { ["ok"] = false, ["pid"] = pid, ["state"] = "still_running",
+            ["error"] = "已请求正常关闭，5 秒后原进程仍在运行。请核对窗口或托盘状态，未强制结束进程" };
+    }
+
+    private static Obj Stop()
+    {
+        var job = Current();
+        bool active = ActiveStates.Contains(Str(job, "state"));
+        void Cancel() { using var file = File.Open(StopPath(job), FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite); }
+        if (Str(job, "scope") == "profiles" && Str(job, "state") == "preparing" && Str(job, "next_profile").Length > 0)
+        {
+            // The old process may already have exited. Do not target the next GUI.
+            Cancel();
+            return new Obj { ["ok"] = true, ["state"] = "stopping" };
+        }
+        Obj gui;
+        try { gui = Connected(); }
+        catch (TimeoutException)
+        {
+            if (active) Cancel();
+            throw;
+        }
+        if (active) Cancel();
+        var receipt = Str(job, "receipt");
+        bool owned = active && receipt.Length > 0 && Str(gui["run"], "id") == receipt
+            && JsonNode.DeepEquals(Identity(gui), job["target"]);
+        if (!Flag(gui, "idle") && (!active || owned))
+        {
+            var args = new Obj { ["pid"] = Int(gui, "pid") };
+            if (owned) args["expected_receipt"] = receipt;
+            Rpc("stop", args);
+        }
+        return new Obj { ["ok"] = true, ["state"] = active || !Flag(gui, "idle") ? "stopping" : "idle" };
+    }
+
+    private static Obj Submit(Obj p)
+    {
+        using var lease = Lock();
+        Require(!Active(), "已有任务未结束，请检查 status");
+        var gui = Connected(true, true);
+        Obj? pins = null;
+        Obj preview;
+        if (Str(p, "scope") == "profiles") (preview, pins) = ProfilePlan(gui, p);
+        else preview = Plan(gui, p);
+        CheckPlan(gui, preview);
+        var updates = CheckUpdates(gui);
+        if (updates.Any(item => item.Value?.ToString() == "in_progress"))
+            return new Obj { ["ok"] = false, ["state"] = "update_in_progress", ["updates"] = updates,
+                ["error"] = "MAA 本体或资源更新正在进行，任务未提交。请在更新结束后再执行" };
+
+        var cursor = LatestEvent();
+        var id = Guid.NewGuid().ToString("N");
+        var request = p.DeepClone().AsObject();
+        var job = new Obj { ["id"] = id, ["state"] = "queued", ["scope"] = Str(preview, "scope"),
+            ["completed"] = new Arr(), ["target"] = Identity(gui), ["request"] = request,
+            ["updates"] = updates.DeepClone(), ["created"] = Now() };
+        if (pins != null) job["profile_pins"] = pins;
+        if (request.Remove("expected_accounts"))
+            job["roster_pin"] = RosterPin(p["expected_accounts"], Str(gui, "client"));
+        Atomic(Job, job);
+        try
+        {
+            StartWorker(id);
+        }
+        catch (Exception error)
+        {
+            job["state"] = "failed";
+            job["error"] = error.Message;
+            Atomic(Job, job);
+            TerminalEvent(job);
+            throw;
+        }
+        return new Obj { ["ok"] = true, ["id"] = id, ["state"] = "queued", ["plan"] = preview,
+            ["event_cursor"] = cursor, ["updates"] = updates };
+    }
+
+    private static Obj ActivateProfile(Obj old, string name, Action cancel)
+    {
+        cancel();
+        if (Str(old, "profile") == name) return old;
+        var reply = Rpc("switch_profile", new Obj { ["pid"] = Int(old, "pid"),
+            ["expected_profile"] = Str(old, "profile"), ["profile"] = name });
+        Require(Int(reply, "pid") == Int(old, "pid") && Str(reply, "profile") == name &&
+            Str(reply, "state") == "restart_requested", "未确认 MAA 接受了本次配置切换");
+        var elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < TimeSpan.FromMinutes(1))
+        {
+            cancel();
+            Obj next;
+            try { next = Rpc("status", timeout: 2); }
+            catch (Exception ex) when (ex is TimeoutException or InvalidOperationException)
+            {
+                Thread.Sleep(250);
+                continue;
+            }
+            if (Int(next, "pid") != Int(old, "pid"))
+            {
+                var original = Str(old, "maa_dir");
+                var folder = Str(next, "maa_dir");
+                Require(Int(next, "pid") > 0 && Str(next, "platform") == "windows" &&
+                    Str(next, "profile") == name && Flag(next, "idle") &&
+                    Path.IsPathFullyQualified(original) && Path.IsPathFullyQualified(folder) &&
+                    string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(original)),
+                        Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)), StringComparison.OrdinalIgnoreCase),
+                    "重启后的 MAA、配置或空闲状态不符，已停止");
+                cancel();
+                return VerifiedApp(next, AppPath());
+            }
+            Thread.Sleep(250);
+        }
+        throw new TimeoutException("等待官方 MAA 重启并加载指定配置超时，未提交任务");
+    }
+
+    private static void Workflow(string key)
+    {
+        var job = Current();
+        Require(Regex.IsMatch(key, @"\A[a-f0-9]{32}\z") && Str(job, "id") == key && Str(job, "state") == "queued",
+            "此请求已失效");
+        // O_EXCL claim: two workers can never submit the same queue.
+        using (File.Open(Path.Combine(Dir, "claim-" + key), FileMode.CreateNew, FileAccess.Write)) { }
+        var stop = StopPath(job);
+        var p = job["request"]!.AsObject();
+        var scope = Str(job, "scope");
+        using var monitor = new AlertMonitor();
+
+        void Observe(Obj gui)
+        {
+            try { monitor.Observe(gui, job); }
+            catch (Exception) { job["monitor_degraded"] = true; }
+        }
+        void Update(string state)
+        {
+            job["state"] = state;
+            job["updated"] = Now();
+            Atomic(Job, job);
+            if (state is "failed" or "needs_attention")
+            {
+                // The durable terminal job also lets the next observer reconcile
+                // an unavailable event journal without replaying the task.
+                try { TerminalEvent(job); }
+                catch (Exception) { }
+            }
+        }
+        void Cancel()
+        {
+            if (File.Exists(stop)) throw new OperationCanceledException("已请求停止，未继续下一项");
+        }
+        Obj Check(bool applyPlan = true)
+        {
+            Cancel();
+            var gui = VerifiedApp(Rpc("status"), AppPath());
+            Require(JsonNode.DeepEquals(Identity(gui), job["target"]), "GUI 实例、配置或设备发生变化，暂停后续操作");
+            if (!applyPlan) Require(Flag(gui, "idle"), "GUI 正忙，未切换配置");
+            else if (scope == "profiles")
+            {
+                var spec = ProfileSpec(gui, p);
+                Require(Str(job["profile_pins"], Str(gui, "profile")) == spec.Pin, "配置或登录名自提交后发生了变化");
+                CheckPlan(gui, spec.Row);
+            }
+            else CheckPlan(gui, Plan(gui, p));
+            return gui;
+        }
+        void Run(string mode, string? account = null)
+        {
+            var gui = Check();
+            Observe(gui);
+            var args = new Obj { ["mode"] = mode, ["pid"] = Int(gui, "pid"),
+                ["expected_profile"] = Str(gui, "profile"), ["client"] = Str(gui, "client"),
+                ["address"] = Str(gui, "address") };
+            if (account != null) args["account"] = account;
+            if (mode == "task") args["task"] = Str(p, "task");
+            if (mode != "switch" && p["overrides"] != null) args["overrides"] = p["overrides"]!.DeepClone();
+            Update(mode);
+            Cancel();
+            var proof = mode == "switch" ? new SwitchProof(gui, account!) : null;
+            var receipt = Str(Rpc("start", args), "id");
+            Require(receipt.Length > 0, "MAA 未返回任务回执，未重跑");
+            job["receipt"] = receipt;
+            Update(mode);
+            var elapsed = Stopwatch.StartNew();
+            while (true)
+            {
+                var status = Rpc("status");
+                var run = status["run"];
+                Require(Str(run, "id") == receipt && Same(gui, status), "任务回执或 GUI 目标不一致，停止后续操作");
+                Observe(status);
+                if (File.Exists(stop))
+                {
+                    if (!Flag(status, "idle"))
+                        Rpc("stop", new Obj { ["pid"] = Int(gui, "pid"), ["expected_receipt"] = receipt });
+                    Cancel();
+                }
+                if (Flag(status, "idle") && Str(run, "state") == "completed")
+                {
+                    var entry = new Obj { ["id"] = receipt, ["mode"] = mode,
+                        ["evidence"] = run?["evidence"]?.DeepClone() ?? new Arr() };
+                    if (proof != null)
+                    {
+                        try { entry["account_verification"] = proof.Verify(Cancel); }
+                        catch (InvalidOperationException) { job["failed_receipt"] = receipt; throw; }
+                    }
+                    if (job.ContainsKey("index")) entry["index"] = Int(job, "index");
+                    if (mode == "task") entry["task"] = Str(p, "task");
+                    (job["receipts"] ??= new Arr()).AsArray().Add(entry);
+                    return;
+                }
+                var state = Str(run, "state");
+                if (state is "failed" or "unverified" or "stopped")
+                {
+                    if (state != "stopped") job["failed_receipt"] = receipt;
+                    var reason = Str(run, "reason");
+                    if (reason.Length == 0) reason = Str(run, "error", "MAA 任务未成功");
+                    throw new InvalidOperationException(reason);
+                }
+                Require(elapsed.Elapsed < TimeSpan.FromHours(6), "等待回执超时，请核对 GUI。未重跑");
+                Thread.Sleep(1000);
+            }
+        }
+        void Activate(string name)
+        {
+            var current = Check(false);
+            job["next_profile"] = name;
+            Update("preparing");
+            var selected = ActivateProfile(current, name, Cancel);
+            job["target"] = Identity(selected);
+            job["next_profile"] = null;
+            Update("preparing");
+        }
+
+        Obj gui = new();
+        try
+        {
+            Update("preparing");
+            gui = Check(scope != "profiles");
+            var resolved = scope == "profiles" ? gui : ResolveDevice(gui, Cancel);
+            if (!ReferenceEquals(gui, resolved))
+            {
+                job["target"] = Identity(resolved);
+                Update("preparing");
+                gui = Check();
+            }
+            var completed = job["completed"]!.AsArray();
+            if (scope == "profiles")
+            {
+                var original = Str(gui, "profile");
+                var (_, pins) = ProfilePlan(gui, p);
+                Require(JsonNode.DeepEquals(pins, job["profile_pins"]), "官方配置在排队后已更改，未开始轮换");
+                job["total"] = pins.Count;
+                Update("preparing");
+                foreach (var name in p["profiles"]!.AsArray())
+                {
+                    int index = completed.Count + 1;
+                    job["index"] = index;
+                    Activate(name!.GetValue<string>());
+                    var selected = Check();
+                    Run("switch", Wake(selected));
+                    if (selected["tasks"]!.AsArray().Any(t => Flag(t, "enabled") && Str(t, "type") != "StartUp"))
+                        Run("remaining");
+                    completed.Add(index);
+                    Update("preparing");
+                }
+                Activate(original);
+            }
+            else if (scope == "all")
+            {
+                Update("scanning");
+                var found = Scan(gui, Cancel, true);
+                if (!Flag(found, "ok") || !Flag(found, "complete"))
+                {
+                    job["error"] = Str(found, "reason", "账号列表未完整核对");
+                    job["guidance"] = found["guidance"]?.DeepClone();
+                    job["screenshot"] = found["screenshot"]?.DeepClone();
+                    Update("needs_attention");
+                    return;
+                }
+                var client = Str(gui, "client");
+                var accounts = Selectors(found["accounts"], client);
+                if (job.ContainsKey("roster_pin") && Str(job, "roster_pin") != RosterPin(found["accounts"], client))
+                {
+                    job["error"] = "实际登录列表与预期不符，未同步、切号或执行任务";
+                    Update("needs_attention");
+                    return;
+                }
+                Check();
+                job["total"] = accounts.Length;
+                var mode = Str(p, "task").Length > 0 ? "task" : "remaining";
+                if (mode == "remaining")
+                {
+                    Update("syncing");
+                    Cancel();
+                    var sync = Rpc("sync", new Obj { ["accounts"] = JsonSerializer.SerializeToNode(accounts),
+                        ["pid"] = Int(gui, "pid"), ["expected_profile"] = Str(gui, "profile"),
+                        ["client"] = client, ["address"] = Str(gui, "address") });
+                    Require(Int(sync, "count") == accounts.Length, "GUI 未确认完整账号数量");
+                }
+                foreach (var account in accounts)
+                {
+                    int index = completed.Count + 1;
+                    job["index"] = index;
+                    Run("switch", account);
+                    Run(mode);
+                    completed.Add(index);
+                    Update(mode);
+                }
+            }
+            else
+            {
+                if (Str(gui, "connection") == "adb" && Str(gui, "address").Length > 0 && Str(gui, "emulator").Length > 0)
+                    Emulator(gui, Cancel);
+                Run(Str(p, "task").Length > 0 ? "task" : "daily");
+                completed.Add(1);
+            }
+            Update("completed");
+        }
+        catch (OperationCanceledException ex)
+        {
+            job["error"] = ex.Message;
+            Update("stopped");
+        }
+        catch (Exception ex)
+        {
+            job["error"] = ex.Message;
+            try { gui = VerifiedApp(Rpc("status", timeout: 2), AppPath()); }
+            catch (Exception) { }
+            try
+            {
+                (gui["logs"] ??= new Arr()).AsArray().Add(ex.Message);
+                var report = Diagnosis(gui, Num(job, "created"));
+                if (Str(report, "repair") == "reconnect" && !File.Exists(stop) &&
+                    JsonNode.DeepEquals(Identity(gui), job["target"]))
+                {
+                    try
+                    {
+                        VerifiedApp(gui, AppPath());
+                        Emulator(gui, Cancel);
+                        report["recovery"] = "已确认指定模拟器重新在线，未重跑可能已消耗资源的任务";
+                    }
+                    catch (Exception error) { report["recovery"] = "重连未成功 " + error.Message; }
+                }
+                job["diagnosis"] = report;
+            }
+            catch (Exception) { job["diagnosis"] = new Obj(); }
+            Update(File.Exists(stop) ? "stopped" : "failed");
+        }
+    }
+}

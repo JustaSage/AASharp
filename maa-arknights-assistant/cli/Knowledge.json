@@ -1,0 +1,270 @@
+{
+  "aliases": {
+    "切换账号": [
+      "账号切换",
+      "switch account",
+      "account switch",
+      "accountswitch",
+      "account_name",
+      "换号",
+      "切账号",
+      "切号",
+      "切换帐号"
+    ],
+    "账号列表": [
+      "account list",
+      "accountnames",
+      "登录名",
+      "录入账号",
+      "添加账号"
+    ],
+    "全部账号": [
+      "所有号",
+      "所有账号",
+      "全部号",
+      "每个号",
+      "每个账号",
+      "多账号",
+      "多开账号",
+      "all accounts",
+      "multi-account",
+      "multi account"
+    ],
+    "清日常": [
+      "daily",
+      "日常",
+      "一键长草",
+      "长草",
+      "清体力"
+    ],
+    "开始唤醒": [
+      "login",
+      "startup",
+      "wake up",
+      "启动游戏"
+    ],
+    "模拟器": [
+      "emulator",
+      "mumu",
+      "bluestacks",
+      "雷电",
+      "蓝叠",
+      "夜神"
+    ],
+    "连接失败": [
+      "connectfailed",
+      "connection refused",
+      "连接不上",
+      "连不上",
+      "连接错误"
+    ],
+    "启动失败": [
+      "崩溃",
+      "闪退",
+      "crash",
+      "启动不了",
+      "打不开",
+      "启动报错"
+    ],
+    "截图异常": [
+      "screencapfailed",
+      "screenshot",
+      "黑屏",
+      "截图失败"
+    ],
+    "触控增强": [
+      "mumuextrasinputstatus",
+      "后台保活",
+      "应用保活",
+      "minitouch 保活"
+    ],
+    "截图增强": [
+      "mumuextras",
+      "rawbync",
+      "fastestwaytoscreencap"
+    ],
+    "理智作战": [
+      "fight",
+      "combat",
+      "刷图",
+      "刷关",
+      "代理倍率",
+      "理智药",
+      "碎石"
+    ],
+    "公开招募": [
+      "recruit",
+      "公招",
+      "招聘许可",
+      "加急许可",
+      "保留词"
+    ],
+    "基建换班": [
+      "infrast",
+      "base rotation",
+      "换班",
+      "心情阈值",
+      "无人机",
+      "drones"
+    ],
+    "信用收支": [
+      "mall",
+      "credit shop",
+      "信用商店",
+      "购物"
+    ],
+    "领取奖励": [
+      "award",
+      "rewards",
+      "领奖",
+      "邮件"
+    ],
+    "自动肉鸽": [
+      "roguelike",
+      "integrated strategy",
+      "集成战略"
+    ],
+    "库存保持": [
+      "depot",
+      "仓库识别",
+      "材料库存"
+    ],
+    "剿灭": [
+      "annihilation",
+      "全权委托"
+    ],
+    "远程控制协议": [
+      "remote control",
+      "heartbeat",
+      "linkstart",
+      "远控"
+    ],
+    "macos": [
+      "mac版",
+      "mac 版",
+      "mac gui",
+      "maamacgui",
+      "苹果电脑",
+      "macplaytools"
+    ],
+    "gui 桥接": [
+      "gui bridge",
+      "桥接",
+      "maa_bridge_dir"
+    ],
+    "日志": [
+      "logs",
+      "asst.log",
+      "gui.log",
+      "排查错误",
+      "故障排查"
+    ],
+    "定时执行": [
+      "定时任务",
+      "闹钟",
+      "scheduler",
+      "timer"
+    ]
+  },
+  "rules": [
+    [
+      "bridge",
+      "桥接无响应|gui 未连接|未收到.*回执|实例已变更|gui bridge.{0,20}(?:timeout|refused)|请求过期",
+      "GUI 桥接未确认请求",
+      "查看目标桌面版是否已通过正确的桥接入口启动，核对实例和请求目录，先查状态而非重复派单。",
+      "manual/newbie"
+    ],
+    [
+      "authorization",
+      "unauthori[sz]ed|未授权|调试授权|授权弹窗|设备未允许",
+      "设备未完成 ADB 授权",
+      "在目标设备确认调试授权后复查在线状态，不换设备或删密钥。",
+      "manual/device/android"
+    ],
+    [
+      "verification",
+      "验证码|人机验证|身份验证|扫码登录|登录过期|需要验证|captcha|verification required|login expired",
+      "登录或验证受阻",
+      "等待必要的本人验证，完成后重新确认当前账号，勿重复登录或刷图。",
+      "manual/introduction/startup"
+    ],
+    [
+      "account",
+      "账号列表.{0,12}(?:无法|为空|重复|不完整|未识别)|登录名.{0,12}(?:重复|歧义|不唯一)|account\\s*switch.{0,32}(?:error|failed|mismatch)|(?:切号|账号切换|切换账号|登录|账号核验).{0,12}(?:失败|不符|错误|异常)|账号不匹配|身份不符|account mismatch|startup:(?:error|failed|failure)",
+      "唤醒或切换账号异常",
+      "核对登录名的唯一性、已登录列表、客户端及首页身份。在核实前暂停这个账号的后续执行。",
+      "manual/introduction/startup"
+    ],
+    [
+      "permission",
+      "屏幕录制权限未开启|未开启屏幕录制权限|录屏权限|screen capture permission|accessibility permission|辅助功能权限",
+      "系统界面访问受限",
+      "核对缺少权限的是 GUI 还是控制它的应用。按系统要求完成授权后复查截图。",
+      "manual/device/macos"
+    ],
+    [
+      "version",
+      "unknown[ _]?task|versionmismatch|version mismatch|版本不匹配|版本不一致|资源.{0,9}(?:加载失败|缺失)|failed to load resource",
+      "程序与资源可能不匹配",
+      "核对 GUI、MaaCore 和活动资源是否属于同一套完整安装，查看首个缺失的任务或文件。",
+      "manual/faq"
+    ],
+    [
+      "resolution",
+      "unsupportedresolution|resolution(?:error|changed)|分辨率.{0,15}(?:错误|不支持|改变|变化)|不支持.{0,8}分辨率",
+      "分辨率异常或运行中变化",
+      "待 GUI 空闲后核对横屏尺寸与缩放，重新抓取目标窗口画面。",
+      "manual/newbie"
+    ],
+    [
+      "screenshot",
+      "screencapfailed|截图失败|黑屏|无法截图|failed to (?:take screenshot|capture)",
+      "截图通道异常",
+      "核对窗口是否可见、画面是否稳定和截图模式。MacSCK 检查录屏权限，恢复后先单独截图。",
+      "manual/faq"
+    ],
+    [
+      "touch",
+      "touchmodenotavailable|触控模式.{0,10}(?:不可用|不支持)|不支持.{0,8}触控|(?:maa|mini)touch.{0,12}fail",
+      "触控模式不可用",
+      "核对模拟器和 Android 版本，空闲后仅切换到该环境支持的触控模式并验证。",
+      "manual/connection"
+    ],
+    [
+      "stage",
+      "关卡.{0,15}(?:未开放|未解锁|不开放|无法代理|导航失败|不存在)|(?:代理指挥|全权委托).{0,6}(?:不可用|未解锁)|stage(?:notfound|navigationfailed)|fight:(?:error|failed|failure)",
+      "作战或关卡导航异常",
+      "检查实际关卡、游戏日、代理解锁、活动资源和已结算次数。不要擅自改刷其他关卡。",
+      "manual/introduction/combat"
+    ],
+    [
+      "sanity",
+      "理智不足|没有理智|insufficient sanity|not enough sanity",
+      "可用理智不足",
+      "先核对实际次数和倍率，可能已经正常提前结束。不要自动吃药、碎石或重跑。",
+      "manual/introduction/combat"
+    ],
+    [
+      "maintenance",
+      "服务器维护|维护中|停服维护|server maintenance|客户端需要更新",
+      "客户端更新或服务器维护",
+      "确认游戏可进入后重新核实账号与未完成项，维护期间不要重复尝试。",
+      "manual/faq"
+    ],
+    [
+      "config",
+      "adb 路径不可用|选择明确的模拟器地址|无效的 adb 路径|模拟器路径.{0,8}(?:不正确|未配置|不存在)",
+      "模拟器路径或连接配置不全",
+      "核实当前配置中模拟器实例、ADB 文件和地址。不要自行遍历其他端口或连接未选中的设备。",
+      "manual/connection"
+    ],
+    [
+      "connection",
+      "连接超时|adb connection failed|connect failed|connectfailed|failed to connect|cannot connect|could not connect|connection refused|device offline|\\boffline\\b|device not found|no devices? (?:found|attached)|\\bdisconnect(?:ed)?\\b|连接失败|连接模拟器失败|无法连接|连接已断开|断开连接|设备离线|未找到设备|未连接模拟器|adb 调用失败|未检测到设备|模拟器.{0,9}(?:启动超时|尚未就绪|未就绪)",
+      "连接目标不可达",
+      "检查当前实例是否启动、端口是否和 GUI 一致。仅对已指定且空闲的目标重连一次，再复查设备和截图。",
+      "manual/connection"
+    ]
+  ],
+  "recovered": "\\b(?:reconnected|connected|uuidgot|resolutiongot)\\b|重连成功|连接成功|已成功连接|已连接至"
+}

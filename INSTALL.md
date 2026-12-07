@@ -48,7 +48,9 @@ Windows 安装复用玩家的官方 MAA，在本机编译 AA# 桥接 DLL。macOS
 - **本地 stdio MCP**。运行 `python scripts/maa_skill_update.py install`，在返回的 `skill_path` 下运行 `scripts/mcp_config.py`，按宿主格式将输出中的 `maa-gui` 项合并到现有配置。重连后用 `tools/list` 确认能看到 `maa_doctor` 和 `maa_wait_event`。
 - **仅支持本地命令**。让 AI 直接读取安装目录的 `SKILL.md`，通过 `aa#` 调用命令行。纯云端 AI 需要连接这台电脑上的执行工具才能代为安装。
 
-安装器返回的 `cli.path` 是 `aa#` 启动器的位置。如果 `cli.on_path` 为 `false`，可以使用启动器的绝对路径，或用 `install --bin-dir "<已在个人 PATH 中的可写目录>"` 重新选择位置。
+Windows 安装器同时发布自包含的 C# 单文件 `aa#.exe`，首次构建需要 .NET 10 SDK 和 NuGet 运行时包。核对 `cli.runtime` 为 `dotnet-single-file`，使用返回的 `cli.path` 执行 `--bundle-info` 和 `catalog`，确认版本和 19 个操作。CLI 自带运行时、桥接 DLL、账号识别脚本和手册，运行时无需 Python。安装器和 MCP 仍需要 Python。迁移旧版时，更新源码后在托管目录执行 `python scripts/maa_skill_update.py install --build-windows`。原命令无法核对时保留它，选择另一个目录。
+
+安装器返回的 `cli.path` 是 `aa#` 的位置。如果 `cli.on_path` 为 `false`，可以使用该绝对路径，或用 `install --bin-dir "<已在个人 PATH 中的可写目录>"` 重新选择位置。
 
 下面的操作都在安装器返回的 `skill_path` 中执行。直接从临时下载目录运行属于开发模式，不会获得自动更新。更多更新策略见 [README](https://github.com/JustaSage/AASharp#skill-和-maa-的更新)。
 
@@ -86,7 +88,7 @@ Copy-Item ./bridge/windows/bin/Release/net10.0/MaaGuiBridge.dll ./bridge/windows
 需要启动桥接版时，先按第 4 节核对或登记玩家实际使用的 `MAA.exe`。在安装目录执行下列命令，本次启动传入 `--skip-startup-auto-run`，防止验收时触发整队任务，保留玩家原有的自动执行设置。再用 `doctor` 核对窗口与托盘标记。
 
 ```powershell
-py -3 -B -c "import sys; sys.path.insert(0, 'scripts'); import maa_agent; print(maa_agent.connected(True, skip_auto_run=True)['pid'])"
+aa# --launch
 ```
 
 **macOS，已适配 Apple Silicon、macOS 14 及以上。** 若尚未连接并需要启用桥接，按[双端接入说明](https://github.com/JustaSage/AASharp/blob/main/maa-arknights-assistant/references/setup.md)备份现有偏好并准备完整 Xcode。使用托管 Skill 目录以外尚不存在的长期输出路径构建，再打开生成的应用并重新执行 `doctor`。

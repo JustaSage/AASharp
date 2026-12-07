@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: CC0-1.0
+// dotnet run --project tests/native-diagnostics
+// All GUI callbacks, application files and process identifiers are synthetic.
+namespace AASharp;
+
+internal static class NativeDiagnostics
+{
+    public static void Main()
+    {
+        var test = Directory.CreateTempSubdirectory("aatest-").FullName;
+        Environment.SetEnvironmentVariable("MAA_BRIDGE_DIR", test);
+        try { Cli.Smoke(test); }
+        finally { Directory.Delete(test, true); }
+    }
+}
+
+internal static partial class Cli
+{
+    public static void Smoke(string root)
+    {
+        static void Assert(bool ok, string msg)
+        {
+            if (!ok) throw new InvalidOperationException(msg);
+        }
+        Assert(Dir == root, "isolation");
+        var now = DateTime.Now;
+        string stamp = now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
+        var debug = Directory.CreateDirectory(Path.Combine(root, "debug")).FullName;
+        var gui = new Obj { ["platform"] = "windows", ["pid"] = 42, ["maa_dir"] = root, ["idle"] = true, ["tasks"] = new Arr() };
+        var core = Path.Combine(debug, "asst.log");
+        var log = Path.Combine(debug, "gui.log");
+        var version = @"[INF][VersionUpdateDialogViewModel] <2> New version found: ""v6.24.0""";
+        void GuiLine(string v) => File.AppendAllText(log, $"[{stamp}]{v}\r\n");
+        void CoreLine(string v) => File.AppendAllText(core, $"[{stamp}][INF][Px42][Tx123] {v}\r\n");
+        void EmitCallback(string kind, int id, string task = "Fight") =>
+            CoreLine($"Assistant::append_callback | {kind} {{\"taskchain\":\"{task}\",\"taskid\":{id}}}");
+        Assert(LatestEvent() == 0 && !Flag(WaitEvent(new Obj { ["timeout"] = 0 }), "cursor_lost") && !File.Exists(AlertPath), "empty alert");
+        foreach (var text in new[] { """{ "after":true,"timeout":0 }""", """{"timeout":-1}""", """{"timeout":26}""", """{"timeout":0,"workflow_id":"secret"}""" })
+        {
+            bool rejected = false;
+            try { WaitEvent(JsonNode.Parse(text)!.AsObject()); }
+            catch (InvalidOperationException) { rejected = true; }
+            Assert(rejected, "reject unsafe args");
+        }
+        var id = new string('a', 32);
+        var rid = new string('b', 32);
+        var job = new Obj
+        {
+            ["state"] = "failed",
+            ["id"] = id,
+            ["receipt"] = rid,
+            ["failed_receipt"] = rid,
+            ["target"] = new Arr("windows", 42),
+            ["request"] = new Obj { ["task"] = "Fight" },
+            ["error"] = "PRIVATE"
+        };
+        TerminalEvent(job);
+        TerminalEvent(job);
+        var first = WaitEvent(new Obj { ["timeout"] = 0, ["workflow_id"] = id });
+        Assert(LatestEvent() == 1 && Str(first["events"]![0], "kind") == "task_failed" && !Json(first).Contains("PRIVATE"), "sqlite dedup");
+        for (int i = 0; i < 65; i++) PublishAlert(new Alert("stalled", "Fight", i.ToString(), rid, id, 30));
+        var page = WaitEvent(new Obj { ["timeout"] = 0, ["workflow_id"] = id });
+        Assert(page["events"]!.AsArray().Count == 64 && page["next_cursor"]!.GetValue<long>() == 64, "first page");
+        Assert(WaitEvent(new Obj { ["timeout"] = 0, ["after"] = 64 })["events"]!.AsArray().Count == 2, "second page");
+        Assert(Flag(WaitEvent(new Obj { ["timeout"] = 0, ["after"] = 1000 }), "cursor_lost"), "reset");
+        Console.WriteLine("SQLite event storage, input checks, paging and dedup OK");
+
+        GuiLine(version);
+        GuiLine("[INF][ResourceUpdater] <2> New version found: 2026-01-02+03:04:05.006, PRIVATE");
+        var result = CheckUpdates(gui);
+        Assert(Str(result, "program") == "available" && Str(result, "resources") == "available", "update states " + result);
+        GuiLine("[INF][PendingUpdateApplier] <2> Delegating pending update apply to external updater: PRIVATE");
+        Assert(Str(CheckUpdates(gui), "program") == "in_progress", "in-progress");
+        var idle = (Obj)gui.DeepClone();
+        idle.Remove("pid");
+        Assert(Str(CheckUpdates(idle), "program") == "unknown", "no live pid");
+        string cache = Directory.GetFiles(root, "updates-*.json").Single();
+        Assert(!File.ReadAllText(cache).Contains("PRIVATE"), "private cache");
+        File.WriteAllText(log, "[");
+        Assert(Str(CheckUpdates(gui), "program") == "unknown", "truncated");
+        File.AppendAllText(log, stamp + "]" + version);
+        Assert(Str(CheckUpdates(gui), "program") == "unknown", "partial update line");
+        File.AppendAllText(log, "\n");
+        Assert(Str(CheckUpdates(gui), "program") == "available", "completed update");
+        Console.WriteLine("update decisions, redaction, truncated and partial lines OK");
+
+        var mumu = Directory.CreateDirectory(Path.Combine(root, "MuMu")).FullName;
+        string dir = Directory.CreateDirectory(Path.Combine(mumu, "vms", "MuMuPlayer-12.0-0", "configs")).FullName;
+        File.WriteAllText(Path.Combine(dir, "customer_config.json"), """{"customer":{"app_keptlive":true}}""");
+        string config = Directory.CreateDirectory(Path.Combine(root, "config")).FullName;
+        var setting = new Obj
+        {
+            ["Current"] = "PRIVATE",
+            ["Configurations"] = new Obj
+            {
+                ["PRIVATE"] = new Obj
+                {
+                    ["Gui"] = new Obj
+                    {
+                        ["ConnectSettings"] = new Obj
+                        {
+                            ["Config"] = "MuMuEmulator12",
+                            ["TouchMode"] = "MumuExtras",
+                            ["Extras"] = new Obj { ["MuMuEmulator12"] = new Obj { ["IsEnabled"] = true, ["EmulatorPath"] = mumu } }
+                        }
+                    }
+                }
+            }
+        };
+        File.WriteAllText(Path.Combine(config, "gui.new.json"), Json(setting));
+        CoreLine("asst::Assistant::connect | enter");
+        CoreLine("""Assistant::append_callback | ConnectionInfo {"what":"Connected","details":{"config":"MuMuEmulator12"}}""");
+        CoreLine("[port_str=18001] [port=18001] [mumu_index=0]");
+        CoreLine("[mumu_path_=" + mumu + "] [mumu_inst_index_=0]");
+        CoreLine("The fastest way is MumuExtras , cost: 12 ms");
+        CoreLine("MuMu display id[id=2] [package_name_=com.hypergryph.arknights]");
+        CoreLine("MuMu extras input is ready");
+        var cap = CaptureDiagnostic(gui);
+        Assert(Flag(cap, "app_keep_alive") && Str(cap, "state") == "enhanced_selected" && Str(cap, "display_client") == "Official" &&
+            Str(cap, "input_status") == "ready" && !Json(cap).Contains("PRIVATE"), "keepalive " + cap);
+        CoreLine("asst::Controller::get_image screencap failed!");
+        Assert(Str(CaptureDiagnostic(gui), "state") == "capture_failed" && CaptureDiagnostic(gui)["selected_method"] == null, "failed selection");
+        CoreLine("TaskChainError 连接失败 PRIVATE");
+        var diag = Diagnosis(gui);
+        Assert(!Json(diag).Contains("PRIVATE") && diag["diagnoses"]!.AsArray().Count > 0, "diagnosis " + diag);
+        var past = now.AddDays(-2).ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
+        File.WriteAllText(core, $"[{past}][INF][Px42][Tx123] The fastest way is MumuExtras , cost: 12 ms\r\n");
+        var stale = CaptureDiagnostic(gui);
+        Assert(Str(stale, "freshness") == "historical" && stale["selected_method"] == null, "old capture evidence");
+        Console.WriteLine("Sanitized diagnostics, capture evidence and stale selections OK");
+
+        Environment.SetEnvironmentVariable("MAA_STALL_SECONDS", "30");
+        var tracker = new ProgressTracker();
+        EmitCallback("TaskChainError", 1);
+        Assert(tracker.Observe(gui, 0).Count == 0, "no historical events");
+        EmitCallback("TaskChainError", 2);
+        File.Move(core, Path.Combine(debug, "asst.bak.log"));
+        EmitCallback("TaskChainError", 3, "Recruit");
+        var errors = tracker.Observe(gui, 1);
+        Assert(errors.Count == 2 && errors[0].Task == "Fight" && errors[1].Task == "Recruit", "rotate old backup");
+        gui["idle"] = false;
+        gui["tasks"] = new Arr(new Obj { ["type"] = "Fight", ["status"] = "InProgress" });
+        tracker.Observe(gui, 2);
+        EmitCallback("TaskChainStart", 4);
+        tracker.Observe(gui, 3);
+        Assert(tracker.Observe(gui, 34).Single().Kind == "stalled", "stall detect");
+        EmitCallback("TaskChainCompleted", 4);
+        Assert(tracker.Observe(gui, 36).Single().Kind == "progress_resumed", "resume detect");
+        var tail = new ProgressTail();
+        var path = Path.Combine(debug, "new.log");
+        Assert(!tail.Read(path).Any(), "initial absence");
+        File.WriteAllText(path, "partial");
+        Assert(!tail.Read(path).Any(), "unclosed line");
+        File.AppendAllText(path, " line\n");
+        Assert(tail.Read(path).Single().Line == "partial line", "partial line joined");
+        File.WriteAllText(path, "new data replacing previous contents\n");
+        Assert(tail.Read(path).Single().Line == "new data replacing previous contents", "truncation and regrowth");
+        var before = LatestEvent();
+        using var observer = new AlertMonitor();
+        gui["run"] = new Obj { ["id"] = rid, ["state"] = "running" };
+        observer.Observe(gui, job);
+        EmitCallback("TaskChainError", 5, "Recruit");
+        observer.Observe(gui, job);
+        var item = WaitEvent(new Obj { ["after"] = before, ["timeout"] = 0 })["events"]!.AsArray().Single();
+        Assert(Str(item, "task") == "Recruit" && Str(item, "workflow_id") == id, "observer receipt");
+        Console.WriteLine("tail baselines, rotation, sparse callbacks, monitor, stall and resume OK");
+    }
+}

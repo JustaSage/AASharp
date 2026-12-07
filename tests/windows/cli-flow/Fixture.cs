@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+namespace AASharp;
+
+internal static partial class Cli
+{
+    // This executable cannot auto-launch MAA: its fixture contains no MAA.exe.
+    static string AppPath() => Path.Combine(Dir, "gui", "MAA.exe");
+}
+
+internal static class Fixture
+{
+    public static int Main(string[] args)
+    {
+        var root = Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR");
+        if (string.IsNullOrEmpty(root) || !File.Exists(Path.Combine(root, "fixture-only"))) return 2;
+        if (Path.GetFileName(Environment.ProcessPath) != "adb.exe") return Cli.Main(args);
+        // The mock device is already connected. Only the exact read-only queries
+        // needed by the list scan are supported. No command is forwarded.
+        const string address = "127.0.0.1:19999";
+        const string package = "com.hypergryph.arknights";
+        switch (args)
+        {
+            case ["devices"]:
+                Console.WriteLine($"List of devices attached\n{address}\tdevice");
+                break;
+            case ["-s", address, "shell", "getprop", "sys.boot_completed"]:
+                Console.WriteLine("1");
+                break;
+            case ["-s", address, "shell", "dumpsys", "window", "displays"]:
+                Console.WriteLine($"Display: mDisplayId=0\n cur=1280x720\n mCurrentFocus=Window{{a u0 {package}/.MainActivity}}");
+                break;
+            case ["-s", address, "exec-out", "uiautomator", "dump", "/dev/tty"]:
+                Console.WriteLine($"""
+                    <hierarchy><node package="{package}" resource-id="account_list" scrollable="false" bounds="[40,70][500,600]">
+                      <node package="{package}" resource-id="account_name" text="123****1001" bounds="[60,100][300,140]"/>
+                      <node package="{package}" resource-id="account_name" text="123****1002" bounds="[60,170][300,210]"/>
+                    </node></hierarchy>
+                    """);
+                break;
+            default: return 3;
+        }
+        return 0;
+    }
+}

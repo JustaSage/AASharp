@@ -10,6 +10,7 @@ AA# 的权利人对下表列为 **CC0-1.0** 的独立原创代码和文字采用
 | --- | --- |
 | `aa#`、`aa#.cmd`、`README.md`、`INSTALL.md`、`.gitignore`、`.gitattributes` | AA# 原创部分采用 CC0-1.0。 |
 | `scripts/*.py` | 命令行、MCP 服务、安装器和其他独立脚本采用 CC0-1.0，`accounts.py` 除外。 |
+| `cli/`、`tests/native-accounts/`、`tests/native-diagnostics/` | 独立原创部分采用 CC0-1.0。`cli/Accounts*.cs`、`cli/AccountsVision.ps1` 和对应的 `tests/native-accounts/` 适配代码采用 [AGPL 第 3 版](notices/MAA-AGPL-3.0.txt)。 |
 | `SKILL.md`、`agents/openai.yaml` 和该 Skill 的 `references/*.md`、`references/manual/*.md` | AA# 原创说明、操作示例和手册文字采用 CC0-1.0。链接指向的上游文档及引用的第三方材料保留其原有许可。 |
 | `tests/*.py`、`tests/check.yml.example`、`tests/windows/mumu-keepalive.md` | AA# 原创测试和实机记录采用 CC0-1.0。`tests/test_accounts.py` 和 `tests/test_macos_bridge.py` 随对应适配代码保留原许可。 |
 | `bridge/windows/`、`bridge/macos/`、`tests/windows/` 内的适配代码、构建脚本和测试 | AA# 对这些文件的贡献继续按 [AGPL 第 3 版](notices/MAA-AGPL-3.0.txt)提供。上游片段保留原权利声明。`tests/windows/mumu-keepalive.md` 和 `bridge/macos/Package.resolved` 除外。 |
@@ -19,7 +20,9 @@ AA# 的权利人对下表列为 **CC0-1.0** 的独立原创代码和文字采用
 
 ## 本机构建和再分发
 
-**Windows** 复用官方 MAA，在用户电脑上编译 AA# 桥接 DLL。安装器的 Python 源码采用 CC0-1.0。它生成的原生 `aa#.exe` 还包含来自本机 pip/distlib 的 [Simple Launcher（BSD-2-Clause）](notices/SimpleLauncher.txt)。单独分发这个可执行文件时也须附上该声明。普通 shell 启动脚本不包含这个二进制组件。
+**Windows 单文件 CLI** 内含桥接 DLL 和账号适配代码，合并程序按 AGPL 第 3 版分发。运行 `aa# --licenses` 可查看许可和随 .NET 运行时包提供的第三方声明。[对应源码](https://github.com/JustaSage/AASharp)采用 `aa# --version` 中的提交号定位，构建方法见仓库 README。自行再分发时请保留许可及对应源码。官方 MAA、模拟器和游戏单独安装。
+
+旧版 Python 启动器包含来自本机 pip/distlib 的 [Simple Launcher（BSD-2-Clause）](notices/SimpleLauncher.txt)。单独分发旧版启动器时也须附上该声明。普通 shell 启动脚本和 C# 单文件版均不使用这个二进制组件。
 
 **macOS** 在用户电脑上下载并校验固定版本的 [MaaMacGui 源码](https://github.com/MaaAssistantArknights/MaaMacGui/tree/55ebcaf0f32be2df64b28405eed1bb4f6218fa34)，应用补丁，再与官方预编译运行库一起构建。分发生成的应用时，仍须遵守 [MAA 的许可及其例外](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/README.md)和所含组件的许可。安装文档列出了[对应的源码和版本](setup.md#版本和源码)。Swift 依赖的声明见 [JBird](notices/JBird.txt)、[Sparkle](notices/Sparkle.txt)、[ZIPFoundation](notices/ZIPFoundation.txt) 和 [swift-syntax](https://github.com/swiftlang/swift-syntax/blob/050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf/LICENSE.txt)。
 

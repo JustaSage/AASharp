@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <StartupObject>AASharp.Fixture</StartupObject>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NuGetAudit>false</NuGetAudit>
+    <CliSource>../../../maa-arknights-assistant/cli</CliSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Compile the same CLI, except the production Windows user registration. -->
+    <Compile Include="$(CliSource)/*.cs" Exclude="$(CliSource)/Registration.cs" />
+    <EmbeddedResource Include="$(CliSource)/*.json;$(CliSource)/*.ps1" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

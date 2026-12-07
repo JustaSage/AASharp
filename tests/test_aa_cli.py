@@ -29,6 +29,48 @@ class CommandTest(unittest.TestCase):
             "sys.exit(17 if sys.argv[1:2] == ['fail'] else 0)\n", encoding="utf-8")
         (scripts / "helper.py").write_text("VALUE = 42\n")
 
+    def test_self_contained_bundle_preserves_unrecognized_and_edited_commands(self):
+        exe = self.bin / "aa#.exe"
+        self.bin.mkdir(parents=True)
+        exe.write_bytes(b"unrelated")
+        def build(stage):
+            staged = stage / "aa#.exe"
+            staged.write_bytes(b"single file")
+            return staged
+        def install(prev, revision="a"):
+            return cli.install_bundle(self.skill, self.bin, prev, revision, build)
+        self.assertEqual(install({})["state"], "conflict")
+        self.assertEqual(exe.read_bytes(), b"unrelated")
+        exe.unlink()
+        first = install({})
+        self.assertEqual(first["runtime"], "dotnet-single-file")
+        before = exe.stat().st_mtime_ns
+        self.assertEqual(first, install(first))
+        self.assertEqual(exe.stat().st_mtime_ns, before)
+        exe.write_bytes(b"local change")
+        self.assertEqual(install(first, "b")["state"], "conflict")
+        self.assertEqual(exe.read_bytes(), b"local change")
+
+    def test_bundle_replaces_only_attested_legacy_stub_and_survives_failed_build(self):
+        exe = self.bin / "aa#.exe"
+        self.bin.mkdir(parents=True)
+        exe.write_bytes(b"old")
+        previous = dict(state="installed", path=str(exe))
+        def build(stage):
+            staged = stage / "aa#.exe"
+            staged.write_bytes(b"bundle")
+            return staged
+        with patch.object(cli, "_windows_exe", return_value=b"old"):
+            first = cli.install_bundle(self.skill, self.bin, previous, "a", build)
+        self.assertEqual(first["state"], "installed")
+        with self.assertRaises(OSError):
+            cli.install_bundle(self.skill, self.bin, first, "b", lambda _: self._failed_build())
+        self.assertEqual(exe.read_bytes(), b"bundle")
+        self.assertEqual(list(self.bin.iterdir()), [exe])
+
+    def _failed_build(self):
+        raise OSError("publish failed")
+
     def test_callable_by_name_preserves_arguments_input_and_exit_code(self):
         path = str(self.bin) + os.pathsep + os.environ["PATH"]
         with patch.dict(os.environ, PATH=path), patch.object(Path, "home", return_value=self.home):
