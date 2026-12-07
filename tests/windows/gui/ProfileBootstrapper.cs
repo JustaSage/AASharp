@@ -18,10 +18,23 @@ namespace MaaWpfGui.Main {
                 next.UseShellExecute==false && next.ArgumentList.SequenceEqual(new[]{"--skip-startup-auto-run"}) &&
                 next.Environment["MAA_GUI_BRIDGE"]=="1" && Environment.GetEnvironmentVariable("MAA_GUI_BRIDGE")==null))
                 throw new Exception("Unexpected profile restart parameters");
-            string id=File.ReadAllText(Path.Combine(dir,"mock-switch-id"));
-            using var ack=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir,$"response-{id}.json")));
-            if (ack.RootElement.GetProperty("state").GetString()!="restart_requested")
-                throw new Exception("Missing profile restart acknowledgement");
+            if (!Connection.Mode("mock-host")) {
+                string id=File.ReadAllText(Path.Combine(dir,"mock-switch-id"));
+                using var ack=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir,$"response-{id}.json")));
+                if (ack.RootElement.GetProperty("state").GetString()!="restart_requested")
+                    throw new Exception("Missing profile restart acknowledgement");
+            } else {
+                foreach (var key in new[] {"AASHARP_HOST_EXE","AASHARP_HOST_SHA256","AASHARP_PROFILE_HANDOFF"})
+                    if (string.IsNullOrEmpty(next.Environment[key]) || Environment.GetEnvironmentVariable(key)!=null)
+                        throw new Exception("Host credentials must be scoped to the verified successor");
+                if (Connection.Mode("mock-hold-restart")) {
+                    File.WriteAllText(Path.Combine(dir,"mock-restart-ready"),"");
+                    for (int i=0;Connection.Mode("mock-hold-restart");i++) {
+                        if (i>=400) throw new TimeoutException("Mock restart was never released");
+                        Thread.Sleep(50);
+                    }
+                }
+            }
             File.WriteAllText(Path.Combine(dir,"mock-selected-profile"),ConfigFactory.Root.Current);
             Process.Start(next);
             // Exercise the case where the new WPF application has initialized

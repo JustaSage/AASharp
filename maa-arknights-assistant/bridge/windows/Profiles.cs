@@ -95,7 +95,11 @@ internal static partial class Gui
         start.Environment["MAA_OLD_HOOKS"]=old ?? "";
         start.Environment["DOTNET_STARTUP_HOOKS"]=string.IsNullOrEmpty(old) ? hook : hook+Path.PathSeparator+old;
         start.Environment["MAA_GUI_BRIDGE"]="1";
+        AASharp.Cli.PrepareHostRestart(start);
         start.Environment["MAA_PROFILE_RESTART"]="1";
+        start.Environment.Remove("AASHARP_PROFILE_HANDOFF");
+        if (req.TryGetProperty("handoff_id", out var handoff))
+            start.Environment["AASHARP_PROFILE_HANDOFF"]=AASharp.Cli.ConsumeHostedTicket(handoff.GetString(),from,target);
         return new ProfileSwitch(from,target,req.GetProperty("expires").GetDouble(),start,restart);
     }
 

@@ -1,0 +1,212 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Exercise the published MCP client and the real startup hook in a mock MAA.
+
+py -3 -B tests/windows/check_maa_host.py dotnet.exe mock/MAA.dll MaaGuiBridge.dll aa#.exe
+No registration, installed MAA, Android device, or emulator is needed.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import queue
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+
+def wait_for(read, accept, timeout=20):
+    end = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < end:
+        try:
+            last = read()
+        except (FileNotFoundError, PermissionError, json.JSONDecodeError):
+            pass
+        else:
+            if accept(last):
+                return last
+            if isinstance(last, dict) and last.get("state") in {"failed", "needs_attention", "stopped"}:
+                raise AssertionError(last)
+        time.sleep(.1)
+    raise AssertionError(("timeout", last))
+
+
+class MCP:
+    def __init__(self, exe, folder, env):
+        self.proc = subprocess.Popen([str(exe), "mcp"], env=env, cwd=folder, stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.messages = queue.Queue()
+        self.seq = 0
+
+        def read():
+            for line in self.proc.stdout:
+                self.messages.put(json.loads(line))
+            self.messages.put(None)
+
+        self.reader = threading.Thread(target=read, daemon=True)
+        self.reader.start()
+
+    def __enter__(self):
+        try:
+            self.request("initialize", protocolVersion="2025-11-25", capabilities={},
+                         clientInfo={"name": "host-fixture", "version": "1"})
+            self.request("notifications/initialized", notify=True)
+            return self
+        except BaseException:
+            self.__exit__(*sys.exc_info())
+            raise
+
+    def request(self, method, notify=False, **params):
+        self.seq += 1
+        req = dict(jsonrpc="2.0", method=method, params=params)
+        if not notify:
+            req["id"] = self.seq
+        self.proc.stdin.write(json.dumps(req).encode() + b"\n")
+        self.proc.stdin.flush()
+        if notify:
+            return
+        while True:
+            msg = self.messages.get(timeout=20)
+            assert msg and "error" not in msg, msg
+            if "id" in msg:
+                assert msg["id"] == self.seq
+                return msg["result"]
+
+    def call(self, name, **args):
+        result = self.request("tools/call", name="maa_" + name, arguments=args)
+        return result["structuredContent"]
+
+    def __exit__(self, *_):
+        try:
+            self.proc.stdin.close()
+            assert self.proc.wait(timeout=10) == 0, self.proc.stderr.read()[:300]
+        finally:
+            if self.proc.poll() is None:
+                self.proc.kill()
+                self.proc.wait()
+            self.reader.join(2)
+            self.proc.stdout.close()
+            self.proc.stderr.close()
+
+
+def check(dotnet, mock, hook, exe, root):
+    if mock.name != "MAA.dll" or "mock-hold-queue".encode("utf-16le") not in mock.read_bytes():
+        raise ValueError("Build tests/windows/gui/MAA.csproj and pass that fixture's MAA.dll")
+    gui, ipc = root / "mock GUI", root / "mailbox"
+    gui.mkdir()
+    ipc.mkdir()
+    for path in mock.parent.iterdir():
+        if path.is_file() and path.suffix in {".exe", ".dll", ".json"}:
+            shutil.copy2(path, gui / path.name)
+    app = gui / "MAA.exe"
+    for flag in ("mock-profiles", "mock-host", "mock-fixed-adb", "mock-hold-queue"):
+        (ipc / flag).touch()
+    env = {k: v for k, v in os.environ.items()
+           if not k.upper().startswith(("MAA_", "AASHARP_", "DOTNET_", "PYTHON"))}
+    env.update(MAA_BRIDGE_DIR=str(ipc), MAA_GUI_EXE=str(app), DOTNET_ROOT=str(dotnet.parent),
+               DOTNET_BUNDLE_EXTRACT_BASE_DIR=str(root / "runtime"),
+               PATH=str(Path(os.environ["SystemRoot"]) / "System32"))
+    # Check the DLL loaded by this fixture is the exact payload shipped by the client.
+    bundle = json.loads(subprocess.check_output([str(exe), "--bundle-info"], env=env, cwd=ipc, timeout=30))
+    assert bundle["bridge_sha256"] == hashlib.sha256(hook.read_bytes()).hexdigest(), bundle
+    host_env = dict(env, MAA_GUI_BRIDGE="1", MAA_OLD_HOOKS="", DOTNET_STARTUP_HOOKS=str(hook),
+                    AASHARP_HOST_EXE=str(exe), AASHARP_HOST_SHA256=hashlib.sha256(exe.read_bytes()).hexdigest())
+    proc = subprocess.Popen([str(app), "--skip-startup-auto-run"], env=host_env, cwd=gui)
+
+    def current():
+        return json.loads((ipc / "workflow.json").read_bytes())
+
+    def runs():
+        return [json.loads(row) for row in (ipc / "mock-runs.jsonl").read_bytes().splitlines()]
+
+    def host(mcp, pid):
+        status = wait_for(lambda: mcp.call("desktop_status"), lambda row: row.get("ok"))
+        assert status["authorized"] and status["host"] == "MAA" and status["pid"] == pid, status
+
+    def submit(mcp, **args):
+        result = mcp.call("start", **args)
+        assert result.get("ok") and result["state"] == "queued", result
+        return result["id"]
+
+    def finished(key):
+        return wait_for(current, lambda j: j.get("id") == key and j.get("state") == "completed", timeout=55)
+
+    try:
+        with MCP(exe, ipc, env) as mcp:
+            host(mcp, proc.pid)
+            key = submit(mcp, scope="current", task="Award")
+            wait_for(runs, lambda entries: len(entries) == 1)
+            row = wait_for(current, lambda j: j.get("id") == key and j.get("receipt"))
+            assert row["worker_pid"] == proc.pid and row["target"][1] == proc.pid, row
+            assert row["worker_pid"] != mcp.proc.pid
+        # The client is gone, and the mock still cannot finish until released.
+        assert proc.poll() is None and current()["state"] == "task"
+        (ipc / "mock-hold-queue").unlink()
+        done = finished(key)
+        assert done["worker_pid"] == proc.pid and done["completed"] == [1], done
+        assert [r["evidence"] for r in done["receipts"]] == [["Award:Completed"]], done
+        assert runs() == [dict(pid=proc.pid, profile="test", tasks=["AwardTask"])]
+        print("MAA owns the worker and completes a single submission after MCP EOF", flush=True)
+
+        # Both profiles use inert tasks and synthetic authentication callbacks.
+        # No MCP client remains to drive either handoff or initiate a retry.
+        with MCP(exe, ipc, env) as mcp:
+            host(mcp, proc.pid)
+            key = submit(mcp, scope="profiles", profiles=["test", "夜班 / B"])
+        done = finished(key)
+        assert done["completed"] == [1, 2] and done["target"][2] == "test", done
+        assert [r["mode"] for r in done["receipts"]] == ["switch", "remaining"] * 2, done
+        assert [r["account_verification"] for r in done["receipts"] if r["mode"] == "switch"] == ["selected_row"] * 2
+        calls = runs()[1:]
+        assert [r["profile"] for r in calls] == ["test", "test", "夜班 / B", "夜班 / B"], calls
+        assert [r["tasks"] for r in calls] == [["StartUpTask"], ["AwardTask"]] * 2, calls
+        pids = [r["pid"] for r in calls]
+        final = done["worker_pid"]
+        assert pids[0] == pids[1] == proc.pid and pids[2] == pids[3] and len({pids[0], pids[2], final}) == 3
+        assert done["target"][1] == final and proc.wait(timeout=6) == 0
+        with MCP(exe, ipc, env) as mcp:
+            host(mcp, final)
+        assert len(runs()) == 5
+        print("Verified two profile queues exactly once, fresh MAA owners and original profile restoration")
+
+        # Stop in the window after the restart acknowledgement and before the
+        # successor exists. It must consume the cancellation without running.
+        (ipc / "mock-hold-restart").touch()
+        with MCP(exe, ipc, env) as mcp:
+            host(mcp, final)
+            key = submit(mcp, scope="profiles", profiles=["夜班 / B"])
+            wait_for((ipc / "mock-restart-ready").is_file, bool)
+            checkpoint = current()
+            assert checkpoint["id"] == key and checkpoint["next_profile"] == "夜班 / B"
+            assert checkpoint["hosted_handoff"] and not checkpoint["completed"]
+            stop = mcp.call("stop")
+            assert stop["ok"] and stop["state"] == "stopping", stop
+            assert (ipc / ("cancel-" + key)).exists()
+        (ipc / "mock-hold-restart").unlink()
+        stopped = wait_for(current, lambda row: row["id"] == key and row["state"] == "stopped")
+        assert not stopped["completed"] and "hosted_handoff" not in stopped and len(runs()) == 5
+        print("A stop during the acknowledged handoff prevented all successor tasks")
+    finally:
+        (ipc / "mock-hold-queue").unlink(missing_ok=True)
+        (ipc / "mock-hold-restart").unlink(missing_ok=True)
+        (ipc / "mock-profiles-end").touch()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        # Successors are started by the mock Bootstrapper. Wait until the last
+        # apphost releases its private image before TemporaryDirectory cleanup.
+        def released():
+            app.unlink()
+            return True
+        wait_for(released, bool, timeout=12)
+
+
+if __name__ == "__main__":
+    dotnet = Path(shutil.which(sys.argv[1]) or sys.argv[1]).resolve()
+    with tempfile.TemporaryDirectory(prefix="AA# 宿主测试 ") as tmp:
+        check(dotnet, *(Path(p).resolve() for p in sys.argv[2:5]), Path(tmp))

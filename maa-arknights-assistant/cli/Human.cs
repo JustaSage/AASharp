@@ -6,7 +6,7 @@ internal static partial class Cli
     const string HumanHelp = """
         AA# for Arknights
 
-          aa#                 Open AA# and MAA
+          aa#                 Open MAA with AA#
           aa# setup           Set up MAA and the emulator
           aa# plan            Preview the current task list
           aa# status          Check connection and progress
@@ -44,6 +44,7 @@ internal static partial class Cli
         if (r["connected"] is not null && !Flag(r,"connected"))
             return "MAA is disconnected. Open AA# and check the connection.";
         string message=code switch {
+            "DESKTOP_RUNNING"=>"Exit MAA and any older AA# window before updating.",
             "RESOURCE_APPROVAL"=>"Check resource use in aa# plan. Nothing started.",
             "BUSY"=>"A task is in progress. Run aa# status to check it.",
             "MCP_DISABLED"=>"Enable local MCP control in AA#.",
@@ -74,7 +75,7 @@ internal static partial class Cli
             _ when action=="accounts"=>"Could not verify the account list. Check the login screen.",
             _ when action=="start"=>"Could not start. Check the task list and connection in AA#.",
             _ when action is "doctor" or "status"=>"Could not check MAA. Open AA# to review the connection.",
-            _ when action=="desktop-status"=>"AA# desktop is unavailable. Open the app and try again.",
+            _ when action=="desktop-status"=>"Open MAA with aa# and try again.",
             _ when Str(r,"state")=="waiting_for_user"=>"Open AA# to finish the current step.",
             _=>"Could not complete the request. Check AA# for details."
         };
@@ -110,8 +111,10 @@ internal static partial class Cli
             : "No emulator information available.";
         return action switch {
             "open" or "doctor" or "status"=>HumanStatus(r),
+            "install" when Str(r,"state")=="updated"=>"AA# updated. Run aa# to open MAA.",
+            "install" when Str(r,"state")=="current"=>"AA# is up to date.",
             "install"=>"AA# installed. Open it from the Start menu.",
-            "desktop-status"=>Flag(r,"authorized")?"AA# is running. Local MCP is enabled.":"AA# is running. Local MCP is disabled.",
+            "desktop-status"=>Flag(r,"authorized")?"MAA is hosting AA#. MCP control is on.":"MAA is hosting AA#. MCP control is off.",
             "inventory"=>$"AA# {BuildVersion.Split('+')[0]} | MAA: {StateName(Str(r["maa"],"state"))}\n"+Instances(r["emulators"]),
             "emulators"=>Instances(r),
             "connect"=>"Emulator connected. No tasks started.",

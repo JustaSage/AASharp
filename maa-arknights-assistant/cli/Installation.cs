@@ -9,7 +9,14 @@ internal static partial class Cli
     static string LocalPrograms => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
     static NativeInstall Distribution => new(Path.Combine(LocalPrograms, "AASharp"), Home,
         Registry.CurrentUser, Environment.GetFolderPath(Environment.SpecialFolder.Programs),notifyEnvironment:true);
-    static Obj InstallAssistant(Obj p) => Distribution.Install(p, Self, BuildVersion);
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("SingleFile","IL3000",
+        Justification="Local upgrades require the empty assembly location of a single-file publish.")]
+    static Obj InstallAssistant(Obj p)
+    {
+        if (Flag(p,"upgrade") && typeof(Cli).Assembly.Location.Length!=0)
+            return InstallFailure("INVALID_CANDIDATE","本地升级需要完整发布的 AA# 单文件程序");
+        return Distribution.Install(p, Self, BuildVersion);
+    }
     static Obj InstalledAssistant(Obj p) => Distribution.Inspect(p);
     static Obj SelfUpdate(Obj p) => Distribution.Update(p);
 
@@ -164,12 +171,15 @@ internal static partial class Cli
 
         public Obj Install(Obj p, string source, string version)
         {
+            if (p.ContainsKey("upgrade") && (p.Count!=1 || !Flag(p,"upgrade")))
+                return InstallFailure("INVALID_ARGUMENT","本地升级不能同时更改宿主或命令登记");
             string host = Host(p);
             if (CheckHost(host) == "conflict")
                 return InstallFailure("HOST_CONFLICT", "目标技能目录已有其他内容，未覆盖。请保留原件并选择其他宿主。");
             Require(Path.GetExtension(source).Equals(".exe", StringComparison.OrdinalIgnoreCase) &&
                     !SamePath(Path.GetFileName(source),"dotnet.exe") && IsRegularLocal(source) &&
                     new FileInfo(source).Length is > 0 and <= MaxBinary, "请使用已发布的 Windows 单文件程序安装");
+            if (Flag(p,"upgrade")) return LocalUpgrade(source,version);
             using var gate = Enter();
             var active = CurrentInstall();
             var hash = BinaryHash(source);

@@ -9,11 +9,11 @@ AA 取自 MaaArknightsAssistant，`#` 的灵感来自 LeagueSharp（L#）。AA# 
 ## Windows 0.3 预览版
 
 1. 双击 `AASharp-Setup-win-x64.exe` 安装。以后可从开始菜单打开 AA#，或在 Windows「已安装的应用」里卸载。
-2. 直接运行 `aa#` 会打开助手并连接或启动已登记的 MAA，跳过本次自动执行。初次使用点 **Set up** 补齐缺少的组件。官方 MAA、模拟器和游戏按需单独获取。本人登录后点 **Resume**。
-3. 需要 AI 时，勾选 **Allow local MCP control for this session**，用 **Copy MCP config** 将配置导入宿主。模型只调用 [MCP 工具](maa-arknights-assistant/references/native-mcp.md)。关闭助手窗口会隐藏到托盘，已接收的任务在对话结束后继续运行。
-4. 先让 AI 预览任务。提交后随时在 MAA 查看进度或停止。退出 AA# 前请先等任务结束。
+2. 直接运行 `aa#` 打开带 AA# 的 MAA，跳过本次自动执行。主页「设置」右边的第五个标签是 **AA#**。点「准备环境」补齐组件，按提示完成登录后点「继续准备」。官方 MAA、模拟器和游戏按需单独获取。
+3. 在 **AA#** 页点「复制接入配置」，导入本机助手。通过 AA# 启动时，默认允许同一用户会话内匹配的本机程序通过 [MCP](maa-arknights-assistant/references/native-mcp.md) 控制 MAA，可在该页关闭。对话结束后，任务继续在 MAA 进程内执行。
+4. 先让 AI 预览任务。提交后随时在 MAA 查看进度或停止。执行期间请保留 MAA。切换官方 Profile 时由新 MAA 进程接续，意外退出时不自动重跑。
 
-从旧版托管命令迁移时，可在 PowerShell 运行 `& './AASharp-Setup-win-x64.exe' install --migrate`。安装器会核对原命令和记录，把旧文件备份到 `~/.maa-skill/backups/`，再接管原入口。未知的同名命令会保留。
+已安装 0.3 预览版时，任务结束并正常退出 MAA 和旧助手后，双击新版安装程序即可升级。从旧版托管命令迁移时，可在 PowerShell 运行 `& './AASharp-Setup-win-x64.exe' install --migrate`。安装器会核对原命令和记录，把旧文件备份到 `~/.maa-skill/backups/`，再接管原入口。未知的同名命令会保留。
 
 终端执行 `aa# status` 查进度，`aa# stop` 停止，`aa# help` 查看常用命令。普通命令默认输出简短英文，包括重定向输出。旧脚本读取结构化结果时改用 `aa# status --json`。MCP 与诊断元数据仍使用独立的机器格式。
 
@@ -27,7 +27,7 @@ Copy-Item -LiteralPath './dist/win-x64/aa#.exe' -Destination './dist/win-x64/AAS
 & './dist/win-x64/aa#.exe' help
 ```
 
-程序包含 C# CLI、桌面端、MCP、桥接和识别资源。可选的[健康监测服务](maa-arknights-assistant/bridge/service/README.md)单独部署，日常使用不需要安装该服务。旧版部署仍可参考[原有安装指南](https://init.aasharp.io)和[源码安装说明](INSTALL.md)。macOS 用户参阅[接入说明](maa-arknights-assistant/references/setup.md)。
+程序包含 C# CLI、MCP、MAA 内嵌页面、任务执行模块和识别资源。启动器在 MAA 就绪后退出，无需常驻第二个托盘。可选的[健康监测服务](maa-arknights-assistant/bridge/service/README.md)单独部署，日常使用不需要安装该服务。旧版部署仍可参考[原有安装指南](https://init.aasharp.io)和[源码安装说明](INSTALL.md)。macOS 用户参阅[接入说明](maa-arknights-assistant/references/setup.md)。
 
 接入 AA# 的 MAA 窗口标题以 `MAA with AA#` 开头，Windows 托盘提示以 `with AA#` 结尾。
 

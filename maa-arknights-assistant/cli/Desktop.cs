@@ -18,9 +18,11 @@ internal static partial class Cli
         }
     }
     static string DesktopMutexName => @"Local\"+DesktopId;
-    static bool DesktopOwner;
-    static volatile bool AllowMcp;
-    static Action? ShowDesktop;
+    static bool DesktopOwner=false;
+    static bool InMaaHost=false;
+    static string? HostLauncher=null;
+    static volatile bool AllowMcp=false;
+    static Action? ShowDesktop=null;
     static readonly object OperationGate=new();
     static Obj? SetupStatus;
     static bool SettingUp => Str(SetupStatus,"state")=="preparing";
@@ -30,13 +32,15 @@ internal static partial class Cli
         catch (Exception) {
             // Do not duplicate a claim. A missing worker will be reconciled on observation.
             var job=Current();
-            if (Str(job,"id")==id && Int(job,"worker_pid")==Environment.ProcessId && Active())
+            if (Str(job,"id")==id && Int(job,"worker_pid")==Environment.ProcessId && Active() && !PendingHostedHandoff(job))
                 MarkInterrupted(job);
         }
     });
 
     static void MarkInterrupted(Obj job)
     {
+        job.Remove("hosted_handoff");
+        job.Remove("next_profile");
         job["state"]="needs_attention";
         job["error"]="AA# 的任务进程已经结束。请先核对 MAA 的执行结果，未自动重试。";
         job["updated"]=Now();
@@ -48,6 +52,7 @@ internal static partial class Cli
     {
         static bool Lost(Obj j) {
             if (!ActiveStates.Contains(Str(j,"state")) || Int(j,"worker_protocol")!=1) return false;
+            if (j["hosted_handoff"] is Obj) return !PendingHostedHandoff(j);
             if (Int(j,"worker_pid")==0) return Now()-Num(j,"created")>30;
             try {
                 using var process=Process.GetProcessById(Int(j,"worker_pid"));
@@ -80,7 +85,10 @@ internal static partial class Cli
 
     static Obj DesktopStatus()
     {
-        var result=new Obj { ["ok"]=true, ["authorized"]=AllowMcp, ["state"]="running" };
+        var result=new Obj { ["ok"]=true, ["authorized"]=AllowMcp, ["host"]=InMaaHost?"MAA":"AA#", ["pid"]=Environment.ProcessId, ["version"]=BuildVersion, ["state"]="running" };
+#if MAA_HOST
+        result["tab_ready"]=hostScreen!=null;
+#endif
         lock(OperationGate)
         {
             if (SetupStatus!=null) {
@@ -101,7 +109,7 @@ internal static partial class Cli
             if (value is Arr items) { foreach(var item in items) Trim(item); return; }
             if (value is not Obj obj) return;
             foreach(var key in new[]{"worker_pid","worker_birth","worker_protocol","request","profile_pins",
-                "roster_pin","manager","managers","adb","configured_adb","maa_dir","cli","path","root","host_link",
+                "hosted_handoff","hosted_origin","roster_pin","manager","managers","adb","configured_adb","maa_dir","cli","path","root","host_link",
                 "terminal_path","shortcut_sha256","bundle","target","emulator","help"})
                 obj.Remove(key);
             foreach(var pair in obj) Trim(pair.Value);
@@ -113,8 +121,17 @@ internal static partial class Cli
 
     static Obj CallModel(string action,Obj p)
     {
-        if (action is "setup" or "start" or "connect" or "repair" or "configure" or "shutdown" or "accounts" or "desktop-status")
-            return DesktopRequest(action,p);
+        if (action is "setup" or "start" or "connect" or "repair" or "configure" or "accounts" or "plan" or "profiles")
+            return CallHost(action,p,true);
+        if (action=="desktop-status") return DesktopRequest(action,p);
+        if (action is "shutdown" or "stop")
+        {
+            var status=DesktopRequest("desktop-status",new());
+            if (Flag(status,"ok") && !Flag(status,"authorized"))
+                return Problem("MCP_DISABLED","请在 MAA 的 AA# 页允许本机 MCP 控制。","host","enable_mcp",true);
+            if (action=="shutdown" && (!Flag(status,"ok") || Int(p,"pid")!=Int(status,"pid")))
+                return Problem("TARGET_CHANGED","当前 MAA 宿主与目标不一致。");
+        }
         var result=Invoke(action,p);
         if (action=="status")
         {
@@ -124,6 +141,22 @@ internal static partial class Cli
         return result;
     }
 
+    static Obj CallHost(string action,Obj p,bool launch)
+    {
+        var result=DesktopRequest(action,p);
+        if (!launch || Str(result,"code")!="DESKTOP_REQUIRED") return result;
+        // The first connection did not reach a server. Never retry an ambiguous receipt.
+        if (action=="setup") {
+            var ready=EnsureMaa(true);
+            if (!Flag(ready,"ok")) return ready;
+        }
+        var gui=Connected(launch:true,skipAutoRun:true);
+        var status=DesktopRequest("desktop-status",new());
+        if (!Flag(status,"ok") || Str(status,"host")!="MAA" || Int(status,"pid")!=Int(gui,"pid"))
+            return Problem("BRIDGE_UPDATE_REQUIRED","请在空闲时退出旧版 MAA，再打开 AA#。","host","open_desktop",true);
+        return DesktopRequest(action,p);
+    }
+
     static Obj ReceiveDesktop(string action,Obj p)
     {
         switch(action)
@@ -131,12 +164,12 @@ internal static partial class Cli
             case "desktop-status": Options(p); return DesktopStatus();
             case "show": Options(p); ShowDesktop?.Invoke(); return new() { ["ok"]=true };
         }
-        if (!AllowMcp) return Problem("MCP_DISABLED","请在 AA# 中开启本机 MCP 控制。","desktop","enable_mcp",true);
+        if (!AllowMcp) return Problem("MCP_DISABLED","请在 MAA 的 AA# 页允许本机 MCP 控制。","desktop","enable_mcp",true);
         switch(action)
         {
             case "setup": Options(p,"client","index","resume"); return QueueSetup(p);
             case "connect": Options(p,"client","index"); break;
-            case "start": case "configure": case "shutdown": case "accounts": case "repair": break;
+            case "start": case "configure": case "accounts": case "repair": case "plan": case "profiles": case "stop": break;
             default: return Problem("UNKNOWN_ACTION","不支持此操作");
         }
         if (SettingUp) return Problem("BUSY","正在准备环境，请稍后查询状态。");
@@ -158,9 +191,17 @@ internal static partial class Cli
         using var local=Process.GetCurrentProcess();
         if (peer.SessionId!=local.SessionId || peer.MainModule?.FileName is not string path)
             throw new UnauthorizedAccessException();
+        if (pipe is NamedPipeClientStream && Path.GetFileName(path).Equals("MAA.exe",StringComparison.OrdinalIgnoreCase))
+        {
+            var target=Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR")!=null
+                ? Environment.GetEnvironmentVariable("MAA_GUI_EXE") : null;
+            target??=AppPath();
+            if (target!=null && string.Equals(path,Path.GetFullPath(target),StringComparison.OrdinalIgnoreCase)) return;
+            throw new UnauthorizedAccessException();
+        }
         if (string.Equals(path,Self,StringComparison.OrdinalIgnoreCase)) return;
         var active=InstalledAssistant(new());
-        if (!Flag(active,"legacy_command") || !IsRegularLocal(path) || !IsRegularLocal(Self)
+        if (!Flag(active,"ok") || !IsRegularLocal(path) || !IsRegularLocal(Self)
             || !Path.GetFileName(path).Equals("aa#.exe",StringComparison.OrdinalIgnoreCase)
             || BinaryHash(path)!=Str(active,"sha256") || BinaryHash(Self)!=Str(active,"sha256"))
             throw new UnauthorizedAccessException();

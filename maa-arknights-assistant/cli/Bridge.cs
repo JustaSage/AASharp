@@ -138,6 +138,9 @@ internal static partial class Cli
         double until=Now()+timeout;
         payload["expires"]=until;
         Require(Encoding.UTF8.GetByteCount(Json(payload))<=131072,"桥接请求过长");
+#if MAA_HOST
+        if (InMaaHost && action is not ("switch_profile" or "shutdown")) return OnHost(payload,action,key,until);
+#endif
         Atomic(req,payload);
         Exception? denied=null;
         try
@@ -185,6 +188,9 @@ internal static partial class Cli
     }
     static Obj Connected(bool launch=false,bool skipAutoRun=true)
     {
+#if MAA_HOST
+        if (InMaaHost) return VerifiedApp(Rpc("status",timeout:3),Environment.ProcessPath);
+#endif
         var shared=AppPath();
         var exe=shared ?? Environment.GetEnvironmentVariable("MAA_GUI_EXE");
         try { return VerifiedApp(Rpc("status",timeout:2),shared); }
@@ -202,6 +208,9 @@ internal static partial class Cli
         if (skipAutoRun) psi.ArgumentList.Add("--skip-startup-auto-run");
         string hooks=Environment.GetEnvironmentVariable("DOTNET_STARTUP_HOOKS") ?? "";
         psi.Environment["MAA_GUI_BRIDGE"]="1";
+        psi.Environment["AASHARP_HOST_EXE"]=Self;
+        psi.Environment["AASHARP_HOST_SHA256"]=BinaryHash(Self);
+        psi.Environment.Remove("AASHARP_PROFILE_HANDOFF");
         psi.Environment["MAA_OLD_HOOKS"]=hooks;
         psi.Environment["DOTNET_STARTUP_HOOKS"]=BridgeFile()+(hooks.Length==0 ? "" : ";"+hooks);
         using var started=Process.Start(psi) ?? throw new InvalidOperationException("无法启动 MAA");

@@ -19,7 +19,7 @@ internal static partial class Cli
     // ASCII-safe JSON survives Windows shells which decode native UTF-8 as GBK.
     static readonly JsonSerializerOptions Format = new(JsonSerializerOptions.Default);
     static readonly string[] ManagementActions = ["inventory","emulators","connect","verify","setup","self-update","desktop-status"];
-    static string Self => Environment.ProcessPath ?? throw new InvalidOperationException("无法确定当前 AA# 入口");
+    static string Self => HostLauncher ?? Environment.ProcessPath ?? throw new InvalidOperationException("无法确定当前 AA# 入口");
     static string Json(JsonNode node) => node.ToJsonString(Format);
     static double Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000d;
     static void Require([DoesNotReturnIf(false)] bool condition, string message)
@@ -109,6 +109,7 @@ internal static partial class Cli
             ?? throw new InvalidOperationException("参数必须为 JSON 对象");
     }
 
+#if !MAA_HOST
     [STAThread]
     public static int Main(string[] args)
     {
@@ -135,6 +136,7 @@ internal static partial class Cli
             if (args is ["--bundle-info"]) { Console.WriteLine(Json(BundleInfo())); return 0; }
             if (args[0] is "--text" or "--json") args=args[1..];
             else if (args[^1] is "--text" or "--json") args=args[..^1];
+            if (args is ["install","--upgrade"]) args=["install","{\"upgrade\":true}"];
             if (args is ["install","--migrate"]) args=["install","{\"migrate\":true}"];
             if (args is ["setup","--resume"]) args=["setup","{\"resume\":true}"];
             if (args is ["--launch","--skip-startup-auto-run"]) args=["--launch"];
@@ -145,8 +147,13 @@ internal static partial class Cli
             Require(Actions.Contains(args[0]) || ManagementActions.Contains(args[0]) || args[0]=="install",
                 "未知命令或选项，请用 aa# help 查看用法");
             var payload=ParsePayload(args.Length==2 ? args[1] : "{}");
+            #if !FLOW_FIXTURE
+            if (args[0]=="start" && !desktop)
+                return PrintResult("start",CallHost("start",payload,true),machine);
+#endif
             return PrintResult(args[0],desktop ? DesktopRequest(args[0],payload) : Invoke(args[0],payload),machine);
         }
         catch (Exception e) { return PrintResult("", Failure(e),machine); }
     }
+#endif
 }

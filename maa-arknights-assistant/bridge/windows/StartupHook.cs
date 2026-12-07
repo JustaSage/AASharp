@@ -13,6 +13,15 @@ using System.Text.RegularExpressions;
 public static class StartupHook
 {
     static bool profileRestart;
+    internal static string? HandoffToken;
+    static string? hostExe,hostHash;
+    internal static bool ControlDisabled;
+    static string? Consume(string name)
+    {
+        var value=Environment.GetEnvironmentVariable(name);
+        Environment.SetEnvironmentVariable(name,null);
+        return value;
+    }
     public static void Initialize()
     {
         if (Assembly.GetEntryAssembly()?.GetName().Name != "MAA" ||
@@ -24,6 +33,10 @@ public static class StartupHook
         // The environment hook runs before MAA's bundled libloader startup hook.
         // Task is available via System.Runtime. The ThreadPool and Thread facades
         // live in externals and cannot be resolved until libloader has run.
+        ControlDisabled=Consume("AASHARP_CONTROL_DISABLED")=="1";
+        hostExe=Consume("AASHARP_HOST_EXE");
+        hostHash=Consume("AASHARP_HOST_SHA256");
+        HandoffToken=Consume("AASHARP_PROFILE_HANDOFF");
         _ = WaitForGui();
     }
     static async Task WaitForGui()
@@ -61,6 +74,8 @@ public static class StartupHook
         Directory.CreateDirectory(Root);
         using var mutex = await Gui.OpenMailbox(Path.Combine(Root, "windows.lock"),profileRestart);
         _ = AttachLabelsWhenReady();
+        if (hostExe!=null && hostHash!=null)
+            _ = Task.Run(() => AASharp.Cli.RunMaaHost(hostExe,hostHash,Interlocked.Exchange(ref HandoffToken,null)));
         while (true)
         {
             try

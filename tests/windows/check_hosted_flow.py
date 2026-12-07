@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Test handoffs with real process identities and a private file mailbox.
+
+py -3 -B tests/windows/check_hosted_flow.py dotnet.exe
+No registered MAA installation, WPF application or Android device is used.
+"""
+from check_cli_flow import Mailbox, PROFILES, ROTATE
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+
+
+class HostBox(Mailbox):
+    def reply(self, request):
+        if self.mode == "starting" and request["action"] == "status":
+            self.mode = ""
+            return dict(ok=False, error="MAA 尚未就绪")
+        if request["action"] == "switch_profile":
+            assert "handoff_token" not in request and len(request["handoff_id"]) == 32
+            self.proc.stdin.write(json.dumps(request) + "\n")
+            self.proc.stdin.flush()
+            self.token = self.proc.stdout.readline().strip()
+            assert len(bytes.fromhex(self.token)) == 32
+        return super().reply(request)
+
+    @property
+    def job(self):
+        return json.loads((self.root / "workflow.json").read_bytes())
+
+    def host(self, token=None):
+        self.token = None
+        env = dict(os.environ, AASHARP_PROFILE_HANDOFF=token or "")
+        with subprocess.Popen([str(self.exe), "--test-host"], cwd=self.root, env=env, encoding="utf-8",
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as self.proc:
+            self.pid = self.proc.pid
+            try:
+                self.proc.stdin.write(json.dumps({"request": ROTATE} if token is None else {}) + "\n")
+                self.proc.stdin.flush()
+                assert self.proc.wait(timeout=25) == 0
+            finally:
+                if self.proc.poll() is None:
+                    self.proc.kill()
+                    self.proc.wait()
+        if self.error:
+            raise self.error
+        if self.token:
+            assert self.token not in json.dumps(self.job)
+        return self.job
+
+    def exercise_host(self):
+        initial = self.host()
+        first = self.token
+        assert first and initial["next_profile"] == PROFILES[0] and initial["completed"] == [], initial
+        # A normal status observer must leave the signed checkpoint alone.
+        public = self.call("status")["workflow"]
+        assert public["state"] == "preparing" and first not in json.dumps(public), public
+        assert self.host("a" * 64) == initial
+        self.mode = "starting"
+        mid = self.host(first)
+        second = self.token
+        assert second and mid["completed"] == [1] and mid["next_profile"] == PROFILES[1], mid
+        assert self.host(first) == mid  # consumed ticket cannot take over the next profile
+        restore = self.host(second)
+        assert self.token and restore["completed"] == [1, 2] and restore["next_profile"] == "默认", restore
+        done = self.host(self.token)
+        assert done["state"] == "completed" and done["target"][2] == "默认", done
+        assert len({j["worker_pid"] for j in (initial, mid, restore, done)}) == 4
+        assert [r.get("mode", r["action"]) for r in self.requests] == [
+            "switch_profile", "switch", "remaining", "switch_profile", "switch", "remaining", "switch_profile"]
+        assert len(done["receipts"]) == 4 and not done.get("hosted_handoff")
+
+        self.requests.clear()
+        self.host()
+        assert self.call("stop")["state"] == "stopping"
+        assert self.host(self.token)["state"] == "stopped"
+        assert [r["action"] for r in self.requests] == ["switch_profile"]
+
+        self.requests.clear()
+        self.profile = "默认"
+        self.host()
+        self.mode = "changed"
+        assert self.host(self.token)["state"] == "needs_attention"
+        assert [r["action"] for r in self.requests] == ["switch_profile"]
+
+        self.requests.clear()
+        self.profile, self.mode = "默认", ""
+        checkpoint = self.host()
+        # A valid secret cannot authorize a different saved plan or a pending
+        # submission. Even on expiry observers must not replay that work.
+        path = self.root / "workflow.json"
+        checkpoint["submission_pending"] = True
+        path.write_text(json.dumps(checkpoint), encoding="utf-8")
+        assert self.host(self.token) == checkpoint
+        checkpoint["hosted_handoff"]["expires"] = 1
+        path.write_text(json.dumps(checkpoint), encoding="utf-8")
+        assert self.call("status")["workflow"]["state"] == "needs_attention"
+        assert [r["action"] for r in self.requests] == ["switch_profile"]
+
+
+def check(dotnet):
+    project = Path(__file__).resolve().parent / "cli-flow" / "AAFlowFixture.csproj"
+    with tempfile.TemporaryDirectory(prefix="AA# hosted workflow ") as tmp:
+        root = Path(tmp)
+        os.environ.update(DOTNET_ROOT=str(dotnet.parent), MAA_BRIDGE_DIR=str(root), MAA_GUI_EXE="")
+        subprocess.run([str(dotnet), "build", str(project), "--artifacts-path", str(root / "out"),
+                        "--nologo", "-c", "Release", "-v:q"], check=True, timeout=180)
+        exe, = (root / "out/bin").rglob("AAFlowFixture.exe")
+        shutil.copy2(exe, exe.with_name("adb.exe"))
+        box = HostBox(root, exe)
+        thread = threading.Thread(target=box.serve, daemon=True)
+        thread.start()
+        try:
+            box.exercise_host()
+        finally:
+            box.quit.set()
+            thread.join(3)
+    print("MAA host signed handoffs, replay rejection, restoration, cancellation and config drift passed")
+
+
+if __name__ == "__main__":
+    check(Path(shutil.which(sys.argv[1]) or sys.argv[1]).resolve())

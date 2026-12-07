@@ -34,14 +34,14 @@ internal static partial class Cli
             void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
         }
 
-        internal static void CreateShortcut(string filename,string exe)
+        internal static void CreateShortcut(string filename,string exe,string arguments="")
         {
             var link = new ShellLink();
             try
             {
                 var api = (ILink)link;
                 api.SetPath(exe);
-                api.SetArguments("desktop");
+                api.SetArguments(arguments);
                 api.SetWorkingDirectory(Path.GetDirectoryName(exe)!);
                 api.SetDescription("AA#");
                 ((IPersistFile)link).Save(filename,true);

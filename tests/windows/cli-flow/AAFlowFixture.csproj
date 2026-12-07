@@ -4,6 +4,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
     <OutputType>Exe</OutputType>
+    <DefineConstants>$(DefineConstants);FLOW_FIXTURE</DefineConstants>
     <StartupObject>AASharp.Fixture</StartupObject>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>

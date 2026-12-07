@@ -30,6 +30,7 @@ internal static class Fixture
         var root = Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR");
         if (string.IsNullOrEmpty(root) || !File.Exists(Path.Combine(root, "fixture-only"))) return 2;
         if (args is ["--test-desktop"]) return Cli.TestDesktop();
+        if (args is ["--test-host"]) return Cli.TestHost();
         if (args is ["--test-emulators"]) return Cli.EmulatorCases();
         if (Path.GetFileName(Environment.ProcessPath) != "adb.exe") return Cli.Main(args);
         // The mock device is already connected. Only the exact read-only queries

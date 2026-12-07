@@ -23,7 +23,7 @@ internal static partial class Cli
         {
             Require(allowed.Contains(key), "未知参数 "+key);
             Require(value is JsonValue v && (key switch {
-                "migrate" or "resume" or "replace" or "create" or "apply" or "rollback" => v.TryGetValue<bool>(out _),
+                "upgrade" or "migrate" or "resume" or "replace" or "create" or "apply" or "rollback" => v.TryGetValue<bool>(out _),
                 "index" => v.TryGetValue<int>(out int n) && n is >=0 and <=999999,
                 _ => v.TryGetValue<string>(out string? s) && s.Length is >0 and <=2048 && !s.Any(char.IsControl)
             }),"参数类型或范围无效 "+key);
@@ -39,7 +39,7 @@ internal static partial class Cli
             switch (action)
             {
                 case "desktop-status": Options(p); return DesktopRequest("desktop-status",p);
-                case "install": Options(p,"host","migrate"); return InstallAssistant(p);
+                case "install": Options(p,"host","migrate","upgrade"); return InstallAssistant(p);
                 case "self-update":
                     Options(p,"apply","rollback","manifest");
                     Require(!Flag(p,"apply") || !Flag(p,"rollback"),"不能同时升级和回滚");
@@ -65,7 +65,7 @@ internal static partial class Cli
     }
 
     static string ResumeFile => Path.Combine(Dir,"setup-v1.json");
-    static Obj Provision(string action,Obj input)
+    static Obj Provision(string action,Obj input,bool connectForCheck=false)
     {
         using var lease=Lock();
         if (Active()) return Problem("BUSY","存在进行中的工作流，保留现场","preflight","check_status");
@@ -106,7 +106,7 @@ internal static partial class Cli
         }
         try
         {
-            if (setup || p.ContainsKey("host"))
+            if (!InMaaHost && (setup || p.ContainsKey("host")))
             {
                 var installation=setup?InstallAssistant(p):InstalledAssistant(p);
                 if (!Flag(installation,"ok")) return Finish(installation);
@@ -116,7 +116,7 @@ internal static partial class Cli
                 report["cli"]=Str(installation,"path");
             }
             else report["host_state"]="standalone";
-            report["bundle"]=BundleInfo();
+            if (!InMaaHost) report["bundle"]=BundleInfo();
             stage="maa"; Save("CHECKING_MAA");
             var maa=EnsureMaa(setup,Str(p,"offline_maa") is {Length:>0} local ? local : null);
             if (!Flag(maa,"ok")) return Finish(maa);
@@ -195,7 +195,7 @@ internal static partial class Cli
                 if (!SameDevice(opened,device)) return Finish(Problem("TARGET_CHANGED","游戏启动期间目标变化",stage));
             }
             stage="verify"; Save("CHECKING_SCREEN");
-            return Finish(VerifyScreen(bound,device,setup,report));
+            return Finish(VerifyScreen(bound,device,setup,report,connectForCheck));
         }
         catch(Exception error)
         {
@@ -208,11 +208,11 @@ internal static partial class Cli
     static bool SameDevice(Obj first,Obj next) => new[]{"manager","index","created","client","address","adb","provider"}
         .All(k=>JsonNode.DeepEquals(first[k],next[k]));
 
-    static Obj VerifyScreen(Obj gui,Obj device,bool setup,Obj report)
+    static Obj VerifyScreen(Obj gui,Obj device,bool setup,Obj report,bool connectForCheck)
     {
         if (!Flag(gui["mumu_capture"],"connected"))
         {
-            if (!setup) return Problem("CAPTURE_NOT_CONNECTED","MAA 尚未连接设备，未发起截图测试","verify","setup");
+            if (!setup && !connectForCheck) return Problem("CAPTURE_NOT_CONNECTED","MAA 尚未连接设备，未发起截图测试","verify","setup");
             if (Flag(gui["mumu_capture"],"bridge_connection"))
                 return Problem("CONFIRM_DEVICE","请先确认桥接索引对应的实例","verify","review_target",true);
             var response=Rpc("capture_connect",new Obj { ["pid"]=Int(gui,"pid"), ["address"]=Str(gui,"address"),
@@ -244,7 +244,7 @@ internal static partial class Cli
         if (page is "title" or "account_manager" or "authentication")
             return Problem("GAME_LOGIN_REQUIRED","请在模拟器里完成登录，随后接续。未点击游戏画面","verify","resume",true);
         if (page!="home") return Problem("SCREEN_UNVERIFIED","未确认游戏主界面，未点击或改用 ADB 截图","verify","review_screen",true);
-        var cap=CaptureDiagnostic(gui);
+        var cap=CaptureDiagnostic(Connected());
         report["capture"]=new Obj { ["method"]=Str(cap,"selected_method"), ["input"]=Str(cap,"input_status") };
         if (Str(device,"provider")=="mumu" && Flag(device,"keep_alive",true) &&
             !(Str(cap,"selected_method")=="MumuExtras" && Str(cap,"display_target")=="package" &&

@@ -7,6 +7,9 @@ internal static partial class Cli
     const string AppVariable = "MAA_SKILL_APP_PATH";
     static string? AppPath()
     {
+#if MAA_HOST
+        if (InMaaHost) return Environment.ProcessPath;
+#endif
         using var key=Registry.CurrentUser.OpenSubKey("Environment");
         var raw=key?.GetValue(AppVariable,null,RegistryValueOptions.DoNotExpandEnvironmentNames);
         if (raw is null) return null;

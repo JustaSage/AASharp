@@ -31,7 +31,16 @@ internal static partial class Cli
         return File.Open(file,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
     }
     static Obj? ReadObject(string file,int limit) => JsonNode.Parse(File.ReadAllBytes(file))?.AsObject();
-    static void Atomic(string file,JsonNode node) => File.WriteAllText(file,node.ToJsonString());
+    static bool FailNextCommit;
+    static void Atomic(string file,JsonNode node)
+    {
+        if (FailNextCommit && Path.GetFileName(file)=="current.json")
+        {
+            FailNextCommit=false;
+            throw new IOException("Simulated pointer write failure");
+        }
+        File.WriteAllText(file,node.ToJsonString());
+    }
     static string Str(JsonNode? node,string key,string fallback="") => node?[key]?.GetValue<string>() ?? fallback;
     static bool Flag(JsonNode? node,string key,bool fallback=false) => node?[key]?.GetValue<bool>() ?? fallback;
     static int Int(JsonNode? node,string key,int fallback=0) => node?[key]?.GetValue<int>() ?? fallback;
@@ -136,12 +145,57 @@ internal static partial class Cli
         {
             var upgrade=Path.Combine(home,"upgrade.exe");
             File.WriteAllText(upgrade,"next build");
-            var current=ReadObject(Path.Combine(root,"current.json"),0)!;
-            var next=manager.Stage(upgrade,BinaryHash(upgrade),"0.3.1",2);
-            Require(Str(manager.Activate(current,next,false),"state")=="updated" && BinaryHash(legacy)==BinaryHash(upgrade));
+            var update=new Obj{["upgrade"]=true};
+            const string release="0.3.0-preview.2+fixture";
+            string pointer=Path.Combine(root,"current.json");
+            string link=Path.Combine(home,"menu","AA#.lnk");
+            string installed=Str(result,"path");
+            NativeInstall.CreateShortcut(link,installed,"desktop");
+            var current=ReadObject(pointer,0)!;
+            string oldLink=BinaryHash(link);
+            current["shortcut_sha256"]=oldLink;
+            Atomic(pointer,current);
+            using var run=hive.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+            run.SetValue("AASharp",$"\"{installed}\" desktop --tray");
+            void CheckEntries(string exe,string display)
+            {
+                using var app=hive.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\JustaSage.AASharp");
+                Require(app?.GetValue("DisplayVersion") as string==display);
+                Require(app?.GetValue("UninstallString") as string==$"\"{exe}\" uninstall");
+                Require(app?.GetValue("QuietUninstallString") as string==$"\"{exe}\" uninstall --quiet");
+                Require(run.GetValue("AASharp") as string==$"\"{exe}\" desktop --tray");
+            }
+            Obj Upgrade()=>manager.Install(update,upgrade,release);
+            using (var desktop=new Mutex(false,DesktopMutexName))
+                Require(Str(Upgrade(),"code")=="DESKTOP_RUNNING");
+            Busy=true;
+            Require(Str(Upgrade(),"code")=="BUSY");
+            Busy=false;
+            Require(Str(manager.Install(new Obj(),upgrade,release),"code")=="VERSION_CONFLICT");
+            Require(Str(manager.Install(update,upgrade,"0.3.0-preview.1+other"),"code")=="VERSION_CONFLICT");
+            FailNextCommit=true;
+            Reject<IOException>(()=>Upgrade());
+            Require(!FailNextCommit && JsonNode.DeepEquals(ReadObject(pointer,0),current));
+            Require(BinaryHash(legacy)==BinaryHash(source) && BinaryHash(link)==oldLink);
+            Require(!Directory.Exists(Path.Combine(root,"versions",BinaryHash(upgrade))));
+            CheckEntries(installed,"0.3.0-preview.1");
+            var upgraded=Upgrade();
+            Require(Str(upgraded,"state")=="updated" && Flag(upgraded,"legacy_command"));
+            Require(BinaryHash(legacy)==BinaryHash(upgrade) && BinaryHash(link)!=oldLink);
+            CheckEntries(Str(upgraded,"path"),"0.3.0-preview.2");
+            Require(Str(Upgrade(),"state")=="current");
+            Require(Str(manager.Install(update,source,"0.3.0-preview.1"),"code")=="VERSION_CONFLICT");
             Require(Str(manager.Update(new Obj{["rollback"]=true}),"state")=="rolled_back" && BinaryHash(legacy)==BinaryHash(source));
+            CheckEntries(installed,"0.3.0-preview.1");
         }
-        if (userEdited) File.WriteAllText(legacy,"user replacement");
+        if (userEdited)
+        {
+            File.WriteAllText(legacy,"user replacement");
+            string upgrade=Path.Combine(home,"upgrade.exe");
+            File.WriteAllText(upgrade,"new build");
+            Reject<InvalidOperationException>(()=>manager.Install(new Obj{["upgrade"]=true},upgrade,"0.3.0-preview.2"));
+            Require(Str(manager.Inspect(new()),"path")==Str(result,"path") && File.ReadAllText(legacy)=="user replacement");
+        }
         Require(Str(manager.Uninstall(new()),"state")=="uninstalled");
         Require(userEdited ? File.ReadAllText(legacy)=="user replacement" : !File.Exists(legacy));
         Require(BinaryHash(backup)==oldHash && File.ReadAllText(other)=="unrelated command");
@@ -284,7 +338,7 @@ internal static partial class Cli
             Require(Str(manager.Uninstall(new Obj()),"code")=="NOT_INSTALLED");
             CheckManifest();
             CheckArchive(home);
-            Console.WriteLine("Native setup, legacy migration, private registry, PATH, uninstall, update/rollback, signature and MAA archive tests passed.");
+            Console.WriteLine("Native setup, legacy migration, private registry, PATH, local upgrade, abort recovery, uninstall, update/rollback, signature and MAA archive tests passed.");
             return 0;
         }
         finally { stage.Delete(true); }

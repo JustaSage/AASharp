@@ -82,7 +82,7 @@ internal static partial class Cli
         Atomic(Job, job);
         try
         {
-            if (DesktopOwner) RunOwnedJob(id);
+            if (DesktopOwner || InMaaHost) RunOwnedJob(id);
             else StartWorker(id);
         }
         catch (Exception error)
@@ -141,6 +141,13 @@ internal static partial class Cli
             "此请求已失效");
         // O_EXCL claim: two workers can never submit the same queue.
         using (File.Open(Path.Combine(Dir, "claim-" + key), FileMode.CreateNew, FileAccess.Write)) { }
+        ContinueWorkflow(job);
+    }
+
+    // A hosted successor enters only after consuming the signed handoff. It
+    // never claims a fresh job or starts again at the first account.
+    private static void ContinueWorkflow(Obj job)
+    {
         using var worker = Process.GetCurrentProcess();
         job["worker_pid"] = worker.Id;
         job["worker_birth"] = worker.StartTime.ToUniversalTime().Ticks;
@@ -156,6 +163,8 @@ internal static partial class Cli
         }
         void Update(string state)
         {
+            using var lease = InMaaHost ? Lock() : null;
+            if (InMaaHost) EnsureHostedOwner(job);
             job["state"] = state;
             job["updated"] = Now();
             Atomic(Job, job);
@@ -175,6 +184,7 @@ internal static partial class Cli
         {
             Cancel();
             var gui = VerifiedApp(Rpc("status"), AppPath());
+            Require(!InMaaHost || Int(gui, "pid") == Environment.ProcessId, "宿主与当前 GUI 进程不一致");
             Require(JsonNode.DeepEquals(Identity(gui), job["target"]), "GUI 实例、配置或设备发生变化，暂停后续操作");
             if (!applyPlan) Require(Flag(gui, "idle"), "GUI 正忙，未切换配置");
             else if (scope == "profiles")
@@ -245,15 +255,22 @@ internal static partial class Cli
                 Thread.Sleep(1000);
             }
         }
-        void Activate(string name)
+        bool Activate(string name)
         {
             var current = Check(false);
+            if (InMaaHost && Str(current, "profile") != name)
+            {
+                Cancel();
+                RequestHostedHandoff(job, current, name);
+                return false; // The successor alone may update this workflow now.
+            }
             job["next_profile"] = name;
             Update("preparing");
             var selected = ActivateProfile(current, name, Cancel);
             job["target"] = Identity(selected);
             job["next_profile"] = null;
             Update("preparing");
+            return true;
         }
 
         Obj gui = new();
@@ -272,16 +289,17 @@ internal static partial class Cli
             var completed = job["completed"]!.AsArray();
             if (scope == "profiles")
             {
-                var original = Str(gui, "profile");
+                if (InMaaHost) job["hosted_origin"] ??= Identity(gui);
+                var original = InMaaHost ? job["hosted_origin"]![2]!.GetValue<string>() : Str(gui, "profile");
                 var (_, pins) = ProfilePlan(gui, p);
                 Require(JsonNode.DeepEquals(pins, job["profile_pins"]), "官方配置在排队后已更改，未开始轮换");
                 job["total"] = pins.Count;
                 Update("preparing");
-                foreach (var name in p["profiles"]!.AsArray())
+                foreach (var name in p["profiles"]!.AsArray().Skip(completed.Count))
                 {
                     int index = completed.Count + 1;
                     job["index"] = index;
-                    Activate(name!.GetValue<string>());
+                    if (!Activate(name!.GetValue<string>())) return;
                     var selected = Check();
                     ValidateBoundDevice(selected, Cancel);
                     Run("switch", Wake(selected));
@@ -290,7 +308,7 @@ internal static partial class Cli
                     completed.Add(index);
                     Update("preparing");
                 }
-                Activate(original);
+                if (!Activate(original)) return;
             }
             else if (scope == "all")
             {
@@ -343,6 +361,7 @@ internal static partial class Cli
             }
             Update("completed");
         }
+        catch (WorkflowReplacedException) { /* The current owner's checkpoint wins. */ }
         catch (OperationCanceledException ex)
         {
             job["error"] = ex.Message;

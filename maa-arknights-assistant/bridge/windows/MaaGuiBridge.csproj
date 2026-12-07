@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <Version>0.3.0-preview.2</Version>
+    <DefineConstants>$(DefineConstants);MAA_HOST</DefineConstants>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -9,4 +11,12 @@
     <Deterministic>true</Deterministic>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../cli/*.cs" Exclude="../../cli/DesktopUi.cs;../../cli/Mcp.cs" />
+    <EmbeddedResource Include="../../cli/*.json;../../cli/*.ps1" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../references/manual/*.md" LogicalName="manual/%(Filename)%(Extension)" />
+    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+      <_Parameter1>windows</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
 </Project>

@@ -74,6 +74,11 @@ internal static partial class Cli
             var fresh = CurrentInstall();
             if (fresh == null || !JsonNode.DeepEquals(fresh,active))
                 return InstallFailure("TARGET_CHANGED","更新期间活动版本发生变化，未切换");
+            return ActivateLocked(active,candidate,rollback);
+        }
+
+        Obj ActivateLocked(Obj active,Obj candidate,bool rollback)
+        {
             // Keep the currently active image and one verified previous pointer.
             // Existing processes continue using their immutable image.
             if (!Valid(candidate)) return InstallFailure("INVALID_CANDIDATE","候选版本校验失败");

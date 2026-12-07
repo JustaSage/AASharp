@@ -99,7 +99,7 @@ namespace MaaWpfGui.Configuration.Factory {
     public Dictionary<string,Config> Configurations {get;}=new(){{"test",new Config()}};
     public Root() {
         if (!Connection.Mode("mock-profiles")) return;
-        Configurations["夜班 / B"]=new Config{PostActions=MockActions.ExitSelf};
+        Configurations["夜班 / B"]=new Config{PostActions=Connection.Mode("mock-host") ? MockActions.None : MockActions.ExitSelf};
         ((StartUpTask)Configurations["夜班 / B"].TaskQueue[0]).AccountName="alternate";
         string file=Path.Combine(Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR")!,"mock-selected-profile");
         if (File.Exists(file)) Current=File.ReadAllText(file);
@@ -200,6 +200,7 @@ namespace MaaWpfGui.Helper {
     public async Task LinkStartWithTasks(IEnumerable<BaseTask> rows) {
         RunningState.Instance.Idle=false;
         foreach(var row in TaskItemViewModels)row.StatusDisplay="Skipped";
+        if (Connection.Mode("mock-host")) await HostedQueue.Record(rows);
         await Task.Delay(20);
         foreach(var item in rows) {
             if (item is StartUpTask t && t.AccountSwitchEnabled==true) Instances.AsstProxy.Switch(t.AccountName=="mismatch"?"wrong":t.AccountName);
