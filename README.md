@@ -10,7 +10,7 @@ Windows **0.3.0-preview.3** 提供 x64 和 ARM64 安装包，适配官方 MAA v6
 
 > 请按照 `https://init.aasharp.io` 的说明安装 AA#
 
-手动安装可选 [Intel / AMD x64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.3/AASharp-Setup-win-x64.exe) 或 [Windows ARM64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.3/AASharp-Setup-win-arm64.exe)。按[校验文件](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.3/SHA256SUMS.txt)核对 SHA-256 后双击安装。首次启动时，按提示下载专用 MAA。无需另装 Python、Git 或 .NET SDK。
+手动安装可选 [Intel / AMD x64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.3/AASharp-Setup-win-x64.exe) 或 [Windows ARM64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.3/AASharp-Setup-win-arm64.exe)。按[校验文件](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.3/SHA256SUMS.txt)核对 SHA-256 后双击安装。首次启动时，按提示下载专用 MAA。运行时和桥接已打包，安装时请跳过开发工具检查和源码构建。
 
 1. **打开 AA# 页**。在专用 MAA 窗口中，点击「设置」右边的第五个标签「AA#」。
 2. **接入助手**。点击「复制接入配置」，在助手的 MCP 设置中导入 `maa-gui` 并重连。只接入可信的本机助手。可在该页关闭 MCP 控制，已提交的任务会继续执行。
@@ -63,22 +63,11 @@ Windows **0.3.0-preview.3** 提供 x64 和 ARM64 安装包，适配官方 MAA v6
 
 直接运行 `aa#` 打开带 AA# 页的 MAA，`aa# plan` 预览任务，`aa# status` 查看进度，`aa# stop` 请求停止。默认显示英文摘要，脚本可加 `--json`。AI 助手通过 [MCP](maa-arknights-assistant/references/native-mcp.md) 调用功能，模拟器管理和任务执行由 AA# 负责。
 
-### 从源码构建 Windows 单文件版
-
-使用 .NET 10 SDK，首次发布需要还原对应架构的运行时包。
-
-```powershell
-dotnet publish ./maa-arknights-assistant/cli/AASharp.csproj -c Release -r win-x64 -o ./dist/win-x64
-Copy-Item -LiteralPath './dist/win-x64/aa#.exe' -Destination './dist/win-x64/AASharp-Setup-win-x64.exe'
-& './dist/win-x64/aa#.exe' help
-```
-
 Windows 安装包内含 C# CLI、MCP、MAA 内嵌页面、任务执行模块和识别资源。MAA 就绪后启动器退出。MCP 通过标准输入输出接入，客户端通过本机命名管道与 MAA 宿主通信，部分桥接操作使用本机文件。不监听网络端口。请勿共享桥接目录、截图、配置或原始日志。
 
 - [安装与验收](INSTALL.md) · [环境要求](maa-arknights-assistant/references/environment.md) · [MAA 手册](maa-arknights-assistant/references/manual/00-index.md) · [MuMu 保活回归记录](tests/windows/mumu-keepalive.md)
 - [Windows 入口](maa-arknights-assistant/cli/Program.cs) · [原生 MCP](maa-arknights-assistant/cli/Mcp.cs) · [MAA 宿主](maa-arknights-assistant/bridge/windows/MaaHost.cs) · [Swift 桥接](maa-arknights-assistant/bridge/macos/MaaGUIBridge.swift)
-- [旧版 Python 部署与更新说明](https://github.com/JustaSage/AASharp/blob/2160fe3f88ed34e944dbb21a1faa9a4d34012605/README.md#skill-和-maa-的更新)仅供维护历史安装时参考。
-- 基础测试使用 `python3 -B -m unittest discover -s tests -v`。Mac 可设置 `MAA_TEST_VISION=1` 检查合成画面的离线 OCR。执行 `MAA_MAC_INTEGRATION=1 python3 tests/test_macos_bridge.py` 会下载固定版本的源码与运行库、构建隔离的 GUI 模型，使用模拟设备回调。Windows 的 .NET 测试步骤见[可选的 GitHub Actions 示例](tests/check.yml.example)。当前仓库未启用自动工作流。
+- [开发者构建、测试与历史版本维护](BUILDING.md)
 
 ## 关于
 
