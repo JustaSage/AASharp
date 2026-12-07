@@ -1,5 +1,6 @@
 """Desktop acceptance must never switch profiles, tap the game or submit tasks."""
 import contextlib
+import hashlib
 import json
 from pathlib import Path
 import struct
@@ -29,6 +30,8 @@ class VerifyInstallTest(unittest.TestCase):
 
         self.managed = patch(v.update, "ManagedInstall").return_value
         self.managed.repo, self.managed.skill = self.root, self.host
+        self.managed.root = self.root
+        patch(v.sys, "platform", new="win32")
         self.managed.status.return_value = dict(state="installed", revision="abc", dirty=False)
         self.managed.verify.return_value = "abc"
         self.installed = patch(v.update, "is_managed", return_value=True)
@@ -55,6 +58,18 @@ class VerifyInstallTest(unittest.TestCase):
             app_keep_alive=True, selected_method="MumuExtras", input_status="ready",
             display_target="package", display_client="Official"))
         self.vision = patch(v.accounts, "_vision", return_value={"action": "主界面设置"})
+        self.exe = self.root / "aa#.exe"
+        self.exe.write_bytes(b"tracked")
+        self.marker = self.root / "cli.json"
+        self.record = dict(state="installed", bin_dir=str(self.root), path=str(self.exe),
+                           revision="abc", runtime="dotnet-single-file",
+                           sha256=hashlib.sha256(self.exe.read_bytes()).hexdigest())
+        self.marker.write_text(json.dumps(self.record), encoding="utf-8")
+        self.bundle = dict(runtime="dotnet-single-file", version="0.2.0+abc", actions=19)
+        self.catalog = v.agent.dispatch("catalog", {})
+        self.doctor = dict(connected=True, gui=self.gui.copy())
+        self.cli = patch(v, "_cli_json", side_effect=lambda path, action: {
+            "--bundle-info": self.bundle, "catalog": self.catalog, "doctor": self.doctor}[action])
 
     def reply(self, action, **kw):
         if action == "status":
@@ -76,9 +91,49 @@ class VerifyInstallTest(unittest.TestCase):
         result = self.check("inventory_only", live=False)
         self.assertEqual(result["live_bridge"], "unverified")
         self.assertEqual(result["host_link"], "matched")
+        self.assertEqual(result["cli"]["state"], "matched")
+        self.assertEqual(self.cli.call_args_list, [mock.call(self.exe, "--bundle-info"), mock.call(self.exe, "catalog")])
         self.inspect.assert_called_once_with()
         for op in (self.guard, self.lock, self.rpc, self.inventory, self.probe, self.vision):
             op.assert_not_called()
+
+    def test_never_execute_untracked_or_outdated_command(self):
+        for changes, state in [({"revision": "old"}, "stale"), ({"runtime": "python"}, "legacy"),
+                               ({"path": "other.exe"}, "invalid_record"), ({"sha256": "x"}, "modified")]:
+            self.marker.write_text(json.dumps({**self.record, **changes}), encoding="utf-8")
+            self.assertEqual(self.check("check_cli")["cli"]["state"], state)
+        self.marker.write_text(json.dumps(self.record), encoding="utf-8")
+        self.exe.unlink()
+        self.assertEqual(self.check("check_cli")["cli"]["state"], "missing")
+        self.marker.unlink()
+        self.assertEqual(self.check("check_cli")["cli"]["state"], "missing")
+        self.cli.assert_not_called()
+        self.rpc.assert_not_called()
+
+    def test_native_revision_and_catalog_must_match(self):
+        self.bundle["version"] = "0.2.0+old"
+        self.assertEqual(self.check("check_cli")["cli"]["state"], "self_check_failed")
+        self.bundle["version"] = "0.2.0+abc"
+        self.catalog = {**self.catalog, "actions": list(self.catalog["actions"][:-1]) + ["other"]}
+        self.assertEqual(self.check("check_cli")["cli"]["state"], "catalog_mismatch")
+        self.rpc.assert_not_called()
+
+    def test_bad_record_and_native_permission_denial(self):
+        self.marker.write_text("{", encoding="utf-8")
+        self.assertEqual(self.check("check_cli")["cli"]["state"], "invalid_record")
+        self.cli.assert_not_called()
+        self.marker.write_text(json.dumps(self.record), encoding="utf-8")
+        self.cli.side_effect = [self.bundle, self.catalog, PermissionError("PRIVATE")]
+        self.assertNotIn("live_bridge", self.check("permission_denied")["cli"])
+        self.probe.assert_not_called()
+
+    def test_native_doctor_is_required_and_must_match_same_gui(self):
+        self.doctor["connected"] = False
+        self.check("check_cli_bridge")
+        self.doctor["connected"] = True
+        self.doctor["gui"]["pid"] += 1
+        self.check("target_changed")
+        self.probe.assert_not_called()
 
     def test_wrong_host_and_unmanaged_script(self):
         self.assertEqual(v.verify(self.root, live=True)["state"], "host_mismatch")
@@ -95,6 +150,8 @@ class VerifyInstallTest(unittest.TestCase):
 
     def test_live_screen_and_fixed_target(self):
         result = self.check("verified")
+        self.assertEqual(result["cli"]["live_bridge"], "connected")
+        self.cli.assert_called_with(self.exe, "doctor")
         self.assertEqual(result["screen"], dict(source="MaaCore", size=[1280, 720], page="home"))
         self.assertEqual(result["profile_count"], 1)
         self.assertEqual([c.args[0] for c in self.rpc.call_args_list],

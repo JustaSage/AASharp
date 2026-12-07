@@ -1,5 +1,6 @@
 """Check one desktop installation without launching the game or submitting a task."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,63 @@ import maa_capture
 import maa_profiles
 import maa_skill_update as update
 from provision_maa import VERSION
+
+
+def _cli_json(exe, action):
+    proc = subprocess.run([str(exe), action], cwd=exe.parent, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30)
+    # Never echo CLI output. Even a successful doctor can include private GUI settings.
+    try:
+        value = json.loads(proc.stdout)
+    except ValueError:
+        return {}
+    if isinstance(value, dict) and value.get("reason") == "permission_denied":
+        raise PermissionError
+    return value if not proc.returncode and isinstance(value, dict) and value.get("ok") is True else {}
+
+
+def _bundle(manager, report, catalog):
+    """Only run the managed command if its location, revision and digest still match."""
+    cli = report["cli"] = {"state": "missing"}
+    marker = manager.root / "cli.json"
+    if not marker.is_file():
+        return None
+    cli["state"] = "invalid_record"
+    try:
+        record = json.loads(marker.read_text(encoding="utf-8"))
+    except ValueError:
+        return None
+    if not isinstance(record, dict) or record.get("state") != "installed":
+        return None
+    if record.get("runtime") != "dotnet-single-file":
+        cli["state"] = "legacy"
+        return None
+    cli["runtime"] = record["runtime"]
+    if record.get("revision") != report["revision"]:
+        cli["state"] = "stale"
+        return None
+    if not isinstance(record.get("bin_dir"), str):
+        return None
+    exe = Path(record["bin_dir"]) / "aa#.exe"
+    if not exe.is_absolute() or str(exe) != record.get("path") or exe.resolve() != exe or exe.is_symlink():
+        return None
+    if not exe.is_file():
+        cli["state"] = "missing"
+        return None
+    cli["state"] = "modified"
+    if exe.stat().st_size > 128 * 1024**2 or hashlib.sha256(exe.read_bytes()).hexdigest() != record.get("sha256"):
+        return None
+    cli["state"] = "self_check_failed"
+    info = _cli_json(exe, "--bundle-info")
+    if (info.get("runtime") != cli["runtime"] or info.get("actions") != len(catalog["actions"])
+            or not str(info.get("version")).endswith("+" + report["revision"])):
+        return None
+    actual = _cli_json(exe, "catalog")
+    if any(sorted(actual.get(k, [])) != sorted(catalog[k]) for k in ("actions", "tasks")):
+        cli["state"] = "catalog_mismatch"
+        return None
+    cli.update(state="matched", revision=report["revision"], version=info["version"])
+    return exe
 
 
 def _result(report, state):
@@ -47,7 +105,7 @@ def _screen(png, gui):
             "进入标题页": "loading", "返回标题入口": "settings"}.get(page.get("action"), "unknown")
 
 
-def _live(report, shared):
+def _live(report, shared, exe=None):
     def status():
         return agent.verified_app(agent.rpc("status", timeout=3), shared)
 
@@ -57,6 +115,14 @@ def _live(report, shared):
     report["live_bridge"] = "connected"
     if not gui.get("idle"):
         return _result(report, "busy")
+    if exe is not None:
+        doctor = _cli_json(exe, "doctor")
+        if doctor.get("connected") is not True or not isinstance(doctor.get("gui"), dict):
+            return _result(report, "check_cli_bridge")
+        target = agent.verified_app(doctor["gui"], shared)
+        if agent.identity(target) != agent.identity(gui) or target.get("idle") is not True:
+            return _result(report, "target_changed")
+        report["cli"]["live_bridge"] = "connected"
     if gui.get("platform") != "windows" or gui.get("connection") != "adb":
         return _result(report, "manual_device_check")
     if not _supported_gui(shared):
@@ -147,6 +213,11 @@ def verify(host, *, live=False):
         if not catalog["ok"] or not {"doctor", "screenshot", "profiles", "wait_event", "accounts", "start"}.issubset(catalog["actions"]):
             return _result(report, "check_catalog")
         report["action_count"] = len(catalog["actions"])
+        exe = None
+        if sys.platform == "win32":
+            exe = _bundle(manager, report, catalog)
+            if exe is None:
+                return _result(report, "check_cli")
         if found["shared_app"] != "configured" or report["environment"]["maa"] != "found":
             return _result(report, "check_registration")
         if not live:
@@ -157,7 +228,7 @@ def verify(host, *, live=False):
             shared = agent.get_app_path()
             if shared is None:
                 return _result(report, "check_registration")
-            return _live(report, shared)
+            return _live(report, shared, exe)
     except PermissionError:
         return _result(report, "permission_denied")
     except TimeoutError:

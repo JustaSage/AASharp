@@ -8,10 +8,10 @@ AA 取自 MaaArknightsAssistant，`#` 的灵感来自 LeagueSharp（L#）。AA# 
 
 ## 快速开始
 
-**让 AI 代装** · [安装指南](INSTALL.md)。复制下面这一行给能操作本机的 AI 即可。
+**让 AI 代装** · [安装指南](https://init.aasharp.io)。复制下面这一行给能操作本机的 AI 即可。
 
 ```text
-请按 https://raw.githubusercontent.com/JustaSage/AASharp/main/INSTALL.md 帮我装好 AA#，自动检查并补齐 MAA、模拟器和明日方舟，只在确实需要我时再问，最后验证能用，不刷关、不消耗理智。
+请按 https://init.aasharp.io 帮我装好 AA#，自动检查并补齐 MAA、模拟器和明日方舟，只在确实需要我时再问，最后验证能用，不刷关、不消耗理智。
 ```
 
 1. 手动安装当前主线请按[安装指南](INSTALL.md)获取完整 Skill，准备 Python 3.9 或更高版本，从同一份源码构建 Windows 桥接。如果需要早期预览版，可从[发布页](https://github.com/JustaSage/AASharp/releases)下载对应的 ZIP。
@@ -66,7 +66,7 @@ CLI 提交的工作流会在后台自行检测。只用 CLI 且要观察从 GUI 
 
 首次安装的 Agent 会把选定的 `MAA.exe` 或桥接版 `.app` 登记到当前用户的 `MAA_SKILL_APP_PATH`。其他 Agent 复用该位置。若连接到另一份 MAA，任务不会发给它。
 
-- **Skill 自动更新。** 按[安装指南](INSTALL.md)接入的宿主共用一份托管安装。启动 MCP 或通过 CLI 执行任务等操作时，脚本按 24 小时间隔检查本仓库 `main`。有新版就快进到新提交。网络不可用、本地修改或任务仍在运行时保留现有版本。离线查看状态用 `python scripts/maa_skill_update.py status`，需要立即检查才用 `update`。开发检出的源码和普通复制目录不会被自动改写。
+- **Skill 自动更新。** 按[安装指南](INSTALL.md)接入的宿主共用一份托管安装。MCP 启动时自检，Windows 托管 Skill 在用单文件命令预览新任务前运行 `python scripts/maa_skill_update.py auto`。更新器按 24 小时间隔检查本仓库 `main`，有新版就快进并更新已托管的单文件命令。独立运行 `aa#.exe` 不调用 Python 或自行拉取源码。网络不可用、本地修改或任务仍在运行时保留现有版本。离线查看状态用 `python scripts/maa_skill_update.py status`，需要立即检查才用 `update`。开发检出的源码和普通复制目录不会被自动改写。
 - **MAA 本体和资源。** 每次 `maa_start` 提交前，脚本分别读取 MAA 已写入日志的更新结论，随任务返回 `updates.program` 和 `updates.resources`。同一工作流只查一次，本机缓存复用上次读取的位置。证据不足或过期时返回 `unknown`。普通任务不需要 AI 另开网页、反复看日志或调用 `maa_updates`。发现可用版本只报告，日志明确显示更新正在应用时暂不启动任务。这里不会自动升级 MAA 或资源。
 
 已连接的 MCP 宿主会用新代码执行后续任务。若新版新增了 MCP 工具或改动了告警监视器，重新连接 MCP 即可加载。自动更新不重启 MAA。Windows 正在使用的桥接 DLL 若无法替换，会保留当前版本。macOS 若桥接源码改变，安装状态会标明需要重新构建应用。

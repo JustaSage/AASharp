@@ -437,37 +437,40 @@ class ManagedInstall:
         dirty = self._dirty()
         return self.result("installed", revision=rev, dirty=dirty, last_check=self.previous() or None)
 
-    def provision_cli(self, bin_dir=None, *, once=False, bundle=False):
+    def provision_cli(self, bin_dir=None, *, once=False, bundle=False, refresh=False):
         marker = self.root / "cli.json"
-        native = sys.platform == "win32" and (self.skill / "cli/AASharp.csproj").is_file()
-        if once and marker.is_file():
-            # An automatic check never migrates a legacy command or requires a
-            # compiler on a machine that has not opted into the .NET build.
-            if not native:
-                return None
-            prior = json.loads(marker.read_text(encoding="utf-8"))
-            if not isinstance(prior, dict) or prior.get("runtime") != "dotnet-single-file":
-                return None
-            if prior.get("revision") == self.verify():
-                return None
-            bundle = True
         with _lease(self.root / "sync.lock", wait=0 if once else 10) as held:
             if not held:
                 if once:
                     return None
                 raise UpdateError("托管安装正在更新，请稍后再安装命令")
+            native = sys.platform == "win32" and (self.skill / "cli/AASharp.csproj").is_file()
             prior = {}
-            if once and not bundle:
-                if marker.is_file() or not (self.skill / "scripts/maa_install_cli.py").is_file():
-                    return None
-                if self.status()["dirty"]:
-                    return None
-            elif marker.is_file():
+            if marker.is_file():
                 prior = json.loads(marker.read_text(encoding="utf-8"))
                 if not isinstance(prior, dict) or not isinstance(prior.get("bin_dir"), str):
                     raise UpdateError("命令安装记录损坏，请用 --bin-dir 显式指定用户命令目录")
+                if once or refresh:
+                    if prior.get("state") != "installed":
+                        return {"state": "conflict", "on_path": False,
+                                "hint": "原命令尚未成功安装，已保留现场，请用 install 核对命令目录。"}
+                    # Migrating a Python launcher still requires an explicit install.
+                    if not native or prior.get("runtime") != "dotnet-single-file":
+                        return None
+                    folder = Path(prior["bin_dir"])
+                    if (not folder.is_absolute() or folder.resolve() != folder
+                            or prior.get("path") != str(folder / "aa#.exe")):
+                        raise UpdateError("命令安装路径与记录不一致，已保留现有文件")
+                    # Only the automatic check may skip hashing the command. A
+                    # manual update must repair a missing file or flag edits even
+                    # when Git has nothing to fetch.
+                    if once and prior.get("revision") == self.verify():
+                        return None
                 if bin_dir is None:
                     bin_dir = prior["bin_dir"]
+            elif once or refresh:
+                if not (self.skill / "scripts/maa_install_cli.py").is_file() or self.status()["dirty"]:
+                    return None
             from maa_install_cli import install_bundle, install_cli
             if sys.platform == "win32" and (bundle or native or prior.get("runtime") == "dotnet-single-file"):
                 revision = self.verify()
@@ -601,7 +604,11 @@ def bootstrap(*, busy=None):
         result = manager.update()
         if result["state"] in {"cached", "current", "updated", "offline"}:
             try:
-                manager.provision_cli(once=True)
+                cli = manager.provision_cli(once=True)
+                if cli is not None:
+                    result["cli"] = cli
+                    if cli["state"] != "installed":
+                        result["ok"] = False
             except (OSError, ValueError, UpdateError, subprocess.TimeoutExpired):
                 pass  # A missing launcher must never prevent an existing task.
         return result
@@ -648,7 +655,7 @@ def main():
         else:
             result = manager.update(force=True)
             if result["state"] in {"current", "updated"}:
-                cli = manager.provision_cli(once=True)
+                cli = manager.provision_cli(refresh=True)
                 if cli is not None:
                     result["cli"] = cli
                     if cli["state"] != "installed":

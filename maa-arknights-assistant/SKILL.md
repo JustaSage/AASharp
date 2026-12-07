@@ -13,7 +13,9 @@ description: 使用 AA# 在 Windows、macOS 协助安装 MAA、模拟器和明�
 
 玩家要安装、首次接入或补齐环境时，执行[新电脑和缺件环境配置](references/environment.md)。先盘点并复用已有软件，代做下载、安装、启动和验证。只在目标服或设备确实有歧义、系统需要本人授权或游戏需要本人登录时打断玩家。普通的状态查询或临时断连依旧走下面的只读诊断流程。
 
-首次接入时用 `scripts/maa_app_path.py register` 登记实际应用。之后以当前用户的 `MAA_SKILL_APP_PATH` 为准。托管 Skill 在使用时自动更新，AI 无需定期查询 GitHub。每次 `start` 还会自动读取 MAA 本体和资源的更新日志，返回 `updates.program` 和 `updates.resources`。正常提交无需再调用 `updates` 或读取日志。`unknown` 表示缺少近期明确记录，按原任务继续，不要为此轮询。`update_in_progress` 表示这次没有提交，请等 MAA 完成更新后再执行。
+首次接入时用 `scripts/maa_app_path.py register` 登记实际应用。之后以当前用户的 `MAA_SKILL_APP_PATH` 为准。Windows 托管 Skill 通过单文件 CLI 准备新任务时，在预览之前运行一次 `py -3 -B scripts/maa_skill_update.py auto`，由更新器按天检查版本。若已更新，重新读取本文件。查询、停止、验收和任务跟踪无需更新。独立 EXE 不依赖 Python，MCP 自带更新检查。
+
+每次 `start` 还会自动读取 MAA 本体和资源的更新日志，返回 `updates.program` 和 `updates.resources`。正常提交无需再调用 `updates` 或读取日志。`unknown` 表示缺少近期明确记录，按原任务继续，不要为此轮询。`update_in_progress` 表示这次没有提交，请等 MAA 完成更新后再执行。
 
 玩家问“Skill 更新了吗”时，用 `python scripts/maa_skill_update.py status` 读本机记录。明确要求“现在更新 Skill”才执行一次 `python scripts/maa_skill_update.py update`。若问的是 MAA 本体或资源，使用只读的 `maa_updates`。不同返回值的含义见[更新状态](references/setup.md#读取更新状态)。
 

@@ -3,7 +3,7 @@
 把下面这一行发给能在你电脑上操作文件和运行命令的 AI。
 
 ```text
-请按 https://raw.githubusercontent.com/JustaSage/AASharp/main/INSTALL.md 帮我装好 AA#，自动检查并补齐 MAA、模拟器和明日方舟，只在确实需要我时再问，最后验证能用，不刷关、不消耗理智。
+请按 https://init.aasharp.io 帮我装好 AA#，自动检查并补齐 MAA、模拟器和明日方舟，只在确实需要我时再问，最后验证能用，不刷关、不消耗理智。
 ```
 
 从旧链接 `JustaSage/maa-skill/main/INSTALL.md` 到这里的用户也按下文操作。MAA Skill 已更名为 AA#，原来的技能标识和安装目录仍然有效。
@@ -12,7 +12,10 @@
 
 **先查现有安装。** 豆包 Windows 桌面版通常使用 `~/Doubao/skills/maa-arknights-assistant`，以玩家桌面宿主实际登记的目录为准。豆包 CLI 的 `workspace/.skills` 可能只供本次隔离会话使用。即使它为空，也不要向其中复制 Skill 或 DLL、创建目录链接或改用它作为桌面安装目标。
 
-**已安装的豆包 Windows 桌面版优先走这条短路径。** 在实际技能目录内先执行 `py -3 -B scripts/verify_install.py --doubao`。它只做本机盘点，不连接 ADB、不发桥接请求。若返回 `inventory_only` 且宿主已允许本机桥接读写和设备查询，执行 `py -3 -B scripts/verify_install.py --doubao --live`。返回 `verified` 时直接按第 5 节报告，无需重装、重启或重复截图。自定义目录把 `--doubao` 换为 `--host "<宿主实际技能目录的绝对路径>"`。
+**已安装的豆包 Windows 桌面版优先走这条短路径。** 在实际技能目录内先执行 `py -3 -B scripts/verify_install.py --doubao`。它只做本机盘点和单文件命令的离线自检，不连接 ADB、不发桥接请求。自定义目录把 `--doubao` 换为 `--host "<宿主实际技能目录的绝对路径>"`。
+
+- 返回 `inventory_only` 且 `cli.state: matched` 时，若宿主已允许本机桥接读写和设备查询，执行 `py -3 -B scripts/verify_install.py --doubao --live`。只有 `verified` 且 `cli.live_bridge: connected` 才按第 5 节报告验收通过，无需重装、重启或重复截图。
+- 旧版的 `inventory_only` 没有 `cli` 字段时，按第 2 节更新，再用**新的进程**执行 `py -3 -B scripts/maa_skill_update.py install --build-windows` 并重新盘点。`check_cli` 且 `cli.state` 为 `missing`、`stale` 或 `legacy` 时也用这条安装命令补齐。若为 `modified`、`invalid_record` 或冲突，保留现场，不执行未核实的文件。其他错误按该项排查。
 
 旧版没有这个脚本时，在已有 `SKILL.md` 和 `scripts/maa_skill_update.py` 的目录执行 `python -B scripts/maa_skill_update.py status`。若 `state: installed` 且解析目录链接（包括 Windows Junction）后与 `skill_path` 一致，按第 2 节更新这一份。其他宿主也先核对原安装，已接入时直接进入第 3 节。
 
@@ -108,7 +111,7 @@ Windows 登记在当前用户的环境变量 `MAA_SKILL_APP_PATH`。macOS 使用
 
 首次安装、复用和更新都按下列项目分别报告结果。给出安装位置、实际版本和仍待验证的部分。若只能从豆包 CLI 调用托管入口，说明 CLI 验收结果，并将桌面版是否已加载技能列为待验证。保留玩家已有的配置、保活开关与登录记录。安装验收不需要 `accounts`、`sync` 或 `start`，不切号、不刷关、不消耗理智。
 
-Windows 的固定安卓目标优先用上面的 `verify_install.py --doubao --live` 汇总下列检查。它只向空闲 GUI 读取状态、配置清单和一帧 MaaCore 截图，用 GUI 选定的 ADB 查询对应设备。只输出页面类别和尺寸，不输出截图、账号或配置名。
+Windows 的固定安卓目标优先用上面的 `verify_install.py --doubao --live` 汇总下列检查。它核对托管命令的 SHA-256、内嵌版本、操作和任务清单，实跑该 EXE 的 `doctor`，确认与验收脚本连接的是同一 MAA、配置和设备。它只向空闲 GUI 读取状态、配置清单和一帧 MaaCore 截图，用 GUI 选定的 ADB 查询对应设备。只输出页面类别和尺寸，不输出截图、账号或配置名。
 
 - `inventory_only` 表示目录与脚本盘点完成，`ok: false`、`live_bridge: unverified` 表示连通性仍待验证。遇到权限拒绝就报告该限制，不换命令重试。
 - `verified` 表示已核对目标、游戏包和游戏主界面。MuMu 保活时还核对增强截图、游戏显示屏和触控就绪记录。只读取状态，没有实际点击。

@@ -201,6 +201,89 @@ class ManagedSkillTest(unittest.TestCase):
             again = manager.provision_cli(str(self.tmp / "private cmds"))
             self.assertEqual(manager.provision_cli()["path"], again["path"])
 
+    def native_fixture(self):
+        self.write(updater.SKILL + "/cli/AASharp.csproj", "<Project/>")
+        self.write(updater.SKILL + "/scripts/maa_install_cli.py", "# CLI available")
+        revision = self.commit("add native CLI")
+        self.assertEqual(self.manager.update(force=True)["revision"], revision)
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(mock.patch.object(updater, "sys", types.SimpleNamespace(platform="win32")))
+        stack.enter_context(mock.patch.object(sys, "argv", ["maa_skill_update.py", "update"]))
+        stack.enter_context(mock.patch.object(updater, "ManagedInstall", return_value=self.manager))
+        stack.enter_context(mock.patch.object(Path, "home", return_value=self.tmp / "fakehome"))
+
+        def publish(rev, stage):
+            binary = stage / "aa#.exe"
+            binary.write_bytes(b"fixture " + rev.encode())
+            return binary
+
+        self.publish = stack.enter_context(mock.patch.object(self.manager, "_publish_cli", side_effect=publish))
+        self.marker = self.manager.root / "cli.json"
+        self.command = self.tmp / "private cmds" / "aa#.exe"
+        return revision
+
+    def manual_update(self, expected_exit=0):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(updater.main(), expected_exit, out.getvalue())
+        return json.loads(out.getvalue())
+
+    def test_explicit_update_repairs_missing_bundle_and_preserves_local_edits(self):
+        revision = self.native_fixture()
+        installed = self.manager.provision_cli(self.command.parent)
+        self.assertEqual(installed["revision"], revision)
+        original = self.command.read_bytes()
+        self.command.unlink()
+        repaired = self.manual_update()
+        self.assertEqual(repaired["state"], "current")
+        self.assertEqual(repaired["cli"], installed)
+        self.assertEqual(self.command.read_bytes(), original)
+        self.assertEqual(self.publish.call_count, 2)
+        self.publish.reset_mock()
+        self.assertEqual(self.manual_update()["cli"], installed)
+        self.command.write_bytes(b"edited")
+        result = self.manual_update(expected_exit=1)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["cli"]["state"], "conflict")
+        self.assertEqual(self.command.read_bytes(), b"edited")
+        self.assertEqual(json.loads(self.marker.read_text(encoding="utf-8")), installed)
+        self.publish.assert_not_called()
+
+    def test_update_preserves_conflicts_and_legacy_commands(self):
+        self.native_fixture()
+        self.command.parent.mkdir()
+        self.command.write_bytes(b"existing")
+        conflict = self.manager.provision_cli(self.command.parent)
+        self.assertEqual(conflict["state"], "conflict")
+        result = self.manual_update(expected_exit=1)
+        self.assertEqual(result["cli"]["state"], "conflict")
+        self.assertEqual(self.command.read_bytes(), b"existing")
+        self.command.unlink()
+        self.assertFalse(self.manual_update(expected_exit=1)["ok"])
+        self.assertFalse(self.command.exists())
+        self.command.write_bytes(b"old launcher")
+        legacy = dict(state="installed", path=str(self.command), bin_dir=str(self.command.parent))
+        self.marker.write_text(json.dumps(legacy), encoding="utf-8")
+        self.assertNotIn("cli", self.manual_update())
+        self.assertIsNone(self.manager.provision_cli(once=True))
+        self.assertEqual(self.command.read_bytes(), b"old launcher")
+        self.publish.assert_not_called()
+
+    def test_auto_skips_current_bundle_bytes_and_rebuilds_on_new_revision(self):
+        self.native_fixture()
+        self.manager.provision_cli(self.command.parent)
+        self.publish.reset_mock()
+        with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("must not hash the current bundle")):
+            self.assertIsNone(self.manager.provision_cli(once=True))
+        self.publish.assert_not_called()
+        tip = self.advance()
+        self.assertEqual(self.manager.update(force=True)["revision"], tip)
+        result = self.manager.provision_cli(once=True)
+        self.assertEqual(result["revision"], tip)
+        self.assertEqual(self.command.read_bytes(), b"fixture " + tip.encode())
+        self.publish.assert_called_once()
+
     def test_busy_before_fetch_and_during_external_staging(self):
         manager = self.manager
         self.advance()
