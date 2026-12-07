@@ -39,7 +39,7 @@ internal static partial class Cli
                 start.ArgumentList.Add(token);
                 using var worker=Process.Start(start) ?? throw new IOException("无法启动卸载助手");
                 return new Obj { ["ok"]=true, ["state"]="uninstall_pending", ["code"]="OK", ["quiet"]=quiet,
-                    ["message"]="将在退出后移除 AA# 和专用 MAA，保留个人数据及独立安装的 MAA。" };
+                    ["message"]="将在退出后移除 AA# 和随附的 MAA，保留个人数据及独立安装的 MAA。" };
             }
             catch
             {
@@ -132,7 +132,7 @@ internal static partial class Cli
                     catch (IOException) { return InstallFailure("BINARY_BUSY","AA# 仍在使用，请关闭活动客户端"); }
                 }
                 if (File.Exists(Path.Combine(root,".maa-install.claim")))
-                    return InstallFailure("MAA_INSTALL_BUSY","AA# 正在准备专用 MAA，请稍后再卸载");
+                    return InstallFailure("MAA_INSTALL_BUSY","AA# 正在准备 MAA，请稍后再卸载");
                 if (!RemovePrivateMaa(root)) preserved.Add("private_maa");
                 if (hive != null)
                 {
@@ -177,8 +177,8 @@ internal static partial class Cli
             EmptyFolder(root);
             return new Obj { ["ok"]=true, ["state"]="uninstalled", ["code"]="OK", ["preserved"]=preserved,
                 ["message"]=preserved.Any(item=>item?.ToString()=="private_maa")
-                    ? "已卸载 AA#。专用 MAA 文件被占用或无法核验，已保留。"
-                    : "已卸载 AA# 并清理专用 MAA，保留个人数据及独立安装的 MAA。" };
+                    ? "已卸载 AA#。MAA 文件被占用或无法核验，已保留。"
+                    : "已卸载 AA# 并清理随附的 MAA，保留个人数据及独立安装的 MAA。" };
         }
     }
 }

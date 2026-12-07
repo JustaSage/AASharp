@@ -46,14 +46,14 @@ internal static partial class Cli
     {
         string marker=Path.Combine(folder,MaaOwner),manifest=Path.Combine(folder,MaaFiles);
         Require(IsRegularLocal(marker) && File.Exists(marker) && IsRegularLocal(manifest) && File.Exists(manifest)
-            && new FileInfo(manifest).Length is >0 and <=MaaManifestLimit,"缺少 AA# 专用 MAA 归属记录");
+            && new FileInfo(manifest).Length is >0 and <=MaaManifestLimit,"缺少 AA# 安装的 MAA 归属记录");
         var owner=ReadObject(marker,16384);
         Require(owner!=null && Int(owner,"schema")==1 && Str(owner,"owner")=="JustaSage.AASharp" &&
             string.Equals(Str(owner,"directory"),Path.GetFullPath(folder),StringComparison.OrdinalIgnoreCase) &&
             Str(owner,"version")==SupportedMaa && Str(owner,"arch")==WindowsArch &&
             Str(owner,"archive_sha256")==MaaAsset(WindowsArch).Hash && BinaryHash(manifest)==Str(owner,"files_sha256") &&
             owner["core"] is Obj core && RequiredMaaFiles.All(file=>BinaryHash(Path.Combine(folder,file))==Str(core,file)),
-            "AA# 专用 MAA 归属记录或必要组件不匹配");
+            "AA# 安装的 MAA 归属记录或必要组件不匹配");
     }
 
     static void CheckPrivateTree(string folder,bool configOnly=false)
@@ -63,7 +63,7 @@ internal static partial class Cli
         while (pending.TryPop(out var current))
         foreach (var item in current.EnumerateFileSystemInfos())
         {
-            Require(!item.Attributes.HasFlag(FileAttributes.ReparsePoint),"专用 MAA 目录包含链接，保留原件");
+            Require(!item.Attributes.HasFlag(FileAttributes.ReparsePoint),"MAA 目录包含链接，保留原件");
             if (item is DirectoryInfo sub && (!configOnly || current.FullName!=folder ||
                 sub.Name.Equals("config",StringComparison.OrdinalIgnoreCase))) pending.Push(sub);
         }
@@ -81,8 +81,8 @@ internal static partial class Cli
             if (PrivateAppPath(folder)==null) return true;
             CheckPrivateTree(folder);
             var files=ReadObject(Path.Combine(folder,MaaFiles),MaaManifestLimit);
-            Require(files!=null && RequiredMaaFiles.All(files.ContainsKey),"专用 MAA 清单不完整");
-            Require(files.All(kv=>SafePrivateName(kv.Key)),"专用 MAA 的包文件名无效");
+            Require(files!=null && RequiredMaaFiles.All(files.ContainsKey),"MAA 清单不完整");
+            Require(files.All(kv=>SafePrivateName(kv.Key)),"MAA 的包文件名无效");
             // A loaded Windows executable cannot be opened for exclusive writing.
             using (File.Open(Path.Combine(folder,"MAA.exe"),FileMode.Open,FileAccess.ReadWrite,FileShare.None)) { }
             string backups=Path.Combine(root,"backups");

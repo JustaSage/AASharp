@@ -45,9 +45,9 @@ internal static partial class Cli
             return "MAA is disconnected. Open AA# and check the connection.";
         string message=code switch {
             "DESKTOP_RUNNING"=>"Close AA# and its MAA window before updating.",
-            "MAA_DESTINATION_OCCUPIED"=>"AA# could not verify its private MAA folder. Your files were kept. Check the folder before retrying.",
+            "MAA_DESTINATION_OCCUPIED"=>"AA# could not verify the MAA installation folder. Your files were kept. Check the folder before retrying.",
             "MAA_DOWNLOAD_FAILED" or "MAA_DOWNLOAD_TIMEOUT"=>"Could not download MAA. Check your connection and try again.",
-            "MAA_INSTALL_BUSY"=>"AA# is already setting up its copy of MAA. Wait for setup to finish.",
+            "MAA_INSTALL_BUSY"=>"AA# is already setting up MAA. Wait for setup to finish.",
             "MAA_INVALID_PACKAGE"=>"The MAA package could not be verified. Use the original supported ZIP.",
             "RESOURCE_APPROVAL"=>"Check resource use in aa# plan. Nothing started.",
             "BUSY"=>"A task is in progress. Run aa# status to check it.",

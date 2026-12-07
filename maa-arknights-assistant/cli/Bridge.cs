@@ -204,29 +204,29 @@ internal static partial class Cli
         Require(exe!=null && Str(gui,"platform")=="windows" && Path.IsPathFullyQualified(folder)
             && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)),
                 Path.GetDirectoryName(exe),StringComparison.OrdinalIgnoreCase),
-            "当前桥接不属于 AA# 专用 MAA，已停止");
+            "当前桥接不属于 AA# 安装的 MAA，已停止");
 #if !FLOW_FIXTURE && !AASHARP_FIXTURE
         using var process=Process.GetProcessById(Int(gui,"pid"));
-        Require(IsPrivateProcess(process,exe!),"MAA 进程与专用目录不符，已停止");
+        Require(IsPrivateProcess(process,exe!),"MAA 进程与安装目录不符，已停止");
 #endif
         return gui;
     }
     static Obj Connected(bool launch=false,bool skipAutoRun=true)
     {
-        var exe=AppPath() ?? throw new InvalidOperationException("尚未安装 AA# 专用 MAA，请运行 aa# setup");
+        var exe=AppPath() ?? throw new InvalidOperationException("尚未安装 AA# 安装的 MAA，请运行 aa# setup");
 #if MAA_HOST
         if (InMaaHost) return VerifiedApp(Rpc("status",timeout:3),exe);
 #endif
         try { return VerifiedApp(Rpc("status",timeout:2),exe); }
         catch (TimeoutException) when (launch) { }
         using var guard=FileLock(Path.Combine(Dir,"launch.lock"));
-        Require(exe==AppPath(),"启动时专用 MAA 发生变化");
+        Require(exe==AppPath(),"启动时 MAA 发生变化");
         try { return VerifiedApp(Rpc("status",timeout:1),exe); }
         catch (TimeoutException) { }
         Require(Path.IsPathFullyQualified(exe) && Path.GetFileName(exe).Equals("MAA.exe",StringComparison.OrdinalIgnoreCase)
-            && File.Exists(exe) && File.Exists(Path.ChangeExtension(exe,"dll")), "AA# 专用 MAA 组件不完整");
+            && File.Exists(exe) && File.Exists(Path.ChangeExtension(exe,"dll")), "AA# 安装的 MAA 组件不完整");
         foreach (var proc in Process.GetProcessesByName("MAA"))
-            using (proc) Require(!IsPrivateProcess(proc,exe),"AA# 专用 MAA 正在运行，桥接未响应，未重复启动");
+            using (proc) Require(!IsPrivateProcess(proc,exe),"AA# 安装的 MAA 正在运行，桥接未响应，未重复启动");
         var psi=new ProcessStartInfo(exe){ UseShellExecute=false, WorkingDirectory=Path.GetDirectoryName(exe)! };
         if (skipAutoRun) psi.ArgumentList.Add("--skip-startup-auto-run");
         string hooks=Environment.GetEnvironmentVariable("DOTNET_STARTUP_HOOKS") ?? "";

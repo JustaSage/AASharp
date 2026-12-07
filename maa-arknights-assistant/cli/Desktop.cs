@@ -66,7 +66,7 @@ internal static partial class Cli
         if (Lost(job)) MarkInterrupted(job);
     }
 
-    static Obj QueueSetup(Obj input)
+    static Obj QueueSetup(Obj input,bool verifyOnly=false)
     {
         lock(OperationGate)
         {
@@ -75,7 +75,7 @@ internal static partial class Cli
             var pending=new Obj { ["ok"]=true,["state"]="preparing",["id"]=id,["next_action"]="check_status" };
             SetupStatus=pending;
             _=Task.Run(() => {
-                var result=Invoke("setup",input);
+                var result=Invoke(verifyOnly?"verify":"setup",input);
                 result["id"]=id;
                 lock(OperationGate) SetupStatus=result;
             });
@@ -94,7 +94,7 @@ internal static partial class Cli
         {
             if (SetupStatus!=null) {
                 var brief=new Obj();
-                foreach(var k in new[]{"ok","id","code","state","stage","next_action","requires_user","retryable","message"})
+                foreach(var k in new[]{"ok","id","code","state","stage","next_action","requires_user","retryable","message","guide"})
                     if (SetupStatus.ContainsKey(k)) brief[k]=SetupStatus[k]?.DeepClone();
                 result["setup"]=brief;
             }
@@ -124,7 +124,7 @@ internal static partial class Cli
     {
         if (action is "setup" or "start" or "connect" or "repair" or "configure" or "accounts" or "plan" or "profiles")
             return CallHost(action,p,true);
-        if (action=="desktop-status") return DesktopRequest(action,p);
+        if (action is "desktop-status" or "verify" or "confirm_agreement") return DesktopRequest(action,p);
         if (action is "shutdown" or "stop")
         {
             var status=DesktopRequest("desktop-status",new());
@@ -166,9 +166,16 @@ internal static partial class Cli
             case "show": Options(p); ShowDesktop?.Invoke(); return new() { ["ok"]=true };
         }
         if (!AllowMcp) return Problem("MCP_DISABLED","请在 MAA 的 AA# 页允许本机 MCP 控制。","desktop","enable_mcp",true);
+#if MAA_HOST
+        if (action=="confirm_agreement") {
+            Options(p,"accept");
+            return (Obj)StartupHook.OnUi(()=>ConfirmAgreement(p)).GetAwaiter().GetResult();
+        }
+#endif
         switch(action)
         {
             case "setup": Options(p,"client","index","resume"); return QueueSetup(p);
+            case "verify": Options(p); break;
             case "connect": Options(p,"client","index"); break;
             case "start": case "configure": case "accounts": case "repair": case "plan": case "profiles": case "stop": break;
             default: return Problem("UNKNOWN_ACTION","不支持此操作");

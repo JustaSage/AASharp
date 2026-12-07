@@ -7,9 +7,9 @@ internal static partial class Cli
 
     static string? PrivateAppPath(string folder)
     {
-        Require(IsRegularLocal(folder),"AA# 专用 MAA 目录不能是链接");
+        Require(IsRegularLocal(folder),"MAA 安装目录不能是链接");
         if (!Path.Exists(folder)) return null;
-        Require(Directory.Exists(folder) && CompleteMaa(folder),"AA# 专用 MAA 目录被占用或组件不全，已保留原文件");
+        Require(Directory.Exists(folder) && CompleteMaa(folder),"MAA 安装目录被占用或组件不全，已保留原文件");
         CheckPrivateTree(folder,configOnly:true);
         ValidatePrivateMaa(folder);
         return Path.Combine(folder,"MAA.exe");
@@ -28,7 +28,7 @@ internal static partial class Cli
         }
         catch (Exception e) when (e is InvalidOperationException or InvalidDataException or JsonException or FormatException)
         {
-            return InstallFailure("MAA_DESTINATION_OCCUPIED","无法核实 AA# 专用 MAA 及其归属，保留原目录");
+            return InstallFailure("MAA_DESTINATION_OCCUPIED","无法核实 AA# 安装的 MAA 及其归属，保留原目录");
         }
     }
 }

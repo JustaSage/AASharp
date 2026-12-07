@@ -120,7 +120,7 @@ internal static partial class Cli
             stage="maa"; Save("CHECKING_MAA");
             var maa=EnsureMaa(setup,Str(p,"offline_maa") is {Length:>0} local ? local : null);
             if (!Flag(maa,"ok")) return Finish(maa);
-            if (!Flag(maa,"registered")) return Finish(Problem("MAA_NOT_REGISTERED","尚未安装 AA# 专用 MAA",stage,"setup"));
+            if (!Flag(maa,"registered")) return Finish(Problem("MAA_NOT_REGISTERED","尚未安装 AA# 安装的 MAA",stage,"setup"));
             report["maa_version"]=Str(maa,"version");
             stage="bridge";
             var gui=Connected(!inspect,true);
@@ -200,7 +200,11 @@ internal static partial class Cli
                 if (!SameDevice(opened,device)) return Finish(Problem("TARGET_CHANGED","游戏启动期间目标变化",stage));
             }
             stage="verify"; Save("CHECKING_SCREEN");
-            return Finish(VerifyScreen(bound,device,setup,report,connectForCheck));
+            var verified=VerifyScreen(bound,device,setup,report,connectForCheck);
+#if MAA_HOST
+            verified=FinishFirstRun(bound,verified);
+#endif
+            return Finish(verified);
         }
         catch(Exception error)
         {

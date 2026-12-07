@@ -111,6 +111,7 @@ internal static partial class Cli
         {
             try
             {
+                await CheckGuideProgress();
                 bool visible=(bool)await StartupHook.OnUi(()=>Property(hostPage!,"IsVisible") is true);
                 if (visible)
                 {
@@ -155,6 +156,7 @@ internal static partial class Cli
             {
                 case "Access":
                     AllowMcp=Property(sender,"IsChecked") is true;
+                    if (!AllowMcp) reviewTarget=null;
                     pageMessage=AllowMcp?"本次运行已允许本机助手控制 MAA。":"已关闭新的控制请求，正在执行的任务不受影响。";
                     break;
                 case "Website":

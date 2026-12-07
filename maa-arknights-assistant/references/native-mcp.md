@@ -23,7 +23,7 @@ Windows 0.3.0-preview.4 只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`�
 }
 ```
 
-重新连接后，用 `tools/list` 核对 `maa_inventory`、`maa_emulators`、`maa_setup`、`maa_verify` 和现有的 `maa_wait_event`、`maa_stop`。先用 `maa_desktop_status` 核对本次版本、`host=MAA`、`private_maa=true`、`tab_ready=true` 和 `authorized=true`，再用 `maa_inventory` 盘点。缺少专用版标志时停止操作，检查是否仍连着旧版。只在用户请求安装时使用 `maa_setup`。遇到需要本人操作的结果，待完成后用 `{"resume":true}` 继续。宿主拒绝访问时停止该操作并报告，不切换执行通道重试。
+重新连接后，用 `tools/list` 核对 `maa_inventory`、`maa_emulators`、`maa_setup`、`maa_verify` 和现有的 `maa_wait_event`、`maa_stop`。先用 `maa_desktop_status` 核对本次版本、`host=MAA`、`private_maa=true`、`tab_ready=true` 和 `authorized=true`，再用 `maa_inventory` 盘点。缺少安装标志时停止操作，检查是否仍连着旧版。只在用户请求安装时使用 `maa_setup`。遇到需要本人操作的结果，待完成后用 `{"resume":true}` 继续。宿主拒绝访问时停止该操作并报告，不切换执行通道重试。
 
 `maa_setup` 和 `maa_connect` 只在需要区分实例或客户端时指定 `index` 和 `client`。`maa_self_update` 仅检查更新，安装升级和回滚由用户在本机处理。`maa_desktop_status` 用于确认控制授权及准备进度。使用内嵌版时，`host` 为 `MAA`，`pid` 是当前 MAA 的进程号，`tab_ready` 表示第五页已加载。CLI 的 stdio 适配进程可以在任务提交后退出。`maa_screenshot` 成功时返回一个 PNG 图片块，文本和结构化结果中只保留图片元数据。升级或回滚导致可执行文件路径变化时，从新的文件再生成一次配置并重连。
 

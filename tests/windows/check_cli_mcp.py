@@ -107,12 +107,15 @@ def check(exe, root):
         tools = {t["name"]: t for t in c.receive(2)["result"]["tools"]}
         assert all(tools[name] == spec for name, spec in legacy.TOOLS.items())
         assert set(tools) == set(legacy.TOOLS) | {"maa_" + name for name in
-            ("inventory", "emulators", "connect", "verify", "setup", "self_update", "desktop_status")}
-        for name in ("connect", "setup"):
+            ("inventory", "emulators", "connect", "verify", "setup", "self_update", "desktop_status", "confirm_agreement")}
+        for name in ("connect", "setup", "verify", "confirm_agreement"):
             assert not tools["maa_" + name]["annotations"]["readOnlyHint"]
         assert tools["maa_self_update"]["annotations"]["readOnlyHint"]
         for name in set(tools) - set(legacy.TOOLS):
             props = tools[name]["inputSchema"]["properties"]
+            if name=="maa_confirm_agreement":
+                assert set(props)=={"accept"} and tools[name]["annotations"]["destructiveHint"]
+                continue
             assert not (set(props) - {"index", "client", "resume"})
         c.call(3, "docs", query="应用保活")
         answer = c.receive(3)["result"]
@@ -123,6 +126,7 @@ def check(exe, root):
         assert c.receive("safe")["result"] == {}
         assert not list(root.glob("request-*.json"))
         for name, args in [("accounts", {"sync":"no"}), ("setup", {"command":"ignored"}),
+                           ("confirm_agreement", {}), ("confirm_agreement", {"accept":"yes"}),
                            ("setup", {"offline_maa":"blocked"}), ("setup", {"host":"blocked"}),
                            ("connect", {"provider":"blocked"}), ("self_update", {"apply":True}),
                            ("start", {"scope":"everything"}), ("wait_event", {"after":-1}),

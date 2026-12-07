@@ -13,6 +13,10 @@ else
 Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory,"debug"));
 File.Open(Path.Combine(AppContext.BaseDirectory,"debug","asst.log"),FileMode.OpenOrCreate,FileAccess.Write,FileShare.ReadWrite).Dispose();
 var window=System.Windows.Application.Current!.MainWindow;
+if (args.Contains("--check-guide")) {
+    GuideChecks.Run(window.DataContext);
+    return;
+}
 if (Connection.Mode("mock-profiles")) {
     while (!Connection.Mode("mock-profiles-end")) await Task.Delay(50);
     return;
@@ -95,6 +99,7 @@ namespace MaaWpfGui.Configuration.Factory {
     public bool AlwaysAutoDetect=>false;public bool AutoDetect=>true;public bool RunDirectly {get;set;}
  }
  public class Root {
+    public TestGuideConfig Gui {get;}=new();
     public string Current{get;set;}="test";
     public Dictionary<string,Config> Configurations {get;}=new(){{"test",new Config()}};
     public Root() {
@@ -187,6 +192,7 @@ namespace MaaWpfGui.States {
 }
 namespace MaaWpfGui.Helper {
  public static class Instances {
+    public static TestGuideSettings SettingsViewModel {get;}=new();
     public static QueueVM TaskQueueViewModel {get;}=new();public static Proxy AsstProxy {get;}=new();
  }
  public class Proxy {

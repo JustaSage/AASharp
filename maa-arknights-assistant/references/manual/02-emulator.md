@@ -32,7 +32,7 @@ Windows x64 官版和方舟专版 MuMu V4.1.26 起、国际版 V5.21.3 起支持
 
 ## Windows MuMu 截图增强
 
-**先读正在使用的那份 MAA。** 用只读的 `capture`（MCP 名为 `maa_capture`）核对专用 MAA 本次连接的证据。Windows preview.4 手动核验时，查看 `%LOCALAPPDATA%\Programs\AASharp\MAA\debug\asst.log`。以本轮启动或重连的时间、目标实例和客户端包名圈定记录。不要把普通版 MAA 的日志当作本次连接记录。ADB 能连通、游戏包已安装、默认 ADB 截图出现桌面，都不能单独判定 MAA 的取图方式。MAA 会用 MuMu 的接口按游戏包查找显示屏，未命中时可退到最前面的标签页或主显示屏。[v6.23.3 游戏显示屏选择](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/src/MaaCore/Controller/MumuExtras.cpp#L508-L545)
+**先读正在使用的那份 MAA。** 用只读的 `capture`（MCP 名为 `maa_capture`）核对 MAA 本次连接的证据。Windows preview.4 手动核验时，查看 `%LOCALAPPDATA%\Programs\AASharp\MAA\debug\asst.log`。以本轮启动或重连的时间、目标实例和客户端包名圈定记录。不要把普通版 MAA 的日志当作本次连接记录。ADB 能连通、游戏包已安装、默认 ADB 截图出现桌面，都不能单独判定 MAA 的取图方式。MAA 会用 MuMu 的接口按游戏包查找显示屏，未命中时可退到最前面的标签页或主显示屏。[v6.23.3 游戏显示屏选择](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/src/MaaCore/Controller/MumuExtras.cpp#L508-L545)
 
 | 本次连接留下的证据 | 可以告诉玩家什么 |
 | --- | --- |

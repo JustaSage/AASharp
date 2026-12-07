@@ -24,6 +24,8 @@ public class Window {
 }
 
 public class TitleModel : INotifyPropertyChanged {
+    public List<object> Items {get;}=new();
+    public object? ActiveItem {get;set;}
     private string title="MAA mock";
     public event PropertyChangedEventHandler? PropertyChanged;
     public string WindowTitle {

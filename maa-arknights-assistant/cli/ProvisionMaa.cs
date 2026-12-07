@@ -114,7 +114,7 @@ internal static partial class Cli
             if (Path.Exists(dest)) return InstallFailure("MAA_DESTINATION_OCCUPIED", "MAA 目标已被占用，已保留原目录");
             Directory.CreateDirectory(root);
             using var claim=ClaimPrivateMaa(root);
-            if (claim==null) return InstallFailure("MAA_INSTALL_BUSY","AA# 专用 MAA 已有安装请求，未重复下载");
+            if (claim==null) return InstallFailure("MAA_INSTALL_BUSY","AA# 安装的 MAA 已有安装请求，未重复下载");
             string pointer=Path.Combine(root,"current.json");
             string? prior=File.Exists(pointer) ? BinaryHash(pointer) : null;
             if (new DriveInfo(Path.GetPathRoot(dest)!).AvailableFreeSpace < asset.Size)
@@ -140,7 +140,7 @@ internal static partial class Cli
                     var files=UnpackMaa(copy,folder);
                     var info=FileVersionInfo.GetVersionInfo(Path.Combine(folder,"MAA.exe"));
                     if (info.ProductName!="MAA" || "v"+(info.ProductVersion??"").Split('+')[0].TrimStart('v')!=SupportedMaa)
-                        throw new InvalidDataException("专用 MAA 版本与官方校验包不符");
+                        throw new InvalidDataException("MAA 版本与官方校验包不符");
                     RecordPrivateMaa(folder,dest,files);
                 }
                 // Never import settings or adopt a directory which appeared during extraction.
