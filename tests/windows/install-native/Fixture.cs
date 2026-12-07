@@ -96,6 +96,91 @@ internal static partial class Cli
         Require(MaaAsset("arm64").Size == 290900107 && MaaAsset("x64").Size==295536298);
     }
 
+    static void CheckPrivateMaa(string home)
+    {
+        string root=Path.Combine(home,"private","AASharp");
+        string dest=Path.Combine(root,"MAA");
+        string exe=Path.Combine(dest,"MAA.exe");
+        string external=Path.Combine(home,"external");
+        string[] files=[..RequiredMaaFiles,"resource/optional.bin","config/profile.json"];
+        static void Write(string dir,string name,string text)
+        {
+            string path=Path.Combine(dir,name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path,text);
+        }
+        void Populate(string folder)
+        {
+            foreach (var name in files) Write(folder,name,"original "+name);
+        }
+        Populate(external);
+        Directory.CreateDirectory(root);
+        using (var claim=ClaimPrivateMaa(root))
+        {
+            Require(claim!=null);
+            Require(Str(ProvisionPrivateMaa(dest,true,Path.Combine(home,"no.zip")),"code")=="MAA_INSTALL_BUSY");
+        }
+        Require(!File.Exists(Path.Combine(root,".maa-install.claim")));
+        // Only this short-lived process sees the fake inherited location.
+        string? old=Environment.GetEnvironmentVariable("MAA_GUI_EXE");
+        try
+        {
+            Environment.SetEnvironmentVariable("MAA_GUI_EXE",Path.Combine(external,"MAA.exe"));
+            Require(PrivateAppPath(dest)==null && Str(InspectPrivateMaa(dest),"state")=="missing");
+            Require(RemovePrivateMaa(root) && File.Exists(Path.Combine(external,"MAA.exe")));
+        }
+        finally { Environment.SetEnvironmentVariable("MAA_GUI_EXE",old); }
+        Populate(dest);
+        Require(!Flag(InspectPrivateMaa(dest),"ok") && !RemovePrivateMaa(root) && File.Exists(exe));
+        RecordPrivateMaa(dest,dest,files);
+        Require(PrivateAppPath(dest)==exe && Flag(InspectPrivateMaa(dest),"registered"));
+        var alias=Path.Combine(dest,"config","linked");
+        bool linked=false;
+        try { Directory.CreateSymbolicLink(alias,external); linked=true; }
+        catch (UnauthorizedAccessException) { /* Developer mode is optional. */ }
+        catch (IOException ex) when ((ex.HResult&0xffff)==1314) { }
+        if (linked)
+        {
+            Require(!Flag(InspectPrivateMaa(dest),"ok") && !RemovePrivateMaa(root));
+            Directory.Delete(alias,false);
+            Require(File.Exists(Path.Combine(external,"MAA.exe")));
+        }
+        string marker=Path.Combine(dest,MaaOwner),list=Path.Combine(dest,MaaFiles);
+        var owner=ReadObject(marker,16384)!;
+        var changed=owner.DeepClone().AsObject();
+        changed["directory"]=external;
+        Atomic(marker,changed);
+        Require(!Flag(InspectPrivateMaa(dest),"ok") && !RemovePrivateMaa(root));
+        Atomic(marker,owner);
+        var manifest=File.ReadAllBytes(list);
+        File.AppendAllText(list," ");
+        Require(!Flag(InspectPrivateMaa(dest),"ok") && !RemovePrivateMaa(root));
+        File.WriteAllBytes(list,manifest);
+        Write(dest,"MaaCore.dll","replacement");
+        Require(!Flag(InspectPrivateMaa(dest),"ok") && !RemovePrivateMaa(root) && File.Exists(exe));
+        Write(dest,"MaaCore.dll","original MaaCore.dll");
+        File.Delete(Path.Combine(dest,"MAA.dll"));
+        Require(!Flag(InspectPrivateMaa(dest),"ok") && !RemovePrivateMaa(root));
+        Write(dest,"MAA.dll","original MAA.dll");
+        using (File.Open(exe,FileMode.Open,FileAccess.Read,FileShare.Read))
+            Require(!RemovePrivateMaa(root) && File.Exists(exe));
+        Write(dest,"resource/optional.bin","user changed");
+        Write(dest,"config/personal.json","keep");
+        Write(dest,"notes.txt","user notes");
+        Require(RemovePrivateMaa(root) && !Directory.Exists(dest));
+        string saved=Directory.EnumerateDirectories(Path.Combine(root,"backups"),"MAA-*").Single();
+        Require(!File.Exists(Path.Combine(saved,"MAA.exe")) && !File.Exists(Path.Combine(saved,"MaaCore.dll")));
+        Require(File.ReadAllText(Path.Combine(saved,"config","profile.json"))=="original config/profile.json");
+        Require(File.ReadAllText(Path.Combine(saved,"config","personal.json"))=="keep");
+        Require(File.ReadAllText(Path.Combine(saved,"resource","optional.bin"))=="user changed");
+        Require(File.ReadAllText(Path.Combine(saved,"notes.txt"))=="user notes");
+        Require(PrivateAppPath(dest)==null && RemovePrivateMaa(root));
+        Populate(dest);
+        RecordPrivateMaa(dest,dest,files);
+        Require(!File.Exists(Path.Combine(dest,"config","personal.json")));
+        Require(File.ReadAllText(Path.Combine(external,"MAA.exe"))=="original MAA.exe");
+    }
+
     [DllImport("advapi32.dll",EntryPoint="RegLoadAppKeyW", CharSet=CharSet.Unicode, ExactSpelling=true)]
     static extern int LoadHive(string file,out SafeRegistryHandle handle,int access,int options,int reserved);
 
@@ -279,15 +364,54 @@ internal static partial class Cli
         CheckLegacy(home,source,hive,userEdited:true);
     }
 
+    // Opt-in: read only an official ZIP, never run the extracted application.
+    static void CheckOfficialArchive(string home,string archive)
+    {
+        string root=Path.Combine(home,"official","AASharp"),dest=Path.Combine(root,"MAA");
+        Require(IsRegularLocal(archive) && File.Exists(archive),"Expected an absolute local ZIP path");
+        var asset=MaaAsset(WindowsArch);
+        Require(new FileInfo(archive).Length==asset.Size && BinaryHash(archive)==asset.Hash,"Wrong archive digest");
+        Console.WriteLine($"Verified {WindowsArch} ZIP: {asset.Size} bytes, SHA-256 {asset.Hash}");
+        var elapsed=Stopwatch.StartNew();
+        var result=ProvisionPrivateMaa(dest,true,archive);
+        Require(Flag(result,"ok") && Str(result,"state")=="installed",result.ToJsonString());
+        string exe=Path.Combine(dest,"MAA.exe");
+        var info=FileVersionInfo.GetVersionInfo(exe);
+        Console.WriteLine($"Extracted {info.ProductName} {info.ProductVersion} in {elapsed.Elapsed.TotalSeconds:F2}s.");
+        Require(Str(result,"path")==exe && Flag(result,"registered") && Str(result,"sha256")==asset.Hash);
+        elapsed.Restart();
+        Require(PrivateAppPath(dest)==exe);
+        Console.WriteLine($"Verified private binding in {elapsed.Elapsed.TotalMilliseconds:F0}ms.");
+        elapsed.Restart();
+        Parallel.For(0,4,_=>Require(PrivateAppPath(dest)==exe));
+        Require(Str(ProvisionPrivateMaa(dest,false,null),"state")=="registered");
+        Require(Str(ProvisionPrivateMaa(dest,true,archive),"state")=="registered");
+        Console.WriteLine($"Concurrent reads, inventory and idempotent recheck in {elapsed.Elapsed.TotalSeconds:F2}s.");
+        Directory.CreateDirectory(Path.Combine(dest,"config"));
+        File.WriteAllText(Path.Combine(dest,"config","private-fixture.txt"),"preserved");
+        elapsed.Restart();
+        Require(RemovePrivateMaa(root) && !Directory.Exists(dest));
+        string saved=Directory.EnumerateDirectories(Path.Combine(root,"backups"),"MAA-*").Single();
+        Require(File.ReadAllText(Path.Combine(saved,"config","private-fixture.txt"))=="preserved");
+        Require(!Directory.EnumerateFiles(saved,"*.exe",SearchOption.AllDirectories).Any());
+        Require(Str(ProvisionPrivateMaa(dest,false,null),"state")=="missing" && BinaryHash(archive)==asset.Hash);
+        Console.WriteLine($"Removed official programs and verified preserved fixture data in {elapsed.Elapsed.TotalSeconds:F2}s.");
+    }
+
     [STAThread]
-    public static int Main()
+    public static int Main(string[] args)
     {
         var stage=Directory.CreateTempSubdirectory("AA# 安装验证 ");
         try
         {
             string home=stage.FullName;
+            if (args is ["--official-maa",var zip]) { CheckOfficialArchive(home,zip); return 0; }
+            if (args.Length!=0) return 2;
             string root=Path.Combine(home,"user","AASharp");
-            var manager=new NativeInstall(root,home);
+            string state=Path.Combine(home,"appdata","AASharp","state");
+            Directory.CreateDirectory(state);
+            File.WriteAllText(Path.Combine(state,"setup-v1.json"),"old binding");
+            var manager=new NativeInstall(root,home,stateDirectory:state);
             var host=new Obj { ["host"]="workbuddy" };
             string source=Path.Combine(home,"AASharp-Setup.exe");
             File.WriteAllText(source,"mock a");
@@ -334,11 +458,14 @@ internal static partial class Cli
             Busy=false;
             Require(Str(manager.Uninstall(new Obj()),"state")=="uninstalled");
             Require(!File.Exists(installed) && !File.Exists(pointer) && File.Exists(unrelated) && File.Exists(skill));
+            var savedState=Directory.EnumerateDirectories(Path.Combine(root,"backups"),"state-*").Single();
+            Require(!Directory.Exists(state) && File.ReadAllText(Path.Combine(savedState,"setup-v1.json"))=="old binding");
             Require(!File.Exists(Path.Combine(home,"Doubao","skills","maa-arknights-assistant","SKILL.md")));
             Require(Str(manager.Uninstall(new Obj()),"code")=="NOT_INSTALLED");
             CheckManifest();
             CheckArchive(home);
-            Console.WriteLine("Native setup, legacy migration, private registry, PATH, local upgrade, abort recovery, uninstall, update/rollback, signature and MAA archive tests passed.");
+            CheckPrivateMaa(home);
+            Console.WriteLine("Native setup, private MAA isolation and recovery, legacy migration, private registry, PATH, local upgrade, abort recovery, uninstall, update/rollback and signature tests passed.");
             return 0;
         }
         finally { stage.Delete(true); }

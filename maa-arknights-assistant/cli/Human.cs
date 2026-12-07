@@ -44,7 +44,11 @@ internal static partial class Cli
         if (r["connected"] is not null && !Flag(r,"connected"))
             return "MAA is disconnected. Open AA# and check the connection.";
         string message=code switch {
-            "DESKTOP_RUNNING"=>"Exit MAA and any older AA# window before updating.",
+            "DESKTOP_RUNNING"=>"Close AA# and its MAA window before updating.",
+            "MAA_DESTINATION_OCCUPIED"=>"AA# could not verify its private MAA folder. Your files were kept. Check the folder before retrying.",
+            "MAA_DOWNLOAD_FAILED" or "MAA_DOWNLOAD_TIMEOUT"=>"Could not download MAA. Check your connection and try again.",
+            "MAA_INSTALL_BUSY"=>"AA# is already setting up its copy of MAA. Wait for setup to finish.",
+            "MAA_INVALID_PACKAGE"=>"The MAA package could not be verified. Use the original supported ZIP.",
             "RESOURCE_APPROVAL"=>"Check resource use in aa# plan. Nothing started.",
             "BUSY"=>"A task is in progress. Run aa# status to check it.",
             "MCP_DISABLED"=>"Enable local MCP control in AA#.",
@@ -115,7 +119,7 @@ internal static partial class Cli
             "install" when Str(r,"state")=="current"=>"AA# is up to date.",
             "install"=>"AA# installed. Open it from the Start menu.",
             "desktop-status"=>Flag(r,"authorized")?"MAA is hosting AA#. MCP control is on.":"MAA is hosting AA#. MCP control is off.",
-            "inventory"=>$"AA# {BuildVersion.Split('+')[0]} | MAA: {StateName(Str(r["maa"],"state"))}\n"+Instances(r["emulators"]),
+            "inventory"=>$"AA# {BuildVersion.Split('+')[0]} | Private MAA: {StateName(Str(r["maa"],"state"))}\n"+Instances(r["emulators"]),
             "emulators"=>Instances(r),
             "connect"=>"Emulator connected. No tasks started.",
             "setup" or "verify" when Str(r,"state")=="verified"=>"MAA connected. Arknights home screen verified.",

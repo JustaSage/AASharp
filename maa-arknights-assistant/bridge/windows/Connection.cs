@@ -37,11 +37,14 @@ internal static partial class Gui
         bool enhance = req.GetProperty("enhance").GetBoolean();
         var extra=Get(Get(Connect,"Extras"),"Mumu12");
         if ((bool)Get(extra,"EnableBridgeConnection")) throw new Exception("已配置桥接索引，保留现有连接");
-        if (enhance && !new[]{"nx_main","shell",""}.Any(d=>File.Exists(Path.Combine(root,d,"sdk","external_renderer_ipc.dll"))) &&
-            !File.Exists(Path.Combine(root,"nx_main","external_renderer_ipc.dll")))
+        // Same candidates as the supported GUI's EmulatorPath setter. A DLL
+        // next to adb.exe alone is insufficient and would trigger a WPF warning.
+        if (enhance && !new[]{"nx_device/15.0/shell","nx_device/12.0/shell","shell"}
+                .Any(d=>File.Exists(Path.Combine(root,d,"sdk","external_renderer_ipc.dll"))))
             throw new Exception("未找到 MuMu 截图增强组件");
         var edits=new List<Edit>();
-        var history=Optional(Connect,"AddressHistory") as IList;
+        var history=vm.GetType().GetProperty("ConnectAddressHistory")?.GetValue(vm) as IList
+            ?? Optional(Connect,"AddressHistory") as IList;
         var originalHistory=history?.Cast<object>().ToArray();
         var oldTouch=Get(vm,"TouchMode");
         void Change(object owner,string key,object value)
@@ -76,7 +79,7 @@ internal static partial class Gui
                 (enhance && (!(bool)Get(extra,"IsEnabled") || Get(Connect,"TouchMode").ToString()!="MumuExtras" ||
                     !Equals(Get(extra,"EmulatorPath"),root))))
                 throw new Exception("MAA 连接配置回读不一致");
-            return new {ok=true,pid=Environment.ProcessId,address,client};
+            return new {ok=true,id=req.GetProperty("id").GetString(),pid=Environment.ProcessId,address,client};
         }
         catch
         {

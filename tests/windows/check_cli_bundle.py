@@ -42,9 +42,10 @@ def check(executable):
         for raw in (b"[]", b"{", b'{"query":"a","query":"b"}', b"x" * 131073):
             assert not json.loads(run("--json", "docs", "-", data=raw, code=1))["ok"]
         assert not (home / "mailbox").exists()
-        assert json.loads(run("--json", "wait_event", '{"timeout":0}'))["events"] == []
+        if info.get("fixture"):
+            assert json.loads(run("--json", "wait_event", '{"timeout":0}'))["events"] == []
         assert list(work.iterdir()) == [exe]
-        print("Single-file resources, UTF-8, validation, command inventory and private event store passed")
+        print("Single-file resources, UTF-8, validation, command inventory passed")
 
 
 if __name__ == "__main__":

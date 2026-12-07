@@ -111,6 +111,7 @@ def check(dotnet, mock, hook, exe, root):
                PATH=str(Path(os.environ["SystemRoot"]) / "System32"))
     # Check the DLL loaded by this fixture is the exact payload shipped by the client.
     bundle = json.loads(subprocess.check_output([str(exe), "--bundle-info"], env=env, cwd=ipc, timeout=30))
+    assert bundle.get("fixture"), "Publish with -p:AASharpFixture=true for mock mailboxes"
     assert bundle["bridge_sha256"] == hashlib.sha256(hook.read_bytes()).hexdigest(), bundle
     host_env = dict(env, MAA_GUI_BRIDGE="1", MAA_OLD_HOOKS="", DOTNET_STARTUP_HOOKS=str(hook),
                     AASHARP_HOST_EXE=str(exe), AASHARP_HOST_SHA256=hashlib.sha256(exe.read_bytes()).hexdigest())
@@ -124,7 +125,7 @@ def check(dotnet, mock, hook, exe, root):
 
     def host(mcp, pid):
         status = wait_for(lambda: mcp.call("desktop_status"), lambda row: row.get("ok"))
-        assert status["authorized"] and status["host"] == "MAA" and status["pid"] == pid, status
+        assert status["private_maa"] and status["authorized"] and status["host"] == "MAA" and status["pid"] == pid, status
 
     def submit(mcp, **args):
         result = mcp.call("start", **args)

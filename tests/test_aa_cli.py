@@ -134,6 +134,18 @@ class CommandTest(unittest.TestCase):
         if not sh.exists():
             self.skipTest("Git sh not found")
         root = SCRIPTS.parents[1]
-        proc = subprocess.run([str(sh), "-c", "./aa# catalog"], cwd=root, capture_output=True)
+        # A fresh Windows checkout must never silently fall back to the
+        # legacy Python client, which can attach to a standalone MAA.
+        shutil.copyfile(root / "aa#", self.home / "aa#")
+        shutil.copytree(self.skill, self.home / "maa-arknights-assistant")
+        command = [str(sh), "-c", "./aa# catalog --json"]
+        missing = subprocess.run(command, cwd=self.home, capture_output=True)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertNotIn(b"42", missing.stdout)
+        if not (root / "dist/win-x64/aa#.exe").is_file():
+            self.assertIn(b"aa#.exe", missing.stderr)
+            return
+        env = dict(os.environ, DOTNET_BUNDLE_EXTRACT_BASE_DIR=str(self.home / "runtime"))
+        proc = subprocess.run(command, cwd=root, env=env, capture_output=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("doctor", json.loads(proc.stdout)["actions"])

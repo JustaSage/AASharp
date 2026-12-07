@@ -333,10 +333,7 @@ internal static partial class Cli
                     if (proc.SessionId != self.SessionId) continue;
                     string? path = proc.MainModule?.FileName;
                     if (path == null) { complete = false; continue; }
-                    if (!Path.GetFileName(path).Equals("MAA.exe", StringComparison.OrdinalIgnoreCase)
-                        || !File.Exists(Path.ChangeExtension(path, ".dll"))) continue;
-                    if (!known.TryGetValue(path, out var ids)) known[path] = ids = [];
-                    ids.Add(proc.Id);
+                    if (known.TryGetValue(path, out var ids)) ids.Add(proc.Id);
                 }
                 catch (Exception e) when (DiagnosticReadError(e) || e is System.ComponentModel.Win32Exception) { complete = false; }
             }

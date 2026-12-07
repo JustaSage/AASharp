@@ -120,7 +120,7 @@ internal static partial class Cli
             stage="maa"; Save("CHECKING_MAA");
             var maa=EnsureMaa(setup,Str(p,"offline_maa") is {Length:>0} local ? local : null);
             if (!Flag(maa,"ok")) return Finish(maa);
-            if (!Flag(maa,"registered")) return Finish(Problem("MAA_NOT_REGISTERED","尚未登记适配的 MAA",stage,"setup"));
+            if (!Flag(maa,"registered")) return Finish(Problem("MAA_NOT_REGISTERED","尚未安装 AA# 专用 MAA",stage,"setup"));
             report["maa_version"]=Str(maa,"version");
             stage="bridge";
             var gui=Connected(!inspect,true);
@@ -162,7 +162,7 @@ internal static partial class Cli
             }
             if (Str(device,"game")!="installed") return Finish(Problem("GAME_MISSING","未确认指定客户端已安装","game","setup"));
             stage="connection";
-            bool enhance=Flag(device,"keep_alive");
+            bool enhance=Str(device,"provider")=="mumu" && Flag(device,"keep_alive",true);
             bool matched=DeviceMatches(device,gui) && !Flag(gui,"auto_detect") && !Flag(gui,"detect_once")
                 && (!enhance || (Flag(gui["mumu_capture"],"preset_active") && Flag(gui["mumu_capture"],"enabled") &&
                     Str(gui["mumu_capture"],"touch_mode")=="MumuExtras"));
@@ -178,7 +178,33 @@ internal static partial class Cli
                     ["expected_client"]=Str(gui,"client"),["expected_detect"]=Flag(gui,"detect_once"),
                     ["expected_always"]=Flag(gui,"auto_detect"),["replace"]=Flag(p,"replace"),["enhance"]=enhance };
                 foreach(string k in new[]{"root","address","adb","client"}) request[k]=device[k]?.DeepClone();
-                Rpc("bind_connection",request,30);
+                // First enablement displays MAA's own modal notice. Keep the
+                // in-host setup busy and tell MCP what the user may need to do.
+                bool notice=enhance && !Flag(gui["mumu_capture"],"enabled");
+                if (notice && InMaaHost && setup)
+                    lock(OperationGate)
+                        if (SettingUp)
+                        {
+                            var pending=SetupStatus!.DeepClone().AsObject();
+                            pending["stage"]="connection";
+                            pending["requires_user"]=true;
+                            pending["next_action"]="check_maa_dialog";
+                            pending["message"]="如 MAA 弹出 MuMu 增强说明，请阅读并确认。准备工作会自动继续。";
+                            SetupStatus=pending;
+                        }
+                try { Rpc("bind_connection",request,notice ? 115 : 30); }
+                catch(TimeoutException)
+                {
+                    return Finish(Problem("RECEIPT_UNKNOWN","请在 MAA 中核对提示及当前连接，未重复绑定",stage,"verify",true));
+                }
+                finally
+                {
+                    if (notice && InMaaHost && setup)
+                        lock(OperationGate)
+                            if (SettingUp && Str(SetupStatus,"next_action")=="check_maa_dialog")
+                                SetupStatus=new Obj { ["ok"]=true,["state"]="preparing",["id"]=Str(SetupStatus,"id"),
+                                    ["next_action"]="check_status" };
+                }
             }
             var bound=Connected();
             if (!DeviceMatches(device,bound) || Int(gui,"pid")!=Int(bound,"pid") || Str(gui,"profile")!=Str(bound,"profile")

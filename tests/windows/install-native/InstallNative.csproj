@@ -8,6 +8,6 @@
     <CliSource>../../../maa-arknights-assistant/cli</CliSource>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="$(CliSource)/Installation*.cs;$(CliSource)/ProvisionMaa.cs;$(CliSource)/ProvisionLocations.cs;$(CliSource)/Registration.cs" />
+    <Compile Include="$(CliSource)/Installation*.cs;$(CliSource)/ProvisionMaa.cs;$(CliSource)/ProvisionLocations.cs;$(CliSource)/ProvisionPrivateMaa.cs;$(CliSource)/Registration.cs" />
   </ItemGroup>
 </Project>

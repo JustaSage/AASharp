@@ -8,7 +8,8 @@ internal static partial class Cli
 {
     static string LocalPrograms => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
     static NativeInstall Distribution => new(Path.Combine(LocalPrograms, "AASharp"), Home,
-        Registry.CurrentUser, Environment.GetFolderPath(Environment.SpecialFolder.Programs),notifyEnvironment:true);
+        Registry.CurrentUser, Environment.GetFolderPath(Environment.SpecialFolder.Programs),notifyEnvironment:true,
+        stateDirectory:Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AASharp","state"));
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("SingleFile","IL3000",
         Justification="Local upgrades require the empty assembly location of a single-file publish.")]
     static Obj InstallAssistant(Obj p)
@@ -47,7 +48,7 @@ internal static partial class Cli
 
     // Only a desktop installation may explicitly opt into user PATH registration.
     sealed partial class NativeInstall(string root, string home, RegistryKey? hive = null, string? startMenu = null,
-        bool notifyEnvironment = false)
+        bool notifyEnvironment = false, string? stateDirectory = null)
     {
         const string Skill = "maa-arknights-assistant";
         const long MaxBinary = 256 * 1024 * 1024;

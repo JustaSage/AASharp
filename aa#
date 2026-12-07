@@ -1,3 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: CC0-1.0
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) exec "$(dirname "$0")/dist/win-x64/aa#.exe" "$@" ;;
+esac
 exec python3 -B "$(dirname "$0")/maa-arknights-assistant/scripts/maa_agent.py" "$@"

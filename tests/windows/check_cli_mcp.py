@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Exercise the native MCP transport against an isolated mailbox, never a real GUI.
 
+Publish with -p:AASharpFixture=true first.
 Usage: py -3 -B tests/windows/check_cli_mcp.py <published-aa#.exe>
 """
 import base64
@@ -14,7 +15,6 @@ import sys
 import tempfile
 import threading
 import time
-import winreg
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -25,21 +25,13 @@ PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY4
 NS = "io.modelcontextprotocol/"
 
 
-def expected_dir(root):
-    # Match the production client's registration check without writing to HKCU.
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
-            path = winreg.QueryValueEx(k, "MAA_SKILL_APP_PATH")[0]
-        return str(Path(path).parent)
-    except FileNotFoundError:
-        return str(root / "gui")
-
-
 class Client:
     def __init__(self, exe, root):
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("MAA_", "AASHARP_", "PYTHON"))}
         env.update(MAA_BRIDGE_DIR=str(root), PATH=str(Path(os.environ["SystemRoot"]) / "System32"),
                    DOTNET_BUNDLE_EXTRACT_BASE_DIR=str(root / "runtime"))
+        bundle = json.loads(subprocess.check_output([str(exe), "--bundle-info"], cwd=root, env=env, timeout=20))
+        assert bundle.get("fixture"), "Publish with -p:AASharpFixture=true for mock mailboxes"
         config = json.loads(subprocess.check_output([str(exe), "mcp", "--config"], cwd=root, env=env, timeout=20))
         entry = config["mcpServers"]["maa-gui"]
         assert Path(entry["command"]) == exe and entry["args"] == ["mcp"]
@@ -169,7 +161,7 @@ def check(exe, root):
         # Verify the only image block comes from the bridge, not a host file reference.
         c.call(20, "screenshot")
         identity = dict(pid=1919, client="Official", address="127.0.0.1:19999")
-        respond(root, "status", platform="windows", connection="adb", idle=True, maa_dir=expected_dir(root), **identity)
+        respond(root, "status", platform="windows", connection="adb", idle=True, maa_dir=str(root / "gui"), **identity)
         respond(root, "capture_frame", png=PNG, width=1, height=1, **identity)
         result = c.receive(20)["result"]
         assert result["content"][1] == {"type":"image", "mimeType":"image/png", "data":PNG}

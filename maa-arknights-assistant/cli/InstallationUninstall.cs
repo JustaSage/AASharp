@@ -39,7 +39,7 @@ internal static partial class Cli
                 start.ArgumentList.Add(token);
                 using var worker=Process.Start(start) ?? throw new IOException("无法启动卸载助手");
                 return new Obj { ["ok"]=true, ["state"]="uninstall_pending", ["code"]="OK", ["quiet"]=quiet,
-                    ["message"]="将在当前程序退出后移除 AA#，保留游戏、MAA、模拟器和用户数据。" };
+                    ["message"]="将在退出后移除 AA# 和专用 MAA，保留个人数据及独立安装的 MAA。" };
             }
             catch
             {
@@ -79,6 +79,24 @@ internal static partial class Cli
             }
         }
 
+        // Preserve receipts and screenshots without letting the next installation
+        // resume a previous setup or use stale emulator bindings.
+        bool ArchiveState()
+        {
+            if (stateDirectory==null || !Directory.Exists(stateDirectory)) return true;
+            try
+            {
+                var saved=Path.Combine(root,"backups","state-"+Guid.NewGuid().ToString("N"));
+                if (!IsRegularLocal(saved) || !IsRegularLocal(stateDirectory) ||
+                    !SamePath(Path.GetFileName(stateDirectory),"state") ||
+                    !SamePath(Path.GetFileName(Path.GetDirectoryName(stateDirectory)!)!,"AASharp")) return false;
+                Directory.CreateDirectory(Path.GetDirectoryName(saved)!);
+                Directory.Move(stateDirectory,saved);
+                return true;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        }
+
         public Obj Uninstall(Obj p,Obj? request=null)
         {
             if (p.Any(kv=>kv.Key!="quiet" || kv.Value?.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False)))
@@ -113,6 +131,9 @@ internal static partial class Cli
                     try { using var handle=File.Open(path,FileMode.Open,FileAccess.ReadWrite,FileShare.None); }
                     catch (IOException) { return InstallFailure("BINARY_BUSY","AA# 仍在使用，请关闭活动客户端"); }
                 }
+                if (File.Exists(Path.Combine(root,".maa-install.claim")))
+                    return InstallFailure("MAA_INSTALL_BUSY","AA# 正在准备专用 MAA，请稍后再卸载");
+                if (!RemovePrivateMaa(root)) preserved.Add("private_maa");
                 if (hive != null)
                 {
                     if (Flag(active,"legacy_command") && File.Exists(LegacyCommand))
@@ -150,11 +171,14 @@ internal static partial class Cli
                 EmptyFolder(Path.Combine(root,"versions"));
                 File.Delete(Pointer);
             }
+            if (!ArchiveState()) preserved.Add("state");
             string gateFile=Path.Combine(root,"install.lock");
             if (IsRegularLocal(gateFile) && File.Exists(gateFile) && new FileInfo(gateFile).Length==0) File.Delete(gateFile);
             EmptyFolder(root);
             return new Obj { ["ok"]=true, ["state"]="uninstalled", ["code"]="OK", ["preserved"]=preserved,
-                ["message"]="已卸载当前用户的 AA#。保留 MAA、模拟器、游戏、配置和独立安装的健康监测服务。" };
+                ["message"]=preserved.Any(item=>item?.ToString()=="private_maa")
+                    ? "已卸载 AA#。专用 MAA 文件被占用或无法核验，已保留。"
+                    : "已卸载 AA# 并清理专用 MAA，保留个人数据及独立安装的 MAA。" };
         }
     }
 }

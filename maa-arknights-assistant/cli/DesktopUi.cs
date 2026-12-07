@@ -23,7 +23,7 @@ internal static partial class Cli
         if (!quiet)
         {
             PrepareWindow();
-            if (F.MessageBox.Show("Remove AA# from this Windows account?\nMAA, games, emulators and user data will be kept.",
+            if (F.MessageBox.Show("Remove AA# and its private copy of MAA?\nPersonal files and separate MAA installations will be kept.",
                 "Uninstall AA#",F.MessageBoxButtons.YesNo,F.MessageBoxIcon.Question)!=F.DialogResult.Yes) return 1;
         }
         Obj result;
@@ -33,6 +33,26 @@ internal static partial class Cli
             F.MessageBox.Show("Could not remove AA#. Exit MAA after active tasks finish, then try again.",
                 "Uninstall AA#",F.MessageBoxButtons.OK,F.MessageBoxIcon.Warning);
         return Flag(result,"ok")?0:1;
+    }
+
+    static Obj InstallPrivateMaa()
+    {
+        using var dialog=new F.Form {
+            Text="AA# Setup", Width=460, Height=145, StartPosition=F.FormStartPosition.CenterScreen,
+            FormBorderStyle=F.FormBorderStyle.FixedDialog, ControlBox=false, AutoScaleMode=F.AutoScaleMode.Dpi,
+            Padding=new F.Padding(18)
+        };
+        dialog.Controls.Add(new F.Label { Dock=F.DockStyle.Fill, AutoSize=false,
+            Text="Downloading and verifying a private copy of MAA.\nMAA will open when setup finishes." });
+        dialog.Controls.Add(new F.ProgressBar { Dock=F.DockStyle.Bottom, Style=F.ProgressBarStyle.Marquee });
+        Obj? result=null;
+        dialog.Shown+=async (_,_)=>{
+            try { result=await Task.Run(()=>EnsureMaa(true)); }
+            catch(Exception ex) { result=Failure(ex); }
+            finally { dialog.Close(); }
+        };
+        dialog.ShowDialog();
+        return result ?? Problem("CANCELLED","安装已取消");
     }
 
     static int RunDesktop(bool tray,bool installer)
@@ -62,11 +82,16 @@ internal static partial class Cli
         try
         {
             var maa=EnsureMaa(false);
+            if (!Flag(maa,"ok"))
+            {
+                if (!tray) F.MessageBox.Show(HumanFailure("setup",maa),"AA#");
+                return 1;
+            }
             if (!Flag(maa,"registered"))
             {
-                if (tray || F.MessageBox.Show("Set up the official MAA app for this Windows account? Missing files may be downloaded.",
+                if (tray || F.MessageBox.Show("Download a private copy of MAA for AA#?\nYour other MAA installations and settings will stay separate.",
                     "AA#",F.MessageBoxButtons.OKCancel,F.MessageBoxIcon.Question)!=F.DialogResult.OK) return 1;
-                maa=EnsureMaa(true);
+                maa=InstallPrivateMaa();
                 if (!Flag(maa,"registered")) {
                     F.MessageBox.Show(HumanFailure("setup",maa),"AA#");
                     return 1;
@@ -82,7 +107,7 @@ internal static partial class Cli
             var status=DesktopRequest("desktop-status",new());
             if (!Flag(status,"ok") || Str(status,"host")!="MAA")
             {
-                if (!tray) F.MessageBox.Show("Exit the older MAA and AA# apps when idle, then open AA# again.","AA#");
+                if (!tray) F.MessageBox.Show("Close the MAA window opened by AA# when idle, then reopen AA#.","AA#");
                 return 1;
             }
             if (!tray) DesktopRequest("show",new());

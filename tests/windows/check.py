@@ -1,6 +1,7 @@
 """Exercise a compiled hook against a stand-in for the public .NET GUI types."""
 import json,os,sys,time,tempfile,subprocess,uuid
 from pathlib import Path
+from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[2]
 SKILL=ROOT/'maa-arknights-assistant'
 sys.path.insert(0,str(SKILL/'scripts'))
@@ -152,6 +153,10 @@ with tempfile.TemporaryDirectory(prefix='GUI hook ') as d:
                 assert after[key]==before[key],(key,before[key],after[key])
         bind_rejected()  # Missing renderer.
         (nx/'external_renderer_ipc.dll').touch()
+        bind_rejected()  # A DLL next to adb.exe alone is not accepted by MAA.
+        sdk=root/'nx_device'/'15.0'/'shell'/'sdk'
+        sdk.mkdir(parents=True)
+        (sdk/'external_renderer_ipc.dll').touch()
         for change in (dict(replace=False),dict(expected_profile='other'),dict(expected_address=''),
                        dict(expected_client='YoStarEN'),dict(expected_adb='wrong.exe'),dict(pid=proc.pid+1),
                        dict(expected_detect=not before['detect_once']),dict(expected_always=True),
@@ -168,8 +173,10 @@ with tempfile.TemporaryDirectory(prefix='GUI hook ') as d:
             finally:
                 flag.unlink()
             before=a.rpc('status')
-        reply=a.rpc('bind_connection',**bind)
-        assert reply==dict(ok=True,pid=proc.pid,address=bind['address'],client='YoStarJP'),reply
+        request_id=uuid.uuid4()
+        with patch.object(a.uuid,"uuid4",return_value=request_id):
+            reply=a.rpc('bind_connection',**bind)
+        assert reply==dict(ok=True,id=request_id.hex,pid=proc.pid,address=bind['address'],client='YoStarJP'),reply
         before=a.rpc('status')
         assert before['client']=='YoStarJP' and before['configured_adb']==str(adb) and before['address']==bind['address']
         assert not before['auto_detect'] and not before['detect_once']

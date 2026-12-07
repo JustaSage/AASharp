@@ -1,8 +1,10 @@
 # Windows 单文件 MCP 接入
 
+Windows 0.3.0-preview.3 只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独立的 `%LOCALAPPDATA%\AASharp\state` 目录。不复用原 MAA，不复制其配置或 Profile。安装、CLI 和 MCP 均不依赖 Python。
+
 从开始菜单打开 AA#。在 MAA「设置」右侧的 **AA#** 页检查「允许本机助手通过 MCP 控制 MAA」，点击「复制接入配置」，按宿主格式导入。模型通过 MCP 使用工具，无需查找程序路径、指定安装包或运行 shell 命令。
 
-以下步骤供手动接入的用户和开发者使用。将 `$exe` 设为已核验的 AA# Windows 可执行文件的完整路径。以下命令仅打印本机 MCP 配置，不修改宿主。使用安装器生成配置时，若本机安装记录校验通过，会优先指向已经安装的程序。
+以下步骤供手动接入的用户和开发者使用。将 `$exe` 设为已核验的 AA# Windows 可执行文件的完整路径。以下命令仅打印本机 MCP 配置，不修改宿主。安装器生成的配置可能指向先前已安装的版本。导入前确认输出路径指向本次 preview.3 安装的 `aa#.exe`。
 
 ```powershell
 & $exe mcp --config
@@ -21,10 +23,10 @@
 }
 ```
 
-重新连接后，用 `tools/list` 核对 `maa_inventory`、`maa_emulators`、`maa_setup`、`maa_verify` 和现有的 `maa_wait_event`、`maa_stop`。先用 `maa_inventory` 盘点。只在用户请求安装时使用 `maa_setup`。遇到需要本人操作的结果，待完成后用 `{"resume":true}` 继续。宿主拒绝访问时停止该操作并报告，不切换执行通道重试。
+重新连接后，用 `tools/list` 核对 `maa_inventory`、`maa_emulators`、`maa_setup`、`maa_verify` 和现有的 `maa_wait_event`、`maa_stop`。先用 `maa_desktop_status` 核对本次版本、`host=MAA`、`private_maa=true`、`tab_ready=true` 和 `authorized=true`，再用 `maa_inventory` 盘点。缺少专用版标志时停止操作，检查是否仍连着旧版。只在用户请求安装时使用 `maa_setup`。遇到需要本人操作的结果，待完成后用 `{"resume":true}` 继续。宿主拒绝访问时停止该操作并报告，不切换执行通道重试。
 
 `maa_setup` 和 `maa_connect` 只在需要区分实例或客户端时指定 `index` 和 `client`。`maa_self_update` 仅检查更新，安装升级和回滚由用户在本机处理。`maa_desktop_status` 用于确认控制授权及准备进度。使用内嵌版时，`host` 为 `MAA`，`pid` 是当前 MAA 的进程号，`tab_ready` 表示第五页已加载。CLI 的 stdio 适配进程可以在任务提交后退出。`maa_screenshot` 成功时返回一个 PNG 图片块，文本和结构化结果中只保留图片元数据。升级或回滚导致可执行文件路径变化时，从新的文件再生成一次配置并重连。
 
 普通 CLI 命令默认输出英文摘要，重定向和管道也保持该格式。脚本需要机器可读结果时显式传 `--json`。原生 `mcp` 始终使用标准输入输出传递 JSON-RPC，`mcp --config` 始终打印 JSON 配置，二者均不需要 `--json` 或 Python。
 
-通过 Python 版 `mcp_server.py` 接入的宿主仍可保留已有配置。切换到原生版时替换同一个 `maa-gui` 条目，避免重复注册同名工具。
+从 Python 版 `mcp_server.py` 或旧版命令迁移时，先备份宿主配置，再替换同一个 `maa-gui` 条目，只保留一套同名工具。保留其他 MCP 服务和原有 MAA 文件。

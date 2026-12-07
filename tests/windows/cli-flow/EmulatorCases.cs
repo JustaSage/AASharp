@@ -84,6 +84,10 @@ internal static partial class Cli
         MuMuProvider ProviderFor(Obj options, Obj? pin=null) =>
             new(manager, options, null, pin, Run, Ready, Installed, Pause);
 
+        var other = new Obj { ["address"]="127.0.0.1:17000", ["adb"]=adb, ["client"]="Official" };
+        var conflict = new MuMuProvider(manager,config,other,null,Run,Ready,Installed,Pause);
+        Fails("BINDING_CONFLICT", () => conflict.Prepare(true,true,null));
+        Check(!calls.Any(c=>c.EndsWith(" launch") || c.Contains(" app ")), "changed another VM before rejecting binding");
         var provider = ProviderFor(config);
         var inventory = provider.Inventory();
         Check(!Json(inventory).Contains("PRIVATE") && Str(inventory["selected"],"state")=="stopped","private inventory or wrong status");

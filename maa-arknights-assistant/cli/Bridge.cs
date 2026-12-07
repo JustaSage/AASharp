@@ -6,8 +6,20 @@ namespace AASharp;
 internal static partial class Cli
 {
     static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-    static readonly string Dir = Path.GetFullPath(Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR") is {Length:>0} custom
-        ? custom : Path.Combine(Home,".maa-gui-bridge"));
+#if FLOW_FIXTURE || AASHARP_FIXTURE
+    const bool FixtureBuild=true;
+    static readonly string Dir=Path.GetFullPath(Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR")
+        ?? throw new InvalidOperationException("An isolated test mailbox is required."));
+#else
+    const bool FixtureBuild=false;
+    static readonly string Dir=PrivateStateDirectory();
+    static string PrivateStateDirectory()
+    {
+        string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AASharp","state");
+        Require(IsRegularLocal(path),"AA# 工作目录必须是本地独立目录");
+        return path;
+    }
+#endif
     static readonly string Job = Path.Combine(Dir,"workflow.json");
     static string BuildVersion => typeof(Cli).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "dev";
 
@@ -34,7 +46,7 @@ internal static partial class Cli
             && ResourceText("notices/MAA-AGPL-3.0.txt").Length>0 && ResourceText("notices/dotnet-LICENSE.txt").Length>0
             && ResourceText("notices/dotnet-THIRD-PARTY-NOTICES.txt").Length>0 && Docs("账号切换")["hits"] is Arr { Count:>0 },
             "AA# 内嵌资源自检失败");
-        return new() { ["ok"]=true, ["version"]=BuildVersion, ["runtime"]="dotnet-single-file", ["actions"]=Actions.Length,
+        return new() { ["ok"]=true, ["version"]=BuildVersion, ["runtime"]="dotnet-single-file", ["fixture"]=FixtureBuild, ["actions"]=Actions.Length,
             ["manual_files"]=manuals, ["bridge_sha256"]=hash, ["architecture"]=System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString() };
     }
 
@@ -48,7 +60,7 @@ internal static partial class Cli
         var data = buffer.ToArray();
         string hash = Convert.ToHexStringLower(SHA256.HashData(data));
         var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AASharp","bridge",hash);
-        Require(Path.IsPathFullyQualified(folder) && !folder.Contains(';'), "桥接缓存目录无效");
+        Require(IsRegularLocal(folder) && !folder.Contains(';'), "桥接缓存目录无效");
         Directory.CreateDirectory(folder);
         string path = Path.Combine(folder, "MaaGuiBridge.dll");
         if (!File.Exists(path))
@@ -174,40 +186,58 @@ internal static partial class Cli
         }
     }
 
-    static Obj VerifiedApp(Obj gui,string? shared)
+    static bool IsPrivateProcess(Process process,string exe)
     {
-        if (shared is not null)
+        try
         {
-            var folder=Str(gui,"maa_dir");
-            Require(Str(gui,"platform")=="windows" && Path.IsPathFullyQualified(folder)
-                && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)),
-                    Path.GetDirectoryName(shared),StringComparison.OrdinalIgnoreCase),
-                "当前桥接与用户登记的 MAA 不一致，未启动或操作另一实例");
+            using var self=Process.GetCurrentProcess();
+            return process.SessionId==self.SessionId &&
+                string.Equals(process.MainModule?.FileName,exe,StringComparison.OrdinalIgnoreCase);
         }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception
+                                  or NotSupportedException or ArgumentException) { return false; }
+    }
+
+    static Obj VerifiedApp(Obj gui,string? exe)
+    {
+        var folder=Str(gui,"maa_dir");
+        Require(exe!=null && Str(gui,"platform")=="windows" && Path.IsPathFullyQualified(folder)
+            && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)),
+                Path.GetDirectoryName(exe),StringComparison.OrdinalIgnoreCase),
+            "当前桥接不属于 AA# 专用 MAA，已停止");
+#if !FLOW_FIXTURE && !AASHARP_FIXTURE
+        using var process=Process.GetProcessById(Int(gui,"pid"));
+        Require(IsPrivateProcess(process,exe!),"MAA 进程与专用目录不符，已停止");
+#endif
         return gui;
     }
     static Obj Connected(bool launch=false,bool skipAutoRun=true)
     {
+        var exe=AppPath() ?? throw new InvalidOperationException("尚未安装 AA# 专用 MAA，请运行 aa# setup");
 #if MAA_HOST
-        if (InMaaHost) return VerifiedApp(Rpc("status",timeout:3),Environment.ProcessPath);
+        if (InMaaHost) return VerifiedApp(Rpc("status",timeout:3),exe);
 #endif
-        var shared=AppPath();
-        var exe=shared ?? Environment.GetEnvironmentVariable("MAA_GUI_EXE");
-        try { return VerifiedApp(Rpc("status",timeout:2),shared); }
-        catch (TimeoutException) when (launch && !string.IsNullOrWhiteSpace(exe)) { }
-        using var guard=FileLock(Path.Combine(Home,".maa-skill","launch.lock"));
-        Require(shared==AppPath(),"共享 MAA 路径在启动期间发生变化");
-        try { return VerifiedApp(Rpc("status",timeout:1),shared); }
+        try { return VerifiedApp(Rpc("status",timeout:2),exe); }
+        catch (TimeoutException) when (launch) { }
+        using var guard=FileLock(Path.Combine(Dir,"launch.lock"));
+        Require(exe==AppPath(),"启动时专用 MAA 发生变化");
+        try { return VerifiedApp(Rpc("status",timeout:1),exe); }
         catch (TimeoutException) { }
         Require(Path.IsPathFullyQualified(exe) && Path.GetFileName(exe).Equals("MAA.exe",StringComparison.OrdinalIgnoreCase)
-            && File.Exists(exe) && File.Exists(Path.ChangeExtension(exe,"dll")), "请登记完整的 MAA.exe");
-        using var self=Process.GetCurrentProcess();
+            && File.Exists(exe) && File.Exists(Path.ChangeExtension(exe,"dll")), "AA# 专用 MAA 组件不完整");
         foreach (var proc in Process.GetProcessesByName("MAA"))
-            using (proc) Require(proc.SessionId!=self.SessionId,"当前会话已有 MAA 进程，但桥接未响应，未启动第二个实例");
+            using (proc) Require(!IsPrivateProcess(proc,exe),"AA# 专用 MAA 正在运行，桥接未响应，未重复启动");
         var psi=new ProcessStartInfo(exe){ UseShellExecute=false, WorkingDirectory=Path.GetDirectoryName(exe)! };
         if (skipAutoRun) psi.ArgumentList.Add("--skip-startup-auto-run");
         string hooks=Environment.GetEnvironmentVariable("DOTNET_STARTUP_HOOKS") ?? "";
         psi.Environment["MAA_GUI_BRIDGE"]="1";
+        psi.Environment["MAA_BRIDGE_DIR"]=Dir;
+#if !AASHARP_FIXTURE
+        psi.Environment.Remove("MAA_GUI_EXE");
+#endif
+        psi.Environment.Remove("MAA_SKILL_APP_PATH");
+        psi.Environment.Remove("MAA_PROFILE_RESTART");
+        psi.Environment.Remove("AASHARP_CONTROL_DISABLED");
         psi.Environment["AASHARP_HOST_EXE"]=Self;
         psi.Environment["AASHARP_HOST_SHA256"]=BinaryHash(Self);
         psi.Environment.Remove("AASHARP_PROFILE_HANDOFF");

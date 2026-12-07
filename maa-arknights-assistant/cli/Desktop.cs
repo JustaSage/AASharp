@@ -88,6 +88,7 @@ internal static partial class Cli
         var result=new Obj { ["ok"]=true, ["authorized"]=AllowMcp, ["host"]=InMaaHost?"MAA":"AA#", ["pid"]=Environment.ProcessId, ["version"]=BuildVersion, ["state"]="running" };
 #if MAA_HOST
         result["tab_ready"]=hostScreen!=null;
+        result["private_maa"]=InMaaHost;
 #endif
         lock(OperationGate)
         {
@@ -193,9 +194,7 @@ internal static partial class Cli
             throw new UnauthorizedAccessException();
         if (pipe is NamedPipeClientStream && Path.GetFileName(path).Equals("MAA.exe",StringComparison.OrdinalIgnoreCase))
         {
-            var target=Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR")!=null
-                ? Environment.GetEnvironmentVariable("MAA_GUI_EXE") : null;
-            target??=AppPath();
+            var target=AppPath();
             if (target!=null && string.Equals(path,Path.GetFullPath(target),StringComparison.OrdinalIgnoreCase)) return;
             throw new UnauthorizedAccessException();
         }

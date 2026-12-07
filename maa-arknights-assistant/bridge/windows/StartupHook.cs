@@ -39,6 +39,7 @@ public static class StartupHook
         HandoffToken=Consume("AASHARP_PROFILE_HANDOFF");
         _ = WaitForGui();
     }
+    static bool mailboxAccepted;
     static async Task WaitForGui()
     {
         try {
@@ -56,6 +57,7 @@ public static class StartupHook
             throw new TimeoutException("MAA GUI startup timed out");
         }
         catch (Exception e) {
+            if (!mailboxAccepted && (hostExe!=null || hostHash!=null)) return;
             try {
                 Directory.CreateDirectory(Root);
                 var error=e.GetBaseException();
@@ -71,6 +73,10 @@ public static class StartupHook
     static double Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
     static async Task Serve()
     {
+        bool hosted=hostExe!=null || hostHash!=null;
+        if (hosted && (hostExe==null || hostHash==null)) return;
+        if (!AASharp.Cli.AcceptMailbox(Root,hosted)) return;
+        mailboxAccepted=true;
         Directory.CreateDirectory(Root);
         using var mutex = await Gui.OpenMailbox(Path.Combine(Root, "windows.lock"),profileRestart);
         _ = AttachLabelsWhenReady();

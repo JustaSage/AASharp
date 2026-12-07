@@ -246,6 +246,19 @@ internal static partial class Cli
         {
             var rows = Rows();
             var selected = Choose(rows);
+            // An explicit index must not launch a different VM before the
+            // later connection binding check can refuse an unapproved switch.
+            if (launch && !Flag(request,"replace") && gui!=null &&
+                (Str(gui,"address")!="" || Str(gui,"adb")!="") &&
+                (request.ContainsKey("index") || request.ContainsKey("manager") || request.ContainsKey("client")))
+            {
+                var bound=pin ?? DevicePin(gui);
+                bool same=selected!=null && (bound!=null
+                    ? SameInstance(selected,bound) && EqualPath(Str(bound,"manager"),manager) && DeviceMatches(bound,gui)
+                    : Str(gui,"address")!="" && Str(selected,"address")==Str(gui,"address"));
+                if (!same || !EqualPath(Str(gui,"adb"),adb) || Str(request,"client",Str(gui,"client"))!=Str(gui,"client"))
+                    throw new EmulatorError("BINDING_CONFLICT","所选实例与已有连接不符，未启动或安装游戏");
+            }
             if (request["expected_created"] != null &&
                 (selected == null || Str(selected, "created") != Str(request, "expected_created")))
                 throw new EmulatorError("TARGET_CHANGED", "原来的 MuMu 实例已变化，未启动或创建实例");

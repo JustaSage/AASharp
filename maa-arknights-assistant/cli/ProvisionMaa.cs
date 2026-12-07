@@ -60,7 +60,7 @@ internal static partial class Cli
         return file.Exists && file.Length > 0 && IsRegularLocal(file.FullName);
     });
 
-    static void UnpackMaa(Stream archive, string folder)
+    static string[] UnpackMaa(Stream archive, string folder)
     {
         archive.Position = 0;
         using var zip = new ZipArchive(archive, ZipArchiveMode.Read, leaveOpen:true);
@@ -69,38 +69,58 @@ internal static partial class Cli
         long expanded = zip.Entries.Sum(e => e.Length);
         if (new DriveInfo(Path.GetPathRoot(folder)!).AvailableFreeSpace - 64 * 1024 * 1024 < expanded)
             throw new IOException("安装 MAA 的磁盘可用空间不足");
+        var files=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in zip.Entries)
         {
             string name = entry.FullName.Replace('\\','/');
-            if (name.Contains(':') || name.StartsWith('/') || name.Split('/').Contains("..") ||
-                ((entry.ExternalAttributes >> 16) & 0xf000) == 0xa000)
+            bool directory=name.EndsWith('/');
+            if (!SafePrivateName(directory ? name[..^1] : name) || (!directory && !files.Add(name)) ||
+                ((entry.ExternalAttributes >> 16) & 0xf000) == 0xa000 || (entry.ExternalAttributes & 0x400)!=0)
                 throw new InvalidDataException("安装包包含不安全的路径");
         }
         zip.ExtractToDirectory(folder, overwriteFiles:false);
         if (!CompleteMaa(folder)) throw new InvalidDataException("MAA 安装包缺少完整组件");
+        return files.ToArray();
     }
 
     static Obj EnsureMaa(bool install) => EnsureMaa(install, null);
-    static Obj EnsureMaa(bool install, string? archive)
+    static Obj EnsureMaa(bool install,string? archive) =>
+        ProvisionPrivateMaa(Path.GetDirectoryName(PrivateMaaExe)!,install,archive);
+
+    static FileStream? ClaimPrivateMaa(string root)
+    {
+        string file=Path.Combine(root,".maa-install.claim");
+        try
+        {
+            // A concurrent setup must not download or extract a second copy. An
+            // existing file is never opened, replaced or removed by this call.
+            return new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None,1,FileOptions.DeleteOnClose);
+        }
+        catch (IOException e) when ((e.HResult&0xffff) is 32 or 80 or 183) { return null; }
+    }
+
+    static Obj ProvisionPrivateMaa(string dest,bool install,string? archive)
     {
         try
         {
-            var existing = FindMaa();
-            if (!Flag(existing,"ok") || Str(existing,"state") != "missing")
-                return install && Flag(existing,"ok") ? RegisterMaa(existing) : existing;
-            if (!install) return existing;
+            var existing = InspectPrivateMaa(dest);
+            if (!install || !Flag(existing,"ok") || Str(existing,"state") != "missing") return existing;
 
             string arch = WindowsArch;
             if (arch == "") return InstallFailure("UNSUPPORTED_ARCH", "当前架构没有验证过的 MAA 完整包");
             var asset = MaaAsset(arch);
-            string dest = Path.Combine(LocalPrograms,"MAA");
+            string root = Path.GetDirectoryName(dest)!;
             Require(IsRegularLocal(dest), "MAA 安装目录包含目录链接或无效路径");
             if (Path.Exists(dest)) return InstallFailure("MAA_DESTINATION_OCCUPIED", "MAA 目标已被占用，已保留原目录");
-            Directory.CreateDirectory(LocalPrograms);
+            Directory.CreateDirectory(root);
+            using var claim=ClaimPrivateMaa(root);
+            if (claim==null) return InstallFailure("MAA_INSTALL_BUSY","AA# 专用 MAA 已有安装请求，未重复下载");
+            string pointer=Path.Combine(root,"current.json");
+            string? prior=File.Exists(pointer) ? BinaryHash(pointer) : null;
             if (new DriveInfo(Path.GetPathRoot(dest)!).AvailableFreeSpace < asset.Size)
                 return InstallFailure("INSUFFICIENT_SPACE", "下载 MAA 的磁盘空间不足");
 
-            var stage = Directory.CreateDirectory(Path.Combine(LocalPrograms,".maa-stage-" + Guid.NewGuid().ToString("N")));
+            var stage = Directory.CreateDirectory(Path.Combine(root,".maa-stage-" + Guid.NewGuid().ToString("N")));
             try
             {
                 string folder = Path.Combine(stage.FullName,"app");
@@ -117,11 +137,17 @@ internal static partial class Cli
                         var url = new Uri($"{MaaReleaseRoot}/{SupportedMaa}/MAA-{SupportedMaa}-win-{arch}.zip");
                         DownloadVerified(url,copy,asset.Size,asset.Hash);
                     }
-                    UnpackMaa(copy,folder);
+                    var files=UnpackMaa(copy,folder);
+                    var info=FileVersionInfo.GetVersionInfo(Path.Combine(folder,"MAA.exe"));
+                    if (info.ProductName!="MAA" || "v"+(info.ProductVersion??"").Split('+')[0].TrimStart('v')!=SupportedMaa)
+                        throw new InvalidDataException("专用 MAA 版本与官方校验包不符");
+                    RecordPrivateMaa(folder,dest,files);
                 }
-                // An unregistered portable GUI may have appeared while downloading.
-                var current = FindMaa();
-                if (Str(current,"state") != "missing" || !Flag(current,"ok") || Path.Exists(dest))
+                // Never import settings or adopt a directory which appeared during extraction.
+                using var gate=FileLock(Path.Combine(root,"install.lock"));
+                var current = InspectPrivateMaa(dest);
+                if (Str(current,"state") != "missing" || !Flag(current,"ok") || Path.Exists(dest) ||
+                    prior!=(File.Exists(pointer) ? BinaryHash(pointer) : null))
                     return InstallFailure("MAA_TARGET_CHANGED","已有 MAA 或登记发生变化，保留现场并重新盘点");
                 for (int attempt = 0;; attempt++)
                 {
@@ -129,10 +155,9 @@ internal static partial class Cli
                     catch (IOException e) when (attempt < 3 && (e.HResult & 0xffff) is 32 or 33 && !Path.Exists(dest))
                     { Thread.Sleep(150 << attempt); }
                 }
-                var result = RegisteredCandidate(Path.Combine(dest,"MAA.exe"), "installed", false);
-                if (!Flag(result,"ok")) return result;
-                result["sha256"] = asset.Hash;
-                return RegisterMaa(result);
+                var result = InspectPrivateMaa(dest);
+                if (Flag(result,"registered")) result["state"]="installed";
+                return result;
             }
             finally
             {

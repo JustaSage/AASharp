@@ -6,9 +6,21 @@ internal static partial class Cli
     static string? launcherHash;
     static Mutex? hostLease;
     static IDisposable? healthLease;
+    // Validate before the hook opens any mailbox, including on Profile restarts.
+    internal static bool AcceptMailbox(string folder,bool hosted)
+    {
+        if (!IsRegularLocal(folder)) return false;
+        bool usePrivate=string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)),Dir,
+            StringComparison.OrdinalIgnoreCase);
+        if (!hosted) return !usePrivate;
+        return usePrivate && AppPath() is string exe &&
+            string.Equals(Environment.ProcessPath,exe,StringComparison.OrdinalIgnoreCase);
+    }
+
     internal static void PrepareHostRestart(ProcessStartInfo start)
     {
         if (!InMaaHost) return;
+        start.Environment["MAA_BRIDGE_DIR"]=Dir;
         if (!AllowMcp) start.Environment["AASHARP_CONTROL_DISABLED"]="1";
         start.Environment["AASHARP_HOST_EXE"]=HostLauncher;
         start.Environment["AASHARP_HOST_SHA256"]=launcherHash;
