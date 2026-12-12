@@ -6,24 +6,7 @@ import sys
 from maa_app_path import get_app_path, register_app_path, validate_app_path
 
 
-def _live_app():
-    import maa_agent as agent
-    if not agent.DIR.is_dir():
-        return None
-    try:
-        s = agent.rpc("status", timeout=1.2)
-    except (OSError, ValueError):
-        return None
-    raw = s.get("maa_dir")
-    if type(s.get("pid")) is not int or s["pid"] <= 0 or not isinstance(raw, str) or not Path(raw).is_absolute():
-        return None
-    folder = Path(raw).resolve()
-    if sys.platform == "darwin" and s.get("platform") == "macos" and folder.parts[-2:] == ("Contents", "Resources"):
-        return folder.parent.parent
-    return None
-
-
-def bind_for_install(app=None, *, current=get_app_path, register=register_app_path, probe=_live_app, running=None):
+def bind_for_install(app=None, *, current=get_app_path, register=register_app_path, running=None):
     if app is not None:
         return register(app)
     existing = current()
@@ -53,16 +36,13 @@ def bind_for_install(app=None, *, current=get_app_path, register=register_app_pa
         # A regular MAA is a valid installation. Its executable says nothing about
         # whether a bridge is connected. Registration still checks for concurrent writers.
         return {**register(path), "source": "running_process", "bridge": "unverified"}
-    if sys.platform not in ("win32", "darwin"):
-        return {"ok": True, "state": "unsupported", "path": None}
-    path = probe()
-    if path is None:
-        return {"ok": True, "state": "pending_gui", "path": None}
-    # The registry validates the executable/bundle and resolves concurrent installers.
-    return register(path)
+    return {"ok": True, "state": "unsupported", "path": None}
 
 
 if __name__ == "__main__":
+    import sys
+    if sys.platform != "win32":
+        raise SystemExit("AA# requires Windows x64 or ARM64.")
     import json
     try:
         out = bind_for_install()

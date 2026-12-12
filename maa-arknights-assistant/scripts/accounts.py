@@ -331,122 +331,11 @@ ConvertTo-Json -InputObject $resp -Depth 8 -Compress
 """
 
 
-# macOS Vision works offline. The same MAA template names and ROIs are used
-# on both hosts. No screenshots or OCR text are sent to an external service.
-_MAC_VISION = r"""
-import Foundation
-import Vision
-import ImageIO
-import CoreGraphics
-struct Finder: Decodable { let file:String; let name:String; let roi:[Int] }
-func readImage(_ path:String) -> CGImage? {
-    guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath:path) as CFURL,nil) else { return nil }
-    return CGImageSourceCreateImageAtIndex(src,0,nil)
-}
-func gray(_ img:CGImage,_ w:Int,_ h:Int) -> [UInt8] {
-    var bytes = [UInt8](repeating:0,count:w*h)
-    bytes.withUnsafeMutableBytes { buf in
-        guard let g = CGContext(data:buf.baseAddress,width:w,height:h,bitsPerComponent:8,bytesPerRow:w,
-                                space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue)
-            else { return }
-        g.interpolationQuality = .medium
-        g.draw(img,in:CGRect(x:0,y:0,width:w,height:h))
-    }
-    return bytes
-}
-func find(_ screen:[UInt8], _ f:Finder) -> [Int] {
-    guard let img=readImage(f.file) else { return [] }
-    let w=img.width, h=img.height, roi=f.roi
-    guard w>=6 && h>=6 && w<=roi[2] && h<=roi[3] else { return [] }
-    let tpl=gray(img,w,h), n=Double(w*h)
-    var sm=0.0,s2=0.0
-    for t in tpl { sm+=Double(t); s2+=Double(t)*Double(t) }
-    let vt=s2-sm*sm/n
-    guard vt>=16*n else { return [] }
-    var found=[Int]()
-    for y in roi[1]...(roi[1]+roi[3]-h) {
-        for x in roi[0]...(roi[0]+roi[2]-w) {
-            var sum=0.0,sq=0.0,prod=0.0
-            for i in 0..<h {
-                for j in 0..<w {
-                    let v=Double(screen[(y+i)*1280+x+j])
-                    sum+=v; sq+=v*v; prod+=Double(tpl[i*w+j])*v
-                }
-            }
-            let variance=sq-sum*sum/n
-            if variance<16*n || (prod-sum*sm/n)/sqrt(variance*vt)<0.90 { continue }
-            let cy=y+h/2
-            if !stride(from:1,to:found.count,by:2).contains(where:{abs(cy-found[$0])<h/2}) {
-                found += [x+w/2,cy]
-            }
-        }
-    }
-    return found
-}
-let env=ProcessInfo.processInfo.environment
-guard let image=readImage(env["MAA_VIEW"] ?? "") else { exit(1) }
-let files=try JSONDecoder().decode([Finder].self,from:Data((env["MAA_TEMPLATES"] ?? "[]").utf8))
-let screen=gray(image,1280,720)
-var hits=[String:[Int]]()
-for f in files { hits[f.name]=find(screen,f) }
-let req=VNRecognizeTextRequest()
-req.recognitionLevel = .accurate
-req.usesLanguageCorrection = false
-req.recognitionLanguages = [env["MAA_LANG"] ?? "zh-Hans","en-US"]
-var lines=[[String:Any]](),failed=false
-do {
-    try VNImageRequestHandler(cgImage:image,options:[:]).perform([req])
-    for obs in req.results ?? [] {
-        guard let t=obs.topCandidates(1).first, t.confidence>=0.5 else { continue }
-        let box=obs.boundingBox
-        let x=Int(box.midX*Double(image.width)),y=Int((1.0-box.midY)*Double(image.height))
-        let word:[String:Any]=["x":x,"y":y,"text":t.string]
-        lines.append(["words":[word]])
-    }
-} catch { failed=true }
-// On a small SDK panel the detector may combine or omit adjacent rows.
-// Re-read each row separately at double scale, excluding the action icons.
-let marks=hits["AccountManagerTrashButton"] ?? hits["AccountManagerTrashButtonBili"] ?? []
-let isBili=hits["AccountManagerTrashButtonBili"] != nil
-for i in stride(from:0,to:marks.count,by:2) {
-    let cx=marks[i], cy=marks[i+1]
-    let left=isBili ? 375 : 392
-    let sx=Double(image.width)/1280, sy=Double(image.height)/720
-    let clip=CGRect(x:Double(left)*sx,y:Double(cy-21)*sy,width:Double(cx-left-18)*sx,height:42*sy)
-    guard let crop=image.cropping(to:clip) else { continue }
-    let w=crop.width*2,h=crop.height*2
-    guard let ctx=CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:0,
-                   space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { continue }
-    ctx.interpolationQuality = .high
-    ctx.draw(crop,in:CGRect(x:0,y:0,width:w,height:h))
-    guard let expanded=ctx.makeImage() else {continue}
-    let row=VNRecognizeTextRequest()
-    row.recognitionLevel = .accurate
-    row.usesLanguageCorrection = false
-    row.recognitionLanguages = isBili ? req.recognitionLanguages : ["en-US"]
-    do {
-        try VNImageRequestHandler(cgImage:expanded,options:[:]).perform([row])
-        for obs in row.results ?? [] {
-            guard let value=obs.topCandidates(1).first, value.confidence>=0.5 else {continue}
-            let x=Int(clip.minX+obs.boundingBox.midX*clip.width)
-            let y=Int(clip.minY+(1-obs.boundingBox.midY)*clip.height)
-            let word:[String:Any]=["x":x,"y":y,"text":value.string]
-            lines.append(["words":[word]])
-        }
-    } catch {continue}
-}
-let out:[String:Any]=["hits":hits,"lines":lines,"ocr_error":failed]
-FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject:out))
-"""
-
-
 def _templates(maa_dir, client):
     if not maa_dir:
         return []
     directory = Path(maa_dir)
-    choices = [directory / "resource", directory / "Contents/Resources/resource",
-               directory / "Contents/Resources/maa/resource", directory / "Contents/MacOS/resource", directory]
+    choices = [directory / "resource", directory]
     root = next((d for d in choices if (d / "template").is_dir()), choices[0])
     base = root / "template/WakeUp/AccountManager"
     regional = root / "global" / client / "resource/template/WakeUp/AccountManager"
@@ -495,7 +384,7 @@ def _templates(maa_dir, client):
 
 
 def _vision(png, maa_dir, client):
-    if os.name != "nt" and sys.platform != "darwin":
+    if os.name != "nt":
         return {}
     width, height = struct.unpack(">II", png[16:24])
     if not height or abs(width / height - 16 / 9) > .04:
@@ -505,19 +394,6 @@ def _vision(png, maa_dir, client):
         path.write_bytes(png)
         env = dict(os.environ, MAA_VIEW=str(path), MAA_VISION_CLIENT=client,
                    MAA_TEMPLATES=json.dumps(_templates(maa_dir, client)))
-        if sys.platform == "darwin":
-            env["MAA_LANG"] = {"txwy": "zh-Hant", "YoStarKR": "ko-KR"}.get(client, "zh-Hans")
-            helper = Path(__file__).resolve().parents[1] / "bridge/macos/MAAVision"
-            if platform.machine() == "arm64" and helper.is_file() and os.access(helper, os.X_OK):
-                res = subprocess.run([str(helper)], stdin=subprocess.DEVNULL, env=env, capture_output=True, timeout=35)
-            else:
-                res = subprocess.run(["/usr/bin/xcrun", "swift", "-O", "-"],
-                                     input=_MAC_VISION.encode("utf-8"), env=env, capture_output=True, timeout=45)
-            if res.returncode:
-                return {"blocked": "无法启动 macOS Vision，请核对 MAAVision 或本机 Swift 工具链"}
-            data = json.loads(res.stdout.decode("utf-8"))
-            data["platform"] = "macOS"
-            return _visual_page(data, client, width, height)
         command = base64.b64encode(_WINDOWS_VISION.encode("utf-16le")).decode("ascii")
         exe = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
         res = subprocess.run([str(exe), "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", command],

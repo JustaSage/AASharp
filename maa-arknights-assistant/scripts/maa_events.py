@@ -20,7 +20,7 @@ _TASKS = {"StartUp", "Fight", "Mall", "Infrast", "Recruit", "Award", "Roguelike"
           "UserDataUpdate", "Copilot", "Reclamation", "Depot", "Custom"}
 _CODES = {"bridge", "authorization", "verification", "account", "permission", "version",
           "resolution", "screenshot", "touch", "stage", "sanity", "maintenance", "config",
-          "connection", "incomplete", "hazards", "active", "playcover"}
+          "connection", "incomplete", "hazards", "active"}
 _ID = re.compile(r"[0-9a-f]{32}")
 _MAX_ID = 2**63 - 1
 

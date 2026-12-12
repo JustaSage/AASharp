@@ -17,7 +17,6 @@ _TTL = 24 * 3600       # MAA may not have checked again since this observation.
 _ACTIVE_TTL = 600     # An interrupted updater cannot indefinitely block submissions.
 _WIN = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})\]"
                   r"\[(?:INF|WRN|ERR|FTL|DBG)\]\[(\w+)\] *<\d+> (.*)$")
-_MAC = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\]\[(info|trace|error)\](.*)$")
 _VERSION = r'"?v?\d+\.\d+\.\d+(?:[-+.][A-Za-z0-9.\-]+)*"?'
 # Scope invalidation only. Neither an HTTP 200 nor 304 proves the local install is current.
 _HTTP = re.compile(r"HTTP: \w+ GET https://([^/:?# ]+)(/[^? #]*)(?:[? ][^\n]*)?$", re.I)
@@ -92,26 +91,12 @@ def _win_result(source, msg):
                     return "program", "unknown"
 
 
-def _mac_result(level, msg):
-    # MaaMacGui MAAViewModel.loadResource(channel:) -> FileLogger. Its separate
-    # Sparkle binary updater does not write a comparison result to this GUI log.
-    if level == "trace" and msg.startswith(("内置资源版本：", "外部资源版本：", "내장 리소스 버전:", "외부 리소스 버전:")):
-        return "resources", "unknown"
-    if level == "info":
-        if msg in ("资源已是最新版本", "리소스가 최신 버전입니다."):
-            return "resources", "latest"
-        if msg.startswith(("发现新资源版本：", "새로운 리소스 버전 발견:")):
-            return "resources", "available"
-    if level == "error" and msg.startswith(("无法检查资源更新:", "리소스 업데이트를 확인할 수 없습니다:")):
-        return "resources", "failed"
-
-
 def _empty():
     return {k: ["unknown", 0] for k in _KINDS}
 
 
 def _parse(data, platform, state):
-    rx, classify = (_WIN, _win_result) if platform == "windows" else (_MAC, _mac_result)
+    rx, classify = _WIN, _win_result
     for raw in data.split(b"\n"):
         if len(raw) > 8192:
             continue
@@ -221,8 +206,6 @@ def check_updates(snapshot, cache_dir=None, *, now=None):
         if not isinstance(base, str) or not Path(base).is_absolute():
             return unknown
         log = Path(base) / "debug/gui.log"
-    elif platform == "macos":
-        log = Path.home() / "Library/Containers/com.hguandl.MeoAsstMac/Data/Library/Application Support/debug/gui.log"
     else:
         return unknown
     try:

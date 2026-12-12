@@ -132,13 +132,10 @@ class Monitor:
         if now < self.next_poll or not self.root.is_dir():
             return
         # Do not create a mailbox or launch the GUI on a machine with no bridge.
-        if sys.platform != "darwin" and not (self.root/"windows.lock").exists() and self.lease is None:
+        if not (self.root/"windows.lock").exists() and self.lease is None:
             return
         self.next_poll = now + 2
-        # The native Mac bridge has no startup lock marker. Probe it once
-        # before creating any persistent observer file in an empty directory.
-        probe = sys.platform == "darwin" and self.lease is None and not (self.root/"monitor.lock").exists()
-        if not probe and not self._leader():
+        if not self._leader():
             return
         self._flush()
         try:
@@ -178,6 +175,9 @@ def watch_session(pid=None):
 
 
 if __name__ == "__main__":
+    import sys
+    if sys.platform != "win32":
+        raise SystemExit("AA# requires Windows x64 or ARM64.")
     import argparse
     parser=argparse.ArgumentParser(description="只读监视 MAA 并记录本地告警，Ctrl+C 结束")
     parser.add_argument("--pid",type=int,help="Windows 下随指定的 MAA 进程退出")

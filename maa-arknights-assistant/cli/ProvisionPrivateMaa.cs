@@ -9,6 +9,7 @@ internal static partial class Cli
 
     static bool SafePrivateName(string name) =>
         !name.Equals(MaaOwner,StringComparison.OrdinalIgnoreCase) && !name.Equals(MaaFiles,StringComparison.OrdinalIgnoreCase)
+        && !name.Split('/')[0].Equals(ExtensionFolder,StringComparison.OrdinalIgnoreCase)
         && !name.Contains('\\') && name.Split('/').All(part=>part.Length>0 && !part.EndsWith('.') &&
             !part.EndsWith(' ') && part.IndexOfAny(Path.GetInvalidFileNameChars())<0);
 
@@ -52,7 +53,8 @@ internal static partial class Cli
             string.Equals(Str(owner,"directory"),Path.GetFullPath(folder),StringComparison.OrdinalIgnoreCase) &&
             Str(owner,"version")==SupportedMaa && Str(owner,"arch")==WindowsArch &&
             Str(owner,"archive_sha256")==MaaAsset(WindowsArch).Hash && BinaryHash(manifest)==Str(owner,"files_sha256") &&
-            owner["core"] is Obj core && RequiredMaaFiles.All(file=>BinaryHash(Path.Combine(folder,file))==Str(core,file)),
+            owner["core"] is Obj core && RequiredMaaFiles.All(file=>BinaryHash(Path.Combine(folder,file))==Str(core,file)
+                || (file==RuntimeFile && ReadRuntime(folder,folder,Str(core,file)).Digest.Length!=0)),
             "AA# 安装的 MAA 归属记录或必要组件不匹配");
     }
 
@@ -71,7 +73,7 @@ internal static partial class Cli
 
     // Called while NativeInstall owns the per-installation lock. Move data out of
     // the activation path before deleting byte-identical distribution files only.
-    static bool RemovePrivateMaa(string root)
+    static bool RemovePrivateMaa(string root,string previousExtension="")
     {
         try
         {
@@ -85,12 +87,15 @@ internal static partial class Cli
             Require(files.All(kv=>SafePrivateName(kv.Key)),"MAA 的包文件名无效");
             // A loaded Windows executable cannot be opened for exclusive writing.
             using (File.Open(Path.Combine(folder,"MAA.exe"),FileMode.Open,FileAccess.ReadWrite,FileShare.None)) { }
+            using var removal=ChangeRuntime(folder,folder,"");
             string backups=Path.Combine(root,"backups");
             string saved=Path.Combine(backups,"MAA-"+Guid.NewGuid().ToString("N"));
             if (!IsRegularLocal(saved)) return false;
             bool created=!Directory.Exists(backups);
             Directory.CreateDirectory(backups);
             Directory.Move(folder,saved);
+            removal?.Commit(saved);
+            RemoveExtension(saved,previousExtension);
             var dirs=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var (name,_) in files)
             {

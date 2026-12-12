@@ -6,6 +6,41 @@ internal static partial class Cli
     static string? launcherHash;
     static Mutex? hostLease;
     static IDisposable? healthLease;
+    internal static (string Folder,string Exe,string Hash)? ManagedLaunch()
+    {
+#if AASHARP_FIXTURE
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR"))) return null;
+#endif
+        // Only the AA#-installed MAA and its matching immutable launcher can
+        // open the user's control endpoint. Ignore inherited launch paths.
+        if (!string.Equals(Environment.ProcessPath,PrivateMaaExe,StringComparison.OrdinalIgnoreCase)) return null;
+        string folder=Path.GetDirectoryName(PrivateMaaExe)!;
+        var active=InstalledAssistant(new());
+        string digest=Str(active,"bridge_sha256");
+        if (!Flag(active,"ok") || digest=="" || !ExtensionReady(folder,digest) ||
+            !string.Equals(typeof(StartupHook).Assembly.Location,ExtensionPath(folder,digest),StringComparison.OrdinalIgnoreCase)
+            || PackageRuntime(folder,folder).Digest!=digest || AppPath()==null) return null;
+        return (Dir,Str(active,"path"),Str(active,"sha256"));
+    }
+
+    static string AccessFile=>Path.Combine(Dir,"mcp-access.json");
+    static bool AccessEnabled()
+    {
+        try
+        {
+            return IsRegularLocal(AccessFile) && (!Path.Exists(AccessFile) ||
+                Flag(ReadObject(AccessFile,1024),"enabled"));
+        }
+        catch { return false; }
+    }
+
+    static void SaveAccess(bool enabled)
+    {
+        if (!enabled) AllowMcp=false;
+        Require(IsRegularLocal(AccessFile),"无法保存 MCP 控制选项");
+        Atomic(AccessFile,new Obj { ["enabled"]=enabled });
+        AllowMcp=enabled;
+    }
     // Validate before the hook opens any mailbox, including on Profile restarts.
     internal static bool AcceptMailbox(string folder,bool hosted)
     {
@@ -36,7 +71,7 @@ internal static partial class Cli
             HostLauncher=launcher;
             launcherHash=hash;
             InMaaHost=true;
-            AllowMcp=!StartupHook.ControlDisabled;
+            AllowMcp=!StartupHook.ControlDisabled && AccessEnabled();
             ShowDesktop=()=>_ = StartupHook.OnUi(() => {
                 var app=Type.GetType("System.Windows.Application, PresentationFramework")!.GetProperty("Current")!.GetValue(null);
                 var window=Property(app!,"MainWindow")!;

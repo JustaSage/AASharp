@@ -49,6 +49,12 @@ internal static partial class Cli
                 <Button x:Name="Stop" Content="停止任务" MinWidth="104" Height="32" HorizontalAlignment="Right" VerticalAlignment="Center" IsEnabled="False"/>
               </Grid>
               <Border Height="1" Background="#348096AD"/>
+              <StackPanel Margin="4,15,4,14">
+                <TextBlock Text="MAA 定时执行" FontSize="16" FontWeight="SemiBold"/>
+                <TextBlock x:Name="NextTimer" Margin="0,7,0,0" TextWrapping="Wrap" Opacity=".85"/>
+                <TextBlock x:Name="TimerNote" Margin="0,4,0,0" TextWrapping="Wrap" Opacity=".72" FontSize="12"/>
+              </StackPanel>
+              <Border Height="1" Background="#348096AD"/>
               <Grid Margin="4,15,4,12">
                 <StackPanel>
                   <TextBlock Text="游戏连接" FontSize="16" FontWeight="SemiBold"/>
@@ -59,7 +65,13 @@ internal static partial class Cli
                   <Button x:Name="Setup" Content="准备环境" MinWidth="104" Height="32"/>
                 </StackPanel>
               </Grid>
-              <TextBlock x:Name="Message" TextWrapping="Wrap" MinHeight="42" Margin="4,2,4,6" Opacity=".85"/>
+              <TextBlock x:Name="Message" TextWrapping="Wrap" Margin="4,2,4,6" Opacity=".85"/>
+              <Border Height="1" Background="#348096AD"/>
+              <Grid x:Name="Announcements" Margin="4,14,4,14" Visibility="Collapsed">
+                <CheckBox x:Name="HideAnnouncements" VerticalAlignment="Center" Content="启动时不再显示公告"
+                          IsChecked="{Binding DoNotShowAnnouncement, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                <Button x:Name="ShowAnnouncements" Content="查看公告" MinWidth="104" Height="32" HorizontalAlignment="Right"/>
+              </Grid>
               <Grid Margin="4,0">
                 <TextBlock VerticalAlignment="Center" Opacity=".67" Text="对话结束后，已提交的任务仍由 MAA 执行。"/>
                 <Button x:Name="Website" Content="AA# 官网 ↗" ToolTip="https://aasharp.io/" HorizontalAlignment="Right" Padding="8,4" Background="Transparent" BorderThickness="0"/>
@@ -92,7 +104,7 @@ internal static partial class Cli
         stylet.GetType("Stylet.IViewAware",true)!.GetMethod("AttachView")!.Invoke(screen,[hostPage]);
         SetElement("Access","IsChecked",AllowMcp);
         SetElement("Version","Text","v"+BuildVersion.Split('+')[0]);
-        foreach(var button in new[]{"Copy","Access","Stop","Verify","Setup","Website"})
+        foreach(var button in new[]{"Copy","Access","Stop","Verify","Setup","Website","ShowAnnouncements"})
         {
             object target=Element(button);
             var click=target.GetType().GetEvent("Click")!;
@@ -101,6 +113,7 @@ internal static partial class Cli
         }
         items.Insert(4,screen);
         hostScreen=screen;
+        BindAnnouncements();
         _=UpdatePage();
         return true;
     }
@@ -112,7 +125,10 @@ internal static partial class Cli
             try
             {
                 await CheckGuideProgress();
-                bool visible=(bool)await StartupHook.OnUi(()=>Property(hostPage!,"IsVisible") is true);
+                bool visible=(bool)await StartupHook.OnUi(()=>{
+                    BindAnnouncements();
+                    return Property(hostPage!,"IsVisible") is true;
+                });
                 if (visible)
                 {
                     var job=Current();
@@ -123,21 +139,56 @@ internal static partial class Cli
             await Task.Delay(1000);
         }
     }
+    static void RenderTimers()
+    {
+        try
+        {
+            var local=DateTime.Now;
+            var plan=DescribeSchedule(Gui.ReadTimers(),local,"unchecked");
+            if (plan["next"] is not Obj next)
+            {
+                SetElement("NextTimer","Text","还没有启用定时任务");
+                SetElement("TimerNote","Text","可在 MAA 的「设置」中设定执行时间和唤醒方式。");
+                return;
+            }
+            string When(string field)
+            {
+                var date=DateTime.ParseExact(Str(next,field),ClockFormat,CultureInfo.InvariantCulture);
+                string day=date.Date==local.Date?"今天":date.Date>local.Date?"明天":"昨天";
+                return day+date.ToString(" HH:mm",CultureInfo.InvariantCulture);
+            }
+            SetElement("NextTimer","Text",$"{When("start_at")}  ·  {Str(next,"profile")}  ·  已启用 {Int(plan,"enabled_count")} 项");
+            var notes=new List<string> { Flag(plan,"wake_enabled") ? $"计划在{When("wake_at")} 唤醒" : "未开启定时唤醒，请保持 MAA 运行" };
+            if (next["switch_at"]!=null) notes.Add($"计划在{When("switch_at")} 切换配置");
+            if (plan["warnings"]!.AsArray().Any(w=>Str(w,"code") is "DUPLICATE_TIME" or "PROFILE_TIME_COLLISION"))
+                notes.Add("时间可能冲突，请检查定时设置");
+            if (Flag(plan,"forced")) notes.Add("强制定时可能中断当前任务");
+            SetElement("TimerNote","Text",string.Join("。",notes)+"。");
+        }
+        catch
+        {
+            SetElement("NextTimer","Text","暂时无法读取定时设置");
+            SetElement("TimerNote","Text","请在 MAA 的「设置」中查看。");
+        }
+    }
     static void RenderPage(Obj job)
     {
         var state=Str(job,"state");
         bool active=ActiveStates.Contains(state);
+        bool nativeBusy=!active && Gui.HasNativeTask;
         string status=state switch {
             "queued" or "preparing"=>"正在准备","scanning" or "syncing"=>"正在核对账号",
             "switch"=>"正在切换账号","task" or "remaining" or "daily"=>"任务执行中",
             "completed"=>"上次任务已完成","failed"=>"上次任务失败，请在主页核对日志",
             "needs_attention"=>"需要确认上次执行结果","stopping"=>"正在停止","stopped"=>"已停止",_=>"空闲" };
         if (active && Int(job,"total")>0) status+=$"  ·  {Int(job,"index")} / {Int(job,"total")}";
+        if (nativeBusy) status="MAA 正在执行任务，请在主页查看";
         SetElement("Progress","Text",status);
+        RenderTimers();
         SetElement("Stop","IsEnabled",active && state!="stopping");
         SetElement("Health","Text",AllowMcp?"已在 MAA 中运行":"MCP 控制已关闭");
-        SetElement("Verify","IsEnabled",!active && !SettingUp && !inspecting);
-        SetElement("Setup","IsEnabled",!active && !SettingUp && !inspecting);
+        SetElement("Verify","IsEnabled",!active && !nativeBusy && !SettingUp && !inspecting);
+        SetElement("Setup","IsEnabled",!active && !nativeBusy && !SettingUp && !inspecting);
         Obj? setup;
         lock(OperationGate) setup=SetupStatus;
         SetElement("Setup","Content",Str(setup,"next_action")=="resume"?"继续准备":"准备环境");
@@ -155,12 +206,15 @@ internal static partial class Cli
             switch(name)
             {
                 case "Access":
-                    AllowMcp=Property(sender,"IsChecked") is true;
+                    SaveAccess(Property(sender,"IsChecked") is true);
                     if (!AllowMcp) reviewTarget=null;
-                    pageMessage=AllowMcp?"本次运行已允许本机助手控制 MAA。":"已关闭新的控制请求，正在执行的任务不受影响。";
+                    pageMessage=AllowMcp?"已允许本机助手控制 MAA。":"已关闭新的控制请求，重启后仍生效。正在执行的任务不受影响。";
                     break;
                 case "Website":
                     using (Process.Start(new ProcessStartInfo("https://aasharp.io/"){UseShellExecute=true})) { }
+                    break;
+                case "ShowAnnouncements":
+                    await Gui.ShowAnnouncements();
                     break;
                 case "Copy":
                     var config=new Obj { ["mcpServers"]=new Obj { ["maa-gui"]=new Obj { ["command"]=Self, ["args"]=new Arr("mcp") } } };

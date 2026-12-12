@@ -1,4 +1,4 @@
-// Minimal stand-in for the public WPF API, for testing the actual .NET hook on a non-Windows worker.
+// Minimal stand-in for the public WPF API for isolated Windows integration tests.
 using MaaWpfGui.Configuration.Single.MaaTask;
 using MaaWpfGui.States;
 using MaaWpfGui.Helper;
@@ -99,6 +99,14 @@ namespace MaaWpfGui.Configuration.Factory {
     public bool AlwaysAutoDetect=>false;public bool AutoDetect=>true;public bool RunDirectly {get;set;}
  }
  public class Root {
+    public object Timers {get;}=new {
+        ForceScheduledStart=false, ScheduledWakeUp=false, CustomConfig=true,
+        List=new object[]{
+            new {IsEnabled=(bool?)true, Hour=0, Minute=1, Config="夜班 / B"},
+            new {IsEnabled=(bool?)null, Hour=0, Minute=1, Config="test"},
+            new {IsEnabled=false, Hour=8, Minute=59, Config="test"}
+        }
+    };
     public TestGuideConfig Gui {get;}=new();
     public string Current{get;set;}="test";
     public Dictionary<string,Config> Configurations {get;}=new(){{"test",new Config()}};

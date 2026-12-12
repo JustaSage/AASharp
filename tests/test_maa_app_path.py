@@ -4,7 +4,6 @@ import io
 import json
 import os
 from pathlib import Path
-import plistlib
 import subprocess
 import sys
 import tempfile
@@ -27,22 +26,19 @@ class SharedPathTest(unittest.TestCase):
         self.addCleanup(patch.stop)
 
     def bundle(self, name, marker=True):
-        path = self.root / (name + ".app")
-        contents = path / "Contents"
-        (contents / "MacOS").mkdir(parents=True)
-        (contents / "Frameworks").mkdir()
-        (contents / "Frameworks/libMaaCore.dylib").touch()
-        with (contents / "Info.plist").open("wb") as f:
-            plistlib.dump({"CFBundleIdentifier": "com.hguandl.MeoAsstMac", "CFBundleExecutable": "MAA"}, f)
-        exe = contents / "MacOS/MAA"
-        exe.write_bytes(b"fixture")
-        exe.chmod(0o700)
+        folder = self.root / name
+        folder.mkdir()
         if marker:
-            (exe.parent / "MAA.debug.dylib").write_bytes(b"testing-MaaGUIBridge-marker")
+            (folder / "MAA.dll").touch()
+        path = folder / "MAA.exe"
+        path.touch()
         return path
 
     def store(self):
-        store = app.UserPathStore(home=self.root / "test user", platform="darwin")
+        store = app.UserPathStore(home=self.root / "test user", platform="win32")
+        store.record = self.root / "test user" / "value"
+        store.read = lambda: json.loads(store.record.read_text()) if store.record.exists() else None
+        store.write = lambda value: store.record.write_text(json.dumps(value))
         store.notify = mock.Mock()
         return store
 
@@ -51,7 +47,7 @@ class SharedPathTest(unittest.TestCase):
         os.environ[app.VARIABLE] = str(self.bundle("Stale"))
         self.assertIsNone(app.get_app_path(store=store))
         self.assertNotIn(app.VARIABLE, os.environ)
-        self.assertFalse(store.plist.parent.exists())
+        self.assertFalse(store.record.parent.exists())
         self.assertFalse(store.lock_dir.exists())
         unsupported = app.UserPathStore(home=self.root, platform="linux")
         self.assertIsNone(app.get_app_path(store=unsupported))
@@ -72,20 +68,17 @@ class SharedPathTest(unittest.TestCase):
         standard = self.bundle("Official MAA", marker=False)
         with self.assertRaises(ValueError):
             app.register_app_path(standard, store=store)
-        self.assertFalse(store.plist.exists())
+        self.assertFalse(store.record.exists())
         self.assertFalse(store.lock_dir.exists())
 
-    def test_mac_private_login_variable_reuse_and_stale_inheritance(self):
+    def test_windows_registration_reuse_and_stale_inheritance(self):
         store = self.store()
         path = self.bundle("Renamed 桥接版")
         self.assertEqual(app.register_app_path(path, store=store)["state"], "registered")
         self.assertEqual(app.register_app_path(path, store=store)["state"], "reused")
-        store.notify.assert_called_once_with(str(path))
-        self.assertEqual(plistlib.loads(store.plist.read_bytes())["ProgramArguments"],
-                         ["/bin/launchctl", "setenv", app.VARIABLE, str(path)])
-        if os.name != "nt":
-            self.assertEqual(store.plist.stat().st_mode & 0o777, 0o600)
-        os.environ[app.VARIABLE] = str(self.root / "wrong.app")
+        self.assertEqual(json.loads(store.record.read_text()), str(path))
+        os.environ[app.VARIABLE] = str(self.root / "wrong.exe")
+        os.environ[app.VARIABLE] = str(self.root / "wrong.exe")
         self.assertEqual(app.get_app_path(store=self.store()), path)
         self.assertEqual(os.environ[app.VARIABLE], str(path))
 
@@ -93,7 +86,7 @@ class SharedPathTest(unittest.TestCase):
         store = self.store()
         old, new = self.bundle("Old"), self.bundle("New")
         app.register_app_path(old, store=store)
-        (old / "Contents/MacOS/MAA").unlink()
+        old.unlink()
         with self.assertRaises(ValueError):
             app.get_app_path(store=store)
         for params in ({}, {"replace": str(self.root / "different")}):
@@ -105,12 +98,11 @@ class SharedPathTest(unittest.TestCase):
 
     def test_malformed_setting_is_preserved(self):
         store = self.store()
-        store.plist.parent.mkdir(parents=True)
-        store.plist.write_bytes(b'<?xml version="1.0"?><broken')
-        store.plist.chmod(0o600)
+        store.record.parent.mkdir(parents=True)
+        store.record.write_bytes(b"<broken")
         with self.assertRaises(ValueError):
             app.register_app_path(self.bundle("Working"), store=store)
-        self.assertTrue(store.plist.read_bytes().endswith(b"<broken"))
+        self.assertTrue(store.record.read_bytes().endswith(b"<broken"))
 
     def test_concurrent_installers_compete_for_one_registration(self):
         store = self.store()
@@ -121,7 +113,11 @@ from pathlib import Path
 sys.path.insert(0,sys.argv[1])
 import maa_app_path as app
 home,candidate,gate=map(Path,sys.argv[2:])
-store=app.UserPathStore(platform="darwin",home=home)
+import json
+store=app.UserPathStore(platform="win32",home=home)
+record=home/"value"
+store.read=lambda: json.loads(record.read_text()) if record.exists() else None
+store.write=lambda value: record.write_text(json.dumps(value))
 store.notify=lambda _:time.sleep(.2)
 for i in range(300):
     if gate.exists():break

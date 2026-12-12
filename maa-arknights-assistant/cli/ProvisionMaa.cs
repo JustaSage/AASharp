@@ -104,12 +104,23 @@ internal static partial class Cli
         try
         {
             var existing = InspectPrivateMaa(dest);
-            if (!install || !Flag(existing,"ok") || Str(existing,"state") != "missing") return existing;
+            if (!install || !Flag(existing,"ok")) return existing;
+            string root = Path.GetDirectoryName(dest)!;
+            if (Str(existing,"state") != "missing")
+            {
+                using var guard=FileLock(Path.Combine(root,"install.lock"));
+                string digest=InstalledDigest(dest);
+                if (digest=="") return existing;
+                Require(PrivateAppPath(dest)!=null,"MAA 安装目录发生变化");
+                using var repair=ChangeRuntime(dest,dest,digest);
+                repair?.Commit();
+                existing["auto_load"]=true;
+                return existing;
+            }
 
             string arch = WindowsArch;
             if (arch == "") return InstallFailure("UNSUPPORTED_ARCH", "当前架构没有验证过的 MAA 完整包");
             var asset = MaaAsset(arch);
-            string root = Path.GetDirectoryName(dest)!;
             Require(IsRegularLocal(dest), "MAA 安装目录包含目录链接或无效路径");
             if (Path.Exists(dest)) return InstallFailure("MAA_DESTINATION_OCCUPIED", "MAA 目标已被占用，已保留原目录");
             Directory.CreateDirectory(root);
@@ -149,6 +160,12 @@ internal static partial class Cli
                 if (Str(current,"state") != "missing" || !Flag(current,"ok") || Path.Exists(dest) ||
                     prior!=(File.Exists(pointer) ? BinaryHash(pointer) : null))
                     return InstallFailure("MAA_TARGET_CHANGED","已有 MAA 或登记发生变化，保留现场并重新盘点");
+                string digest=InstalledDigest(dest);
+                if (digest.Length>0)
+                {
+                    using var setup=ChangeRuntime(folder,dest,digest);
+                    setup?.Commit();
+                }
                 for (int attempt = 0;; attempt++)
                 {
                     try { Directory.Move(folder,dest); break; }

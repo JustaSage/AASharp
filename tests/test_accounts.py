@@ -179,40 +179,6 @@ class AccountTest(unittest.TestCase):
             self.assertEqual(result.get("rows"),[A,B],result)
             self.assertEqual(result.get("source"),"windows-ocr+maa")
 
-    @unittest.skipUnless(sys.platform == "darwin" and os.environ.get("MAA_TEST_VISION") == "1",
-                         "set MAA_TEST_VISION=1 to exercise installed Apple Vision and Swift with synthetic data")
-    def test_mac_vision_template_and_ocr(self):
-        draw = """
-import Foundation
-import AppKit
-let view=NSImage(size:NSSize(width:1280,height:720))
-view.lockFocus()
-NSColor.white.setFill()
-NSRect(x:0,y:0,width:1280,height:720).fill()
-for (offset,name) in [(300,"123****1001"),(240,"123****1002")] {
- (name as NSString).draw(at:NSPoint(x:500,y:offset),withAttributes:[.font:NSFont.systemFont(ofSize:34),.foregroundColor:NSColor.black])
- NSColor.black.setFill()
- NSRect(x:801,y:offset+12,width:17,height:17).fill()
- NSColor.white.setFill()
- NSRect(x:805,y:offset+16,width:6,height:6).fill()
-}
-view.unlockFocus()
-let data=NSBitmapImageRep(data:view.tiffRepresentation!)!
-try data.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:ProcessInfo.processInfo.environment["IMG"]!))
-let cropped=data.cgImage!.cropping(to:CGRect(x:798,y:388,width:23,height:23))!
-let out=NSBitmapImageRep(cgImage:cropped).representation(using:.png,properties:[:])!
-try out.write(to:URL(fileURLWithPath:ProcessInfo.processInfo.environment["MARK"]!))
-"""
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "frame.png"
-            mark = Path(tmp) / "resource/template/WakeUp/AccountManager/AccountManagerTrashButton.png"
-            mark.parent.mkdir(parents=True)
-            subprocess.run(["/usr/bin/xcrun", "swift", "-"], input=draw, text=True, timeout=60,
-                           env=dict(os.environ, IMG=str(path), MARK=str(mark)), check=True)
-            result = ac._vision(path.read_bytes(), tmp, "Official")
-            self.assertEqual(result.get("rows"), [A, B], result)
-            self.assertEqual(result["source"], "macos-ocr+maa")
-
     def test_separately_displayed_active_account(self):
         visible = dict(page([B, C], False), current=[A])
         result, _ = self.discover([visible, visible])
@@ -307,18 +273,6 @@ try out.write(to:URL(fileURLWithPath:ProcessInfo.processInfo.environment["MARK"]
         self.assertTrue(result["complete"])
         self.assertEqual(device.act.call_count, 2)
         self.assertNotIn("tap", ac._visual_page({"hits": {"StartToWakeUp": [620, 490]}}, "Official", 1280, 720))
-
-    def test_macos_bundle_and_resource_url_are_equivalent(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            app = Path(tmp) / "MAA.app"
-            resource = app / "Contents/Resources"
-            wake = resource / "resource/template/WakeUp"
-            (wake / "AccountManager").mkdir(parents=True)
-            (wake / "AccountManager/AccountManager.png").touch()
-            (wake / "GameStart.png").touch()
-            paths = ac._templates(app, "Official")
-            self.assertEqual(paths, ac._templates(resource, "Official"))
-            self.assertEqual({p["name"] for p in paths}, {"AccountManager", "GameStart"})
 
     def test_adb_launch_and_foreground_checks(self):
         d = ac._Device("adb", "emulator-5554", "Official", None)

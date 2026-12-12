@@ -5,7 +5,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>aa#</AssemblyName>
     <Product>AA#</Product>
-    <Version>0.3.0-preview.5</Version>
+    <Version>0.3.0-preview.6</Version>
     <UseWindowsForms>true</UseWindowsForms>
     <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
     <RootNamespace>AASharp</RootNamespace>
@@ -32,6 +32,10 @@
     <EmbeddedResource Include="../references/licensing.md" LogicalName="licensing.md" />
     <EmbeddedResource Include="*.ps1;*.json" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
+  <Target Name="CheckWindowsTarget" BeforeTargets="PrepareForBuild;Publish">
+    <Error Condition="'$(RuntimeIdentifier)' != 'win-x64' and '$(RuntimeIdentifier)' != 'win-arm64'"
+           Text="AA# supports only Windows x64 and Windows ARM64." />
+  </Target>
   <Target Name="EmbedRuntimeNotices" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveFrameworkReferences">
     <ItemGroup>
       <EmbeddedResource Include="%(ResolvedRuntimePack.PackageDirectory)/LICENSE.TXT"

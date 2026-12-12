@@ -414,5 +414,8 @@ def serve(server,stream,send):
 
 
 if __name__ == "__main__":
+    import sys
+    if sys.platform != "win32":
+        raise SystemExit("AA# requires Windows x64 or ARM64.")
     prepare_mcp()
     main()

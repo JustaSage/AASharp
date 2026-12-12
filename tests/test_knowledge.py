@@ -1,4 +1,4 @@
-"""Offline checks for the cross-platform documentation and GUI triage."""
+"""Offline checks for the Windows documentation and GUI triage."""
 import importlib.util
 import json
 from pathlib import Path
@@ -19,9 +19,9 @@ class ManualTests(unittest.TestCase):
             ("multi-account daily", "03-accounts", "登录"),
             ("清日常", "03-accounts", "当前选中"),
             ("所有账号都清一下日常", "03-accounts", "登录"),
-            ("Mac 怎么添加账号", "06-macos", "AccountNames"),
+            ("定时唤醒", "06-schedule", "MAA.exe"),
             ("Windows 切换账号", "03-accounts", "AccountSwitchEnabled"),
-            ("PlayCover 黑屏", "06-macos", "MacSCK"),
+            ("定时冲突", "06-schedule", "同一分钟"),
             ("为什么基建不换班", "04-tasks", "DormThreshold"),
             ("信用商店", "04-tasks", "购物"),
             ("Recruit", "04-tasks", "许可"),
@@ -29,7 +29,7 @@ class ManualTests(unittest.TestCase):
             ("MuMuExtrasInputStatus", "02-emulator", "deferred"),
             ("MuMu 6 模拟器", "02-emulator", "2023"),
             ("StartUp ADB 桌面", "05-troubleshooting", "截图"),
-            ("GUI 桥接 启动 日志", "05-troubleshooting", "MAA_BRIDGE_DIR"),
+            ("GUI 桥接 启动 日志", "05-troubleshooting", "auto_load"),
             ("为什么不吃药还会吃药", "04-tasks", "UseExpiringMedicine"),
         ]
         with patch("socket.create_connection", side_effect=AssertionError("network")):
@@ -74,7 +74,7 @@ class DiagnosisTests(unittest.TestCase):
 
     def test_targeted_reconnect_only(self):
         self.assertEqual(self.diag("ADB 连接失败")["repair"], "reconnect")
-        for override in ({"idle": False}, {"hazards": ["Shutdown"]}, {"connection": "PlayCover"},
+        for override in ({"idle": False}, {"hazards": ["Shutdown"]}, {"connection": None},
                          {"connection": "PC"}, {"address": "1.2.3.4:1234"}, {"address": "bad"},
                          {"address": "127.0.0.1:65536"}, {"run": {"state": "running"}},
                          {"run": {"state": "completed"}}, {"run": {"state": "stopped"}},
@@ -85,7 +85,7 @@ class DiagnosisTests(unittest.TestCase):
             self.assertIsNone(self.diag("ConnectFailed", new_line)["repair"])
         self.assertEqual(self.diag("Connected", "ConnectFailed")["repair"], "reconnect")
 
-    def test_macos_and_windows_failure_signals(self):
+    def test_windows_failure_signals(self):
         for data, expected in [
             ({"run": {"state": "failed", "error": "切号回调与预期账号不符"}}, "account"),
             ({"run": {"state": "failed", "evidence": ["Fight:Error"]}}, "stage"),
@@ -94,7 +94,7 @@ class DiagnosisTests(unittest.TestCase):
             ({"logs": ["ScreencapFailed"]}, "screenshot"),
             ({"logs": ["UnsupportedResolution"]}, "resolution"),
             ({"logs": ["没有理智"]}, "sanity"),
-            ({"logs": ["未开启屏幕录制权限"]}, "permission"),
+            ({"logs": ["访问被拒绝"]}, "permission"),
             ({"logs": ["ADB connect failed: unauthorized"]}, "authorization"),
             ({"logs": ["GUI 桥接无响应"]}, "bridge"),
             ({"logs": ["TaskChainError"]}, "incomplete"),

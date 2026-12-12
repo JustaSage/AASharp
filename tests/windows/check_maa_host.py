@@ -113,6 +113,28 @@ def check(dotnet, mock, hook, exe, root):
     bundle = json.loads(subprocess.check_output([str(exe), "--bundle-info"], env=env, cwd=ipc, timeout=30))
     assert bundle.get("fixture"), "Publish with -p:AASharpFixture=true for mock mailboxes"
     assert bundle["bridge_sha256"] == hashlib.sha256(hook.read_bytes()).hexdigest(), bundle
+    # PowerShell and subprocess callers wait for EOF after the CLI exits.
+    # A long-lived WPF process must not retain either captured pipe.
+    launch = subprocess.Popen([str(exe), "open", "--json"], env=env, cwd=ipc,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        launch.wait(timeout=50)
+        output, errors = launch.communicate(timeout=5)
+        assert launch.returncode == 0 and not errors, (output, errors)
+        active = json.loads(output)
+        assert active["ok"] and active["connected"] and active["pid"] > 0, active
+        with MCP(exe, ipc, env) as client:
+            assert client.call("desktop_status")["pid"] == active["pid"]
+        print("Captured CLI streams closed while the WPF host stayed running")
+    finally:
+        # The profile fixture waits on this sentinel instead of WPF shutdown.
+        end = ipc / "mock-profiles-end"
+        end.touch()
+        def closed():
+            with app.open("r+b"):
+                return True
+        wait_for(closed, bool, timeout=12)
+        end.unlink()
     host_env = dict(env, MAA_GUI_BRIDGE="1", MAA_OLD_HOOKS="", DOTNET_STARTUP_HOOKS=str(hook),
                     AASHARP_HOST_EXE=str(exe), AASHARP_HOST_SHA256=hashlib.sha256(exe.read_bytes()).hexdigest())
     proc = subprocess.Popen([str(app), "--skip-startup-auto-run"], env=host_env, cwd=gui)
@@ -138,6 +160,10 @@ def check(dotnet, mock, hook, exe, root):
     try:
         with MCP(exe, ipc, env) as mcp:
             host(mcp, proc.pid)
+            timers = mcp.call("schedule")
+            assert timers["enabled_count"] == 2 and timers["next"]["slot"] == 1, timers
+            assert timers["slots"][1]["temporary"] and timers["slots"][1]["shadowed_by"] == 1
+            assert timers["wake_registration"] == "off" and "task_name" not in timers
             key = submit(mcp, scope="current", task="Award")
             wait_for(runs, lambda entries: len(entries) == 1)
             row = wait_for(current, lambda j: j.get("id") == key and j.get("receipt"))

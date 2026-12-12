@@ -89,6 +89,7 @@ internal static partial class Cli
 #if MAA_HOST
         result["tab_ready"]=hostScreen!=null;
         result["private_maa"]=InMaaHost;
+        result["auto_load"]=StartupHook.Managed;
 #endif
         lock(OperationGate)
         {
@@ -128,7 +129,7 @@ internal static partial class Cli
         if (action is "desktop-status" or "verify" or "confirm_agreement") return DesktopRequest(action,p);
         // These operations observe the MAA instance that owns the job. The MCP
         // client must not need write access to the host's file mailbox for a read.
-        if (action is "settings" or "status" or "doctor" or "diagnose" or "updates" or
+        if (action is "settings" or "schedule" or "status" or "doctor" or "diagnose" or "updates" or
             "capture" or "capture_test" or "screenshot" or "wait_event" or "stop")
         {
             var answer=DesktopRequest(action,p);
@@ -165,10 +166,22 @@ internal static partial class Cli
             if (!Flag(ready,"ok")) return ready;
         }
         var gui=Connected(launch:true,skipAutoRun:true);
-        var status=DesktopRequest("desktop-status",new());
+        var status=WaitForDesktop();
         if (!Flag(status,"ok") || Str(status,"host")!="MAA" || Int(status,"pid")!=Int(gui,"pid"))
             return Problem("BRIDGE_UPDATE_REQUIRED","请在空闲时退出旧版 MAA，再打开 AA#。","host","open_desktop",true);
         return DesktopRequest(action,p);
+    }
+
+    static Obj WaitForDesktop()
+    {
+        // The WPF mailbox becomes ready slightly before the named pipe.
+        // Retry only the read. A timed-out control action is never replayed.
+        for (int attempt=0;;attempt++)
+        {
+            var status=DesktopRequest("desktop-status",new());
+            if (Str(status,"code")!="DESKTOP_REQUIRED" || attempt>=6) return status;
+            Thread.Sleep(180);
+        }
     }
 
     static Obj ReceiveDesktop(string action,Obj p)
@@ -194,7 +207,7 @@ internal static partial class Cli
             case "wait_event":
                 Require(Int(p,"timeout",20) is >=0 and <=1,"请通过 MCP 客户端分段等待");
                 return Invoke(action,p);
-            case "settings": case "doctor": case "diagnose": case "updates": return Invoke(action,p);
+            case "settings": case "schedule": case "doctor": case "diagnose": case "updates": return Invoke(action,p);
             case "capture": case "capture_test": case "screenshot": break;
             case "setup": SetupOptions(p); return QueueSetup(p);
             case "verify": Options(p,"host"); break;

@@ -226,23 +226,63 @@ internal static partial class Cli
         Require(Path.IsPathFullyQualified(exe) && Path.GetFileName(exe).Equals("MAA.exe",StringComparison.OrdinalIgnoreCase)
             && File.Exists(exe) && File.Exists(Path.ChangeExtension(exe,"dll")), "AA# 安装的 MAA 组件不完整");
         foreach (var proc in Process.GetProcessesByName("MAA"))
-            using (proc) Require(!IsPrivateProcess(proc,exe),"AA# 安装的 MAA 正在运行，桥接未响应，未重复启动");
+        using (proc)
+        {
+            if (!IsPrivateProcess(proc,exe)) continue;
+            // MAA can already be starting from Explorer, logon or scheduled wake.
+            // Wait for that exact process instead of opening another window.
+            for (int n=0;n<10 && !proc.HasExited && DateTime.Now-proc.StartTime<TimeSpan.FromSeconds(40);n++)
+            {
+                try
+                {
+                    var ready=VerifiedApp(Rpc("status",timeout:2),exe);
+                    Require(Int(ready,"pid")==proc.Id,"MAA 正在重启，请重新核对进程");
+                    return ready;
+                }
+                catch (TimeoutException) { }
+            }
+            throw new InvalidOperationException("MAA 正在启动或未响应，未重复启动");
+        }
         var psi=new ProcessStartInfo(exe){ UseShellExecute=false, WorkingDirectory=Path.GetDirectoryName(exe)! };
         if (skipAutoRun) psi.ArgumentList.Add("--skip-startup-auto-run");
-        string hooks=Environment.GetEnvironmentVariable("DOTNET_STARTUP_HOOKS") ?? "";
-        psi.Environment["MAA_GUI_BRIDGE"]="1";
-        psi.Environment["MAA_BRIDGE_DIR"]=Dir;
+        bool autoLoad=false;
+#if !FLOW_FIXTURE && !MAA_HOST
+        if (string.Equals(exe,PrivateMaaExe,StringComparison.OrdinalIgnoreCase))
+        {
+            string folder=Path.GetDirectoryName(exe)!;
+            using var gate=FileLock(Path.Combine(Path.GetDirectoryName(folder)!,"install.lock"));
+            string digest=InstalledDigest(folder);
+            if (digest.Length>0)
+            {
+                Require(PrivateAppPath(folder)!=null,"MAA 安装目录发生变化");
+                using var repair=ChangeRuntime(folder,folder,digest);
+                repair?.Commit();
+                autoLoad=true;
+            }
+            else Require(PackageRuntime(folder,folder).Digest=="","请通过当前的 AA# 安装程序恢复连接");
+        }
+#endif
+        foreach (string name in new[]{"MAA_GUI_BRIDGE","MAA_BRIDGE_DIR","MAA_OLD_HOOKS","AASHARP_HOST_EXE","AASHARP_HOST_SHA256"})
+            psi.Environment.Remove(name);
 #if !AASHARP_FIXTURE
         psi.Environment.Remove("MAA_GUI_EXE");
+#else
+        psi.Environment["MAA_BRIDGE_DIR"]=Dir;
 #endif
         psi.Environment.Remove("MAA_SKILL_APP_PATH");
         psi.Environment.Remove("MAA_PROFILE_RESTART");
         psi.Environment.Remove("AASHARP_CONTROL_DISABLED");
-        psi.Environment["AASHARP_HOST_EXE"]=Self;
-        psi.Environment["AASHARP_HOST_SHA256"]=BinaryHash(Self);
         psi.Environment.Remove("AASHARP_PROFILE_HANDOFF");
-        psi.Environment["MAA_OLD_HOOKS"]=hooks;
-        psi.Environment["DOTNET_STARTUP_HOOKS"]=BridgeFile()+(hooks.Length==0 ? "" : ";"+hooks);
+        if (!autoLoad)
+        {
+            string hooks=Environment.GetEnvironmentVariable("DOTNET_STARTUP_HOOKS") ?? "";
+            psi.Environment["MAA_GUI_BRIDGE"]="1";
+            psi.Environment["MAA_BRIDGE_DIR"]=Dir;
+            psi.Environment["AASHARP_HOST_EXE"]=Self;
+            psi.Environment["AASHARP_HOST_SHA256"]=BinaryHash(Self);
+            psi.Environment["MAA_OLD_HOOKS"]=hooks;
+            psi.Environment["DOTNET_STARTUP_HOOKS"]=BridgeFile()+(hooks.Length==0 ? "" : ";"+hooks);
+        }
         using var started=Process.Start(psi) ?? throw new InvalidOperationException("无法启动 MAA");
         for (int i=0;i<12;i++)
         {

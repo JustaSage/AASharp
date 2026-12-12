@@ -221,7 +221,7 @@ internal static partial class Cli
                 if (Active()) ReconcileWorker();
                 OpenMaa();
             }
-            var status=DesktopRequest("desktop-status",new());
+            var status=WaitForDesktop();
             if (!Flag(status,"ok") || Str(status,"host")!="MAA")
             {
                 if (!tray) SetupMessage(SetupError(status,OpenFailure));

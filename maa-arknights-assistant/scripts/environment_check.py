@@ -13,7 +13,6 @@ from accounts import PACKAGES
 # EN and JP also have documented package IDs, independently of account switching.
 GAME = {**PACKAGES, "YoStarEN": "com.YoStarEN.Arknights", "YoStarJP": "com.YoStarJP.Arknights"}
 MUMU_EXE = ("MuMuNxMain.exe", "MuMuNxLauncher.exe", "MuMuPlayer.exe", "NemuPlayer.exe")
-MAC_MUMU = ("MuMuPlayer.app", "MuMuPlayer Pro.app", "MuMu模拟器.app", "MuMu模拟器 Pro.app")
 
 
 def portable_maas(roots, *, include_incomplete=False):
@@ -93,9 +92,9 @@ def inventory(maa=None, mumu=None, adb=None, *, platform=None, env=None, home=No
         candidates[kind].extend(Path(p).expanduser() for p in paths if p)
 
     win = platform == "win32"
-    mac = platform == "darwin"
-    appnames = {"maa": ("MAA.exe",) if win else ("MAA.app", "MAA-Bridge.app"),
-                "mumu": MUMU_EXE if win else MAC_MUMU}
+    if not win:
+        raise ValueError("AA# requires Windows")
+    appnames = {"maa": ("MAA.exe",), "mumu": MUMU_EXE}
     for k in candidates:
         if explicit[k]:
             add(k, "MAA_SKILL_APP_PATH" if k == "maa" and registered_maa else "explicit", [explicit[k]])
@@ -114,23 +113,18 @@ def inventory(maa=None, mumu=None, adb=None, *, platform=None, env=None, home=No
                                                    root / "Netease/MuMuPlayerGlobal-12.0", root / "Nemu"])
         for k in appnames:
             add(k, "PATH", [which(n) for n in appnames[k]])
-    if mac:
-        for k in appnames:
-            add(k, "Applications", [p / name for p in (Path("/Applications"), home / "Applications") for name in appnames[k]])
     for k in appnames:
         paths = []
         for p in candidates[k]:
             if k == "maa" and registered_maa:
-                # The user registration has already validated even renamed app bundles.
+                # The user registration has already validated the executable.
                 paths.append(p)
-            elif win:
+            else:
                 parents = ("",) if k == "maa" else ("", "nx_main", "shell", "EmulatorShell")
                 options = ([p] if p.name.lower() in {v.lower() for v in appnames[k]} else
                            [p / parent / n for parent in parents
                             for n in appnames[k]])
                 paths.extend(x for x in options if x.is_file())
-            elif mac and p.name.casefold() in {n.casefold() for n in appnames[k]} and (p / "Contents/Info.plist").is_file():
-                paths.append(p)
         result[k] = _finding(paths, sources[k])
         if win and k == "maa" and not registered_maa:
             # Registration and launch both require the sibling DLL. Keep the
@@ -145,26 +139,22 @@ def inventory(maa=None, mumu=None, adb=None, *, platform=None, env=None, home=No
                 else:
                     found["status"] = "incomplete"
 
-    name = "adb.exe" if win else "adb"
+    name = "adb.exe"
     add("adb", "PATH", [which(name)])
     for var in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
         add("adb", var, [Path(env[var]) / "platform-tools" / name] if env.get(var) else [])
     if win and env.get("LOCALAPPDATA"):
         add("adb", "Android SDK", [Path(env["LOCALAPPDATA"]) / "Android/Sdk/platform-tools" / name])
-    elif mac:
-        add("adb", "Android SDK", [home / "Library/Android/sdk/platform-tools/adb"])
     for k in appnames:
         if result[k]["status"] != "found":
             continue
         for value in result[k]["paths"]:
             p = Path(value)
-            choices = ([p.parent / "adb.exe", p.parent / "platform-tools/adb.exe"]
-                       if win else [p / "Contents/MacOS/adb", p / "Contents/Resources/adb",
-                                    p / "Contents/Helpers/adb", p / "Contents/Resources/platform-tools/adb"])
+            choices = [p.parent / "adb.exe", p.parent / "platform-tools/adb.exe"]
             add("adb", k + " installation", choices)
-    adb_names = {"adb.exe", "hd-adb.exe", "nox_adb.exe", "adb_server.exe"} if win else {"adb", "adb_server"}
+    adb_names = {"adb.exe", "hd-adb.exe", "nox_adb.exe", "adb_server.exe"}
     result["adb"] = _finding([p for p in candidates["adb"] if p.name.lower() in adb_names
-                              and p.is_file() and (win or os.access(p, os.X_OK))], sources["adb"])
+                              and p.is_file()], sources["adb"])
     return result
 
 
@@ -273,4 +263,7 @@ def main():
 
 
 if __name__ == "__main__":
+    import sys
+    if sys.platform != "win32":
+        raise SystemExit("AA# requires Windows x64 or ARM64.")
     sys.exit(main())

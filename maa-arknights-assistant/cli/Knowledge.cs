@@ -53,11 +53,6 @@ internal static partial class Cli
             weight+=head.Contains(q)?28:content.Contains(q)?10:0;
             weight+=aliases.Sum(a=>head.Contains(a)?13:content.Contains(a)?4:0);
             if (Str(item,"file")=="00-index.md") weight*=Regex.IsMatch(q,"文档|链接|索引|官网|官方|source|docs")?1.4:.18;
-            if (Str(item,"file")=="06-macos.md")
-            {
-                if (aliases.Contains("macos")||q.Contains("mac")||q.Contains("playcover")) weight*=2.3;
-                if (q.Contains("windows")) weight*=.4;
-            }
             if (aliases.Contains("全部账号") && head.StartsWith("所有账号")) weight+=60;
             if (aliases.Contains("清日常") && !aliases.Contains("全部账号") && head.StartsWith("单号清日常")) weight+=75;
             if (aliases.Contains("触控增强") && head.Contains("保活") && head.Contains("触控增强")) weight+=65;
@@ -114,8 +109,6 @@ internal static partial class Cli
         bool repair=connection && diagnoses.Count==1 && state is "idle" or "failed" or "error"
             && Flag(gui,"idle") && Str(gui,"connection")=="adb" && Str(gui,"adb")!="" && tcp.Success
             && int.Parse(tcp.Groups[1].Value) is >0 and <=65535;
-        if (connection && Str(gui,"connection")=="PlayCover")
-            Add("playcover","请核对 PlayCover 连接","使用游戏标题栏的实际工具地址及 MacPlayTools，保持窗口可见，不要执行 ADB 重连。","manual/device/macos");
         return new() { ["ok"]=true, ["diagnoses"]=diagnoses, ["repair"]=repair?"reconnect":null,
             ["summary"]=diagnoses.Count>0?string.Join("。",diagnoses.Select(d=>Str(d,"problem"))):"当前信息未显示已知故障，不能据此确认日常已完成。" };
     }

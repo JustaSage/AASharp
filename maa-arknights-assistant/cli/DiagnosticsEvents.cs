@@ -122,7 +122,7 @@ internal static partial class Cli
         or "Roguelike" or "UserDataUpdate" or "Copilot" or "Reclamation" or "Depot" or "Custom" ? task : "Unknown";
     static string? AlertCode(string? code) => code is "bridge" or "authorization" or "verification" or "account" or "permission"
         or "version" or "resolution" or "screenshot" or "touch" or "stage" or "sanity" or "maintenance" or "config"
-        or "connection" or "incomplete" or "hazards" or "active" or "playcover" ? code : null;
+        or "connection" or "incomplete" or "hazards" or "active" ? code : null;
     static Arr AlertActions(string? kind) => kind switch {
         "task_failed" or "workflow_failed" or "needs_attention" or "stalled" => new Arr("maa_status", "maa_diagnose"),
         "progress_resumed" => new Arr("maa_status"),

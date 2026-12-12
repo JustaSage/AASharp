@@ -15,6 +15,10 @@ public static class StartupHook
     static bool profileRestart;
     internal static string? HandoffToken;
     static string? hostExe,hostHash;
+    static string? managedRoot;
+    static bool initialized;
+    static bool explicitLaunch;
+    internal static bool Managed => managedRoot!=null;
     internal static bool ControlDisabled;
     static string? Consume(string name)
     {
@@ -24,12 +28,19 @@ public static class StartupHook
     }
     public static void Initialize()
     {
-        if (Assembly.GetEntryAssembly()?.GetName().Name != "MAA" ||
-            Environment.GetEnvironmentVariable("MAA_GUI_BRIDGE") != "1") return;
+        if (Assembly.GetEntryAssembly()?.GetName().Name != "MAA" || initialized) return;
+        initialized=true;
+        explicitLaunch=Environment.GetEnvironmentVariable("MAA_GUI_BRIDGE")=="1";
+        if (!explicitLaunch)
+        {
+            _=WaitForGui();
+            return;
+        }
         Environment.SetEnvironmentVariable("MAA_GUI_BRIDGE", null);
         profileRestart = Environment.GetEnvironmentVariable("MAA_PROFILE_RESTART")=="1";
         Environment.SetEnvironmentVariable("MAA_PROFILE_RESTART",null);
-        Environment.SetEnvironmentVariable("DOTNET_STARTUP_HOOKS", Environment.GetEnvironmentVariable("MAA_OLD_HOOKS"));
+        if (Consume("MAA_OLD_HOOKS") is string previous)
+            Environment.SetEnvironmentVariable("DOTNET_STARTUP_HOOKS",previous);
         // The environment hook runs before MAA's bundled libloader startup hook.
         // Task is available via System.Runtime. The ThreadPool and Thread facades
         // live in externals and cannot be resolved until libloader has run.
@@ -50,6 +61,12 @@ public static class StartupHook
                 foreach (var a in AppDomain.CurrentDomain.GetAssemblies()) {
                     if (a.GetName().Name!="PresentationFramework") continue;
                     if (a.GetType("System.Windows.Application")?.GetProperty("Current")?.GetValue(null)==null) break;
+                    if (AASharp.Cli.ManagedLaunch() is { } launch)
+                    {
+                        (managedRoot,hostExe,hostHash)=launch;
+                        if (!explicitLaunch) profileRestart=true; // allow a closing predecessor to release its lock
+                    }
+                    else if (!explicitLaunch) return;
                     await Serve();
                     return;
                 }
@@ -57,7 +74,7 @@ public static class StartupHook
             throw new TimeoutException("MAA GUI startup timed out");
         }
         catch (Exception e) {
-            if (!mailboxAccepted && (hostExe!=null || hostHash!=null)) return;
+            if (!mailboxAccepted && (!explicitLaunch || hostExe!=null || hostHash!=null)) return;
             try {
                 Directory.CreateDirectory(Root);
                 var error=e.GetBaseException();
@@ -68,7 +85,7 @@ public static class StartupHook
         }
     }
 
-    static string Root => Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR") ??
+    static string Root => managedRoot ?? Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR") ??
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".maa-gui-bridge");
     static double Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
     static async Task Serve()
@@ -96,12 +113,14 @@ public static class StartupHook
                     Gui.CloseRequest? close = null;
                     Gui.ProfileSwitch? change = null;
                     double frameExpiry = 0;
+                    double requestExpiry=0;
                     try
                     {
                         if (new FileInfo(claimed).Length > 131072) throw new Exception("Request too large");
                         var req = JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(claimed));
                         if (req.GetProperty("id").GetString() != id) throw new Exception("Request id mismatch");
                         double until = req.GetProperty("expires").GetDouble();
+                        requestExpiry=until;
                         if (until <= Now || until > Now + 120) throw new Exception("Expired request");
                         if (req.GetProperty("action").GetString()=="capture_frame") frameExpiry=until;
                         reply = await OnUi(() => until > Now ? Gui.Handle(req) : throw new Exception("Expired request"));
@@ -118,6 +137,9 @@ public static class StartupHook
                     }
                     catch (Exception ex) { reply = new { ok = false, error = ex.GetBaseException().Message }; }
                     finally { File.Delete(claimed); }
+                    // During cold startup the client may have finished waiting
+                    // before WPF dispatched the request. Don't orphan a reply.
+                    if (requestExpiry!=0 && requestExpiry<=Now) continue;
                     var path = Path.Combine(Root, $"response-{id}.json");
                     try {
                         File.WriteAllBytes(path + ".tmp", JsonSerializer.SerializeToUtf8Bytes(reply));
@@ -712,6 +734,7 @@ internal static partial class Gui
         if (action=="status") return Snapshot();
         if (req.TryGetProperty("pid",out var pid) && pid.GetInt32()!=Environment.ProcessId) throw new Exception("MAA 实例已变更");
         if (action=="profiles") return Profiles(req);
+        if (action=="schedule") return ReadTimers();
         if (action=="stop") {
             if (req.TryGetProperty("expected_receipt",out var receipt) &&
                 (!busy || runState!="running" || runId!=receipt.GetString()))

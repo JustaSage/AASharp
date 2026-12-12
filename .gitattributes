@@ -1,4 +1,6 @@
 *.cmd text eol=crlf
 /aa# text eol=lf
 *.py text eol=lf
-*.swift text eol=lf
+*.ps1 text eol=lf
+*.mjs text eol=lf
+*.webp binary

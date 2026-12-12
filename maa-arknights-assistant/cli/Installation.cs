@@ -6,10 +6,16 @@ namespace AASharp;
 
 internal static partial class Cli
 {
+#if AASHARP_FIXTURE
+    // Integration tests must never register an app/path on the developer's account.
+    static string LocalPrograms => Path.Combine(Dir,"Programs");
+    static NativeInstall Distribution => new(Path.Combine(LocalPrograms,"AASharp"),Path.Combine(Dir,"fixture-home"));
+#else
     static string LocalPrograms => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
     static NativeInstall Distribution => new(Path.Combine(LocalPrograms, "AASharp"), Home,
         Registry.CurrentUser, Environment.GetFolderPath(Environment.SpecialFolder.Programs),notifyEnvironment:true,
         stateDirectory:Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AASharp","state"));
+#endif
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("SingleFile","IL3000",
         Justification="Local upgrades require the empty assembly location of a single-file publish.")]
     static Obj InstallAssistant(Obj p)
@@ -89,6 +95,7 @@ internal static partial class Cli
             if (text == Guide.Value) return "matched";
             return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text))) switch
             {
+                "1c00d912d213ea70c77b3ba7f2b04b4046f7aa0410f020a77789060cb70748cc" or // preview 5
                 "32c2381dedbe7b1ddf5f3909163ae693384115e6bdb0a20e3c7a2b199882a3f6" or // embedded previews 1–4
                 "49894b2ad09ed29aee2be0051a78f5adae9a66b73f03871dc1f4044eeae30b51" or // a6d8ac4
                 "8f501900982d60604b918267eeb8653eb650942489f5ef4b86a1aef594229f53" or // e54add7

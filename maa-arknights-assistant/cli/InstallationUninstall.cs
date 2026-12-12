@@ -133,7 +133,7 @@ internal static partial class Cli
                 }
                 if (File.Exists(Path.Combine(root,".maa-install.claim")))
                     return InstallFailure("MAA_INSTALL_BUSY","AA# 正在准备 MAA，请稍后再卸载");
-                if (!RemovePrivateMaa(root)) preserved.Add("private_maa");
+                if (!RemovePrivateMaa(root,Str(active["previous"],"bridge_sha256"))) preserved.Add("private_maa");
                 if (hive != null)
                 {
                     if (Flag(active,"legacy_command") && File.Exists(LegacyCommand))

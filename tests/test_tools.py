@@ -107,11 +107,10 @@ with patch('maa_runtime_entry.prepare_cli',side_effect=PermissionError('private 
             with self.subTest(bad=bad),self.assertRaises(ValueError):
                 agent.plan(s,dict(p,**bad))
 
-    def test_shared_app_must_match_bridge_on_both_platforms(self):
+    def test_shared_app_must_match_bridge_on_windows(self):
         with tempfile.TemporaryDirectory() as d:
             folder=Path(d).resolve()
-            for platform,app,actual in [("windows",folder/"MAA.exe",folder),
-                                        ("macos",folder/"MAA.app",folder/"MAA.app/Contents/Resources")]:
+            for platform,app,actual in [("windows",folder/"MAA.exe",folder)]:
                 s={"platform":platform,"maa_dir":str(actual)}
                 self.assertIs(agent.verified_app(s,app),s)
                 for wrong in (dict(s,maa_dir=str(folder/"other")),dict(s,maa_dir=""),dict(s,maa_dir="relative")):
@@ -277,15 +276,6 @@ with patch('maa_runtime_entry.prepare_cli',side_effect=PermissionError('private 
         self.assertEqual(shutdown["inputSchema"]["required"],["pid"])
         self.assertIn("所有账号",reply["structuredContent"]["hits"][0]["section"])
         self.assertTrue(err["isError"] and extra["isError"])
-
-    def test_guard_macos_paired_fields(self):
-        s={"idle":True,"platform":"macos","client":"Official","tasks":[{"type":"Fight","enabled":True,
-           "settings":{"UseStone":False,"StoneCount":0,"UseMedicine":False,"MedicineCount":0}}]}
-        req={"overrides":{"Fight.StoneCount":1,"Fight.MedicineCount":1}}
-        self.assertEqual(agent.plan(s,req)["missing_allow"],["medicine","stone"])
-        with self.assertRaises(ValueError): agent.safe_plan(s,req)
-        self.assertEqual(agent.safe_plan(s,dict(req,allow=["medicine","stone"]))["missing_allow"],[])
-        self.assertFalse(s["tasks"][0]["settings"]["UseStone"])
 
     def test_detection_protects_target(self):
         s=dict(platform="windows",idle=True,pid=123,client="Official",address="127.0.0.1:8000",connection="adb",detect_once=True)

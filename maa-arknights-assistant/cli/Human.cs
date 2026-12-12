@@ -7,10 +7,12 @@ internal static partial class Cli
         AA# for Arknights
 
           aa#                 Open MAA with AA#
+          aa# bootstrap       Finish installation and check the game screen
           aa# setup           Set up MAA and the emulator
           aa# setup --resume  Continue after a prompt
           aa# verify          Check the game screen
           aa# desktop-status  Check setup progress
+          aa# schedule        See MAA timers, wake times and conflicts
           aa# plan            Preview the current task list
           aa# status          Check connection and progress
           aa# start           Run the current MAA task list
@@ -51,6 +53,13 @@ internal static partial class Cli
             "DESKTOP_RUNNING"=>"Close AA# and its MAA window before updating.",
             "MAA_DESTINATION_OCCUPIED"=>"AA# could not verify the MAA installation folder. Your files were kept. Check the folder before retrying.",
             "MAA_DOWNLOAD_FAILED" or "MAA_DOWNLOAD_TIMEOUT"=>"Could not download MAA. Check your connection and try again.",
+            "INSUFFICIENT_SPACE"=>"Free up disk space and run setup again.",
+            "MUMU_SETUP_REQUIRED"=>"Finish the MuMu installer, then run setup again.",
+            "MUMU_DOWNLOAD_FAILED" or "MUMU_SIGNATURE_INVALID"=>"Could not verify the MuMu installer. Check the official download.",
+            "MUMU_PLATFORM_UNVERIFIED"=>"Install a compatible emulator for this Windows device first.",
+            "GAME_DOWNLOAD_FAILED"=>"Could not download Arknights. Check the official download and retry.",
+            "MAA_GUIDE_UNVERIFIED" or "VERIFICATION_INCOMPLETE"=>"Check the AA# tab and the Arknights home screen.",
+            "SETUP_INTERRUPTED"=>"Run the installation command again to continue.",
             "MAA_INSTALL_BUSY"=>"AA# is already setting up MAA. Wait for setup to finish.",
             "MAA_INVALID_PACKAGE"=>"The MAA package could not be verified. Use the original supported ZIP.",
             "RESOURCE_APPROVAL"=>"Check resource use in aa# plan. Nothing started.",
@@ -115,6 +124,29 @@ internal static partial class Cli
             : "MAA connected. "+status;
     }
 
+    static string HumanSchedule(Obj r)
+    {
+        if (r["next"] is not Obj next) return "No enabled MAA timers. Set one in MAA Settings.";
+        var lines=new List<string> { $"Next MAA timer: {Str(next,"start_at").Replace('T',' ')} local time · {Str(next,"profile")}" };
+        if (Flag(r,"wake_enabled"))
+            lines.Add($"Wake: {Str(next,"wake_at").Replace('T',' ')} · Windows task {Str(r,"wake_registration").Replace('_',' ')}.");
+        if (next["switch_at"]!=null) lines.Add($"Profile switch: {Str(next,"switch_at").Replace('T',' ')}.");
+        foreach (var text in r["warnings"]!.AsArray().Select(w=>Str(w,"code") switch {
+            "KEEP_MAA_OPEN"=>"Keep MAA running. Scheduled wake is off.",
+            "FORCE_CAN_INTERRUPT"=>"Forced start may stop a running task.",
+            "BUSY_MAY_SKIP"=>"MAA is busy. The timer may be skipped.",
+            "DUPLICATE_TIME"=>$"Timers {Int(w,"other_slot")} and {Int(w,"slot")} share a start time. Only the first can run.",
+            "PROFILE_TIME_COLLISION"=>$"Check timers {Int(w,"slot")} and {Int(w,"other_slot")}. A profile check overlaps a start time.",
+            "PROFILE_MISSING"=>"A timer points to a missing profile.",
+            "TEMPORARY_TIMER"=>"A temporary timer may be cleared on restart.",
+            "RUN_ON_STARTUP"=>"Opening MAA directly can also start tasks.",
+            "AUTO_LOAD_UNVERIFIED"=>"AA# auto-load has not been verified.",
+            "SWITCH_MISSED_CHECK_PROFILE" or "SWITCH_MISSED_SKIP"=>"The profile switch time has passed. Check the active profile.",
+            _=>""
+        }).Where(line=>line.Length>0).Distinct()) lines.Add(text);
+        return string.Join(Environment.NewLine,lines);
+    }
+
     static string Human(string action,Obj r)
     {
         if (!Flag(r,"ok")) return HumanFailure(action,r);
@@ -123,6 +155,10 @@ internal static partial class Cli
             : "No emulator information available.";
         return action switch {
             "open" or "doctor" or "status"=>HumanStatus(r),
+            "schedule"=>HumanSchedule(r),
+            "bootstrap" when Flag(r,"ready")=>"AA# is ready. MAA is connected and the Arknights home screen was verified.",
+            "bootstrap" when Str(r,"state")=="installed"=>"AA# installed. Open the AA# tab in MAA to set up the game.",
+            "bootstrap"=>"AA# is setting up MAA. Run aa# bootstrap --status to check progress.",
             "install" when Str(r,"state")=="updated"=>"AA# updated. Run aa# to open MAA.",
             "install" when Str(r,"state")=="current"=>"AA# is up to date.",
             "install"=>"AA# installed. Open it from the Start menu.",

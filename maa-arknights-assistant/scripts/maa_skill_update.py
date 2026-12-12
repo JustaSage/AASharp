@@ -63,8 +63,6 @@ def is_managed():
 def _busy():
     home = Path.home()
     dirs = {home / ".maa-gui-bridge"}
-    if sys.platform == "darwin":
-        dirs.add(home / "Library/Containers/com.hguandl.MeoAsstMac/Data/.maa-gui-bridge")
     if os.environ.get("MAA_BRIDGE_DIR"):
         dirs.add(Path(os.environ["MAA_BRIDGE_DIR"]).expanduser())
     for folder in dirs:
@@ -555,7 +553,6 @@ class ManagedInstall:
                     return self.record("foreign", checked, revision=old)
             changed = self.git("diff","--name-only","-z",old,candidate).stdout.decode("utf-8").split("\0")
             native = any(f.startswith(BRIDGE) and not f.lower().endswith((".md",".cmd")) for f in changed)
-            mac = any(f.startswith(SKILL+"/bridge/macos/") for f in changed)
             with tempfile.TemporaryDirectory(dir=self.root) as temp:
                 stage = Path(temp)
                 binary = self.repo / DLL
@@ -592,7 +589,7 @@ class ManagedInstall:
                         return self.record("native_in_use", checked, revision=old,
                                            candidate=candidate, retry_after=self.now()+300)
                 return self.record("updated", checked, previous_revision=old, revision=candidate,
-                                   windows_bridge_changed=native, mac_bridge_changed=mac)
+                                   windows_bridge_changed=native)
 
 
 def bootstrap(*, busy=None):
@@ -619,26 +616,28 @@ def bootstrap(*, busy=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    install = commands.add_parser("install", description=(
-        "Windows uses the prebuilt AA# EXE. Read INSTALL.md at the repository root."
-        if sys.platform == "win32" else None))
+    install = commands.add_parser("install", description="Use the Windows installer in INSTALL.md.")
     install.add_argument("--target", help="Host skill directory to link to the managed copy")
     install.add_argument("--bin-dir", help="Absolute directory for the aa# command (default: a user bin directory)")
-    install.add_argument("--app", help="Verified MAA executable or bridge .app to bind for this user")
+    install.add_argument("--app", help="Verified MAA Windows executable to bind for this user")
     install.add_argument("--dotnet", help=argparse.SUPPRESS)
     install.add_argument("--build-windows", action="store_true", help=argparse.SUPPRESS)
     commands.add_parser("auto", help="Run the normal daily check only from a managed installation")
     commands.add_parser("status", help="Offline status of the managed copy")
     commands.add_parser("update", help="Check now, regardless of the daily interval")
     args = parser.parse_args()
-    if args.command == "install" and sys.platform == "win32":
+    if sys.platform != "win32":
+        print(json.dumps({"ok": False, "state": "unsupported", "code": "WINDOWS_REQUIRED",
+                          "message": "AA# currently supports Windows only."}))
+        return 1
+    if args.command == "install":
         # Cached instructions can still direct agents to this legacy entry point.
         # Stop before cloning, binding another MAA, invoking dotnet or changing the host.
         guide = Path(__file__).resolve().parents[2] / "INSTALL.md"
         print(json.dumps({
             "ok": False, "state": "windows_installer_required", "code": "USE_WINDOWS_INSTALLER",
             "next_action": "read_install_guide",
-            "guide": str(guide) if guide.is_file() else "https://init.aasharp.io/?guide=windows-exe-3",
+            "guide": str(guide) if guide.is_file() else "https://init.aasharp.io/",
             "message": "Stop this legacy source install. Follow the current INSTALL.md to verify and open "
                        "the prebuilt Windows EXE. No compilation, SDK, Git, Python or existing MAA required.",
         }))
@@ -647,21 +646,6 @@ def main():
         manager = ManagedInstall()
         if args.command == "auto":
             result = bootstrap()
-        elif args.command == "install":
-            if args.build_windows:
-                raise UpdateError("--build-windows 已停用，Windows 使用官方 EXE")
-            result = manager.install()
-            if result["state"] == "installed":
-                if args.dotnet:
-                    result["dotnet"] = manager.remember_sdk(args.dotnet)
-                from maa_install_binding import bind_for_install
-                result["app_registration"] = bind_for_install(args.app)
-                if args.target:
-                    from maa_install_link import link_skill
-                    result["host_link"] = str(link_skill(Path(result["skill_path"]), Path(args.target).expanduser()))
-                result["cli"] = manager.provision_cli(args.bin_dir, bundle=False)
-                if result["cli"]["state"] != "installed":
-                    result["ok"] = False
         elif args.command == "status":
             result = manager.status()
         else:
@@ -679,4 +663,7 @@ def main():
 
 
 if __name__ == "__main__":
+    import sys
+    if sys.platform != "win32":
+        raise SystemExit("AA# requires Windows x64 or ARM64.")
     sys.exit(main())

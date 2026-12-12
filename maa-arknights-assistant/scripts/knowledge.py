@@ -29,7 +29,6 @@ ALIASES = {
     "库存保持": ("depot", "仓库识别", "材料库存"),
     "剿灭": ("annihilation", "全权委托"),
     "远程控制协议": ("remote control", "heartbeat", "linkstart", "远控"),
-    "macos": ("mac版", "mac 版", "mac gui", "maamacgui", "苹果电脑", "macplaytools"),
     "gui 桥接": ("gui bridge", "桥接", "maa_bridge_dir"),
     "日志": ("logs", "asst.log", "gui.log", "排查错误", "故障排查"),
     "定时执行": ("定时任务", "闹钟", "scheduler", "timer"),
@@ -96,16 +95,12 @@ def search(query: str) -> dict:
         weight += sum(13 if a in head else 4 if a in content else 0 for a in aliases)
         if item["file"] == "00-index.md":
             weight *= 0.18 if not re.search(r"文档|链接|索引|官网|官方|source|docs", q) else 1.4
-        if ("macos" in aliases or any(w in q for w in ("mac", "playcover"))) and item["file"] == "06-macos.md":
-            weight *= 2.3
         if "全部账号" in aliases and head.startswith("所有账号"):
             weight += 60
         if "清日常" in aliases and "全部账号" not in aliases and head.startswith("单号清日常"):
             weight += 75
         if "触控增强" in aliases and "保活" in head and "触控增强" in head:
             weight += 65
-        if "windows" in q and item["file"] == "06-macos.md":
-            weight *= 0.4
         scores.append(dict(item, score=round(weight, 2)))
     scores.sort(key=lambda x: -x["score"])
     hits = [x for x in scores[:4] if x["score"] >= scores[0]["score"] * .25]
@@ -124,8 +119,8 @@ _RULES = [
      "登录或验证受阻", "等待必要的本人验证，完成后重新确认当前账号，勿重复登录或刷图。", "manual/introduction/startup"),
     ("account", r"账号列表.{0,12}(?:无法|为空|重复|不完整|未识别)|登录名.{0,12}(?:重复|歧义|不唯一)|account\s*switch.{0,32}(?:error|failed|mismatch)|(?:切号|账号切换|切换账号|登录|账号核验).{0,12}(?:失败|不符|错误|异常)|账号不匹配|身份不符|account mismatch|startup:(?:error|failed|failure)",
      "唤醒或切换账号异常", "核对登录名的唯一性、已登录列表、客户端及首页身份。在核实前暂停这个账号的后续执行。", "manual/introduction/startup"),
-    ("permission", r"屏幕录制权限未开启|未开启屏幕录制权限|录屏权限|screen capture permission|accessibility permission|辅助功能权限",
-     "系统界面访问受限", "核对缺少权限的是 GUI 还是控制它的应用。按系统要求完成授权后复查截图。", "manual/device/macos"),
+    ("permission", r"访问被拒绝|拒绝访问|权限不足|access is denied|permission denied",
+     "Windows 拒绝访问", "确认正在使用同一个 Windows 用户，检查安装目录和宿主的本机工具权限。保留现有设置，等待用户处理。", "manual/device/windows"),
     ("version", r"unknown[ _]?task|versionmismatch|version mismatch|版本不匹配|版本不一致|资源.{0,9}(?:加载失败|缺失)|failed to load resource",
      "程序与资源可能不匹配", "核对 GUI、MaaCore 和活动资源是否属于同一套完整安装，查看首个缺失的任务或文件。", "manual/faq"),
     ("resolution", r"unsupportedresolution|resolution(?:error|changed)|分辨率.{0,15}(?:错误|不支持|改变|变化)|不支持.{0,8}分辨率",
@@ -190,7 +185,5 @@ def diagnose(snapshot: dict) -> dict:
     can_repair = (recent_connection >= 0 and len(diagnoses) == 1 and state in ("idle", "failed", "error")
                   and snapshot.get("idle") is True and snapshot.get("connection") == "adb"
                   and bool(snapshot.get("adb")) and tcp and 0 < int(tcp.group(1)) <= 65535)
-    if recent_connection >= 0 and snapshot.get("connection") == "PlayCover":
-        add("playcover", "请核对 PlayCover 连接", "使用游戏标题栏的实际工具地址及 MacPlayTools，保持窗口可见，不要执行 ADB 重连。", "manual/device/macos")
     return {"ok": True, "diagnoses": diagnoses, "repair": "reconnect" if can_repair else None,
             "summary": "。".join(d["problem"] for d in diagnoses) or "当前信息未显示已知故障，不能据此确认日常已完成。"}

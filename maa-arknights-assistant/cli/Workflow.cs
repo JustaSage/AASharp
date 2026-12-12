@@ -217,33 +217,23 @@ internal static partial class Cli
             {
                 var changes = p["overrides"] as Obj;
                 var edits = changes?.DeepClone().AsObject() ?? new Obj();
-                bool windows = Str(gui, "platform") == "windows";
-                if (windows)
+                Require(Str(gui,"platform")=="windows","此版本仅支持 Windows MAA");
+                // LinkStartWithTasks accepts a subset. Never toggle and save excluded
+                // checkboxes, even temporarily, while the asynchronous run is active.
+                foreach (var key in edits.Select(e=>e.Key).Where(k=>k.EndsWith(".IsEnable",StringComparison.Ordinal)).ToArray())
+                    edits.Remove(key);
+                if (Int(gui, "queue_selection") == 1)
                 {
-                    // LinkStartWithTasks accepts a subset. Never toggle and save excluded
-                    // checkboxes, even temporarily, while the asynchronous run is active.
-                    foreach (var key in edits.Select(e=>e.Key).Where(k=>k.EndsWith(".IsEnable",StringComparison.Ordinal)).ToArray())
-                        edits.Remove(key);
-                    if (Int(gui, "queue_selection") == 1)
+                    var queue = new Arr();
+                    foreach (var (row, index) in TaskRows(gui).Select((r, i) => (r, i)))
                     {
-                        var queue = new Arr();
-                        foreach (var (row, index) in TaskRows(gui).Select((r, i) => (r, i)))
-                        {
-                            var kind = Str(row, "type");
-                            if ((mode == "remaining" && kind == "StartUp") ||
-                                !SelectedForRun(row, scope, Str(p, "task"), changes)) continue;
-                            queue.Add(new Obj { ["index"] = index, ["type"] = kind,
-                                ["settings"] = row["settings"]!.DeepClone() });
-                        }
-                        args["queue"] = queue;
+                        var kind = Str(row, "type");
+                        if ((mode == "remaining" && kind == "StartUp") ||
+                            !SelectedForRun(row, scope, Str(p, "task"), changes)) continue;
+                        queue.Add(new Obj { ["index"] = index, ["type"] = kind,
+                            ["settings"] = row["settings"]!.DeepClone() });
                     }
-                }
-                else if (scope == "all")
-                {
-                    // The macOS bridge applies overrides on a value-copy of the list.
-                    foreach (var row in TaskRows(gui))
-                        if (Flag(row, "enabled") && Str(row, "type") != "StartUp" && !DailyTask(Str(row,"type")))
-                            edits[Str(row,"type") + ".IsEnable"] = false;
+                    args["queue"] = queue;
                 }
                 if (edits.Count != 0) args["overrides"] = edits;
             }

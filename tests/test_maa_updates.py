@@ -1,4 +1,4 @@
-"""Sanitized v6.23.3 WPF/MaaMacGui log fixtures. No network or game operations."""
+"""Sanitized v6.23.3 WPF log fixtures. No network or game operations."""
 import datetime
 import json
 from pathlib import Path
@@ -125,24 +125,6 @@ class UpdateLogTest(unittest.TestCase):
         self.put("ResourceUpdater", "Failed to reload resource after import")
         self.assertStates(resources="failed")
 
-    def test_mac_resource_comparison_log_is_independent_of_sparkle(self):
-        self.gui = {"platform": "macos", "pid": 502}
-        self.log = self.root / "Library/Containers/com.hguandl.MeoAsstMac/Data/Library/Application Support/debug/gui.log"
-        self.log.parent.mkdir(parents=True)
-        def emit(level, msg):
-            with self.log.open("a", encoding="utf-8") as f:
-                print(f"[{self.stamp.split('.')[0]}][{level}]{msg}", file=f)
-        with patch.object(Path, "home", return_value=self.root):
-            emit("info", "资源已是最新版本")
-            self.assertStates(resources="latest")
-            emit("trace", "内置资源版本：示例 更新时间：2026-12-07")
-            self.assertStates()
-            emit("info", "发现新资源版本：2026-12-07")
-            self.assertStates(resources="available")
-            emit("error", "无法检查资源更新: private test details")
-            self.assertStates(resources="failed")
-            emit("info", "리소스가 최신 버전입니다.")
-            self.assertStates(resources="latest")
 
 
 if __name__ == "__main__":

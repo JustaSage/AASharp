@@ -28,11 +28,11 @@ MuMu 常见首实例端口 16384，蓝叠常见 5555，雷电可能为 emulator-
 
 ## MuMu 模拟器 6 和现代 MuMu 的版本号
 
-Windows x64 官版和方舟专版 MuMu V4.1.26 起、国际版 V5.21.3 起支持 MAA 截图增强。当前产品在 MAA 界面中叫「MuMu 模拟器」，内部配置名为 `MuMuEmulator12`。现代 MuMu 的软件版本可以是 6.x。另有旧产品「MuMu 模拟器 6」，已于 2023 年停更。根据安装产品、实例管理器和当前 MAA 配置区分两者，不能只看版本号首位。Windows ARM 与 macOS 应查各自平台的连接方式。[官方连接设置](https://docs.maa.plus/zh-cn/manual/connection.html#mumu-截图增强模式) · [v6.23.3 官方 Windows 模拟器列表](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/docs/zh-cn/manual/device/windows.md#L21-L71)
+Windows x64 官版和方舟专版 MuMu V4.1.26 起、国际版 V5.21.3 起支持 MAA 截图增强。当前产品在 MAA 界面中叫「MuMu 模拟器」，内部配置名为 `MuMuEmulator12`。现代 MuMu 的软件版本可以是 6.x。另有旧产品「MuMu 模拟器 6」，已于 2023 年停更。根据安装产品、实例管理器和当前 MAA 配置区分两者，不能只看版本号首位。Windows ARM64 需先核对模拟器与系统的兼容性。[官方连接设置](https://docs.maa.plus/zh-cn/manual/connection.html#mumu-截图增强模式) · [v6.23.3 官方 Windows 模拟器列表](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/docs/zh-cn/manual/device/windows.md#L21-L71)
 
 ## Windows MuMu 截图增强
 
-**先读正在使用的那份 MAA。** 用只读的 `capture`（MCP 名为 `maa_capture`）核对 MAA 本次连接的证据。Windows preview.4 手动核验时，查看 `%LOCALAPPDATA%\Programs\AASharp\MAA\debug\asst.log`。以本轮启动或重连的时间、目标实例和客户端包名圈定记录。不要把普通版 MAA 的日志当作本次连接记录。ADB 能连通、游戏包已安装、默认 ADB 截图出现桌面，都不能单独判定 MAA 的取图方式。MAA 会用 MuMu 的接口按游戏包查找显示屏，未命中时可退到最前面的标签页或主显示屏。[v6.23.3 游戏显示屏选择](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/src/MaaCore/Controller/MumuExtras.cpp#L508-L545)
+**先读正在使用的那份 MAA。** 用只读的 `capture`（MCP 名为 `maa_capture`）核对 MAA 本次连接的证据。Windows preview.6 手动核验时，查看 `%LOCALAPPDATA%\Programs\AASharp\MAA\debug\asst.log`。以本轮启动或重连的时间、目标实例和客户端包名圈定记录。不要把普通版 MAA 的日志当作本次连接记录。ADB 能连通、游戏包已安装、默认 ADB 截图出现桌面，都不能单独判定 MAA 的取图方式。MAA 会用 MuMu 的接口按游戏包查找显示屏，未命中时可退到最前面的标签页或主显示屏。[v6.23.3 游戏显示屏选择](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/src/MaaCore/Controller/MumuExtras.cpp#L508-L545)
 
 | 本次连接留下的证据 | 可以告诉玩家什么 |
 | --- | --- |

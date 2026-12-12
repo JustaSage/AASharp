@@ -11,6 +11,9 @@ def doctor_denied():
 
 
 if __name__=="__main__":
+    import sys
+    if sys.platform != "win32":
+        raise SystemExit("AA# requires Windows x64 or ARM64.")
     from maa_runtime_entry import prepare_cli
     try:
         prepare_cli()
@@ -43,8 +46,7 @@ from maa_app_path import get_app_path
 
 SKILL = Path(__file__).resolve().parents[1]
 HOME = Path.home()
-MAC = HOME / "Library/Containers/com.hguandl.MeoAsstMac/Data/.maa-gui-bridge"
-DIR = Path(os.getenv("MAA_BRIDGE_DIR") or (MAC if sys.platform=="darwin" and (MAC.is_dir() or not (HOME/".maa-gui-bridge").is_dir()) else HOME/".maa-gui-bridge")).expanduser().resolve()
+DIR = Path(os.getenv("MAA_BRIDGE_DIR") or HOME/".maa-gui-bridge").expanduser().resolve()
 JOB = DIR / "workflow.json"
 ACTIONS = ("doctor","status","settings","configure","plan","start","stop","shutdown","accounts","profiles","docs","diagnose","repair","catalog","wait_event","updates","capture","capture_test","screenshot")
 TASKS = ("StartUp","Fight","Mall","Infrast","Recruit","Award","Roguelike")
@@ -171,8 +173,7 @@ def verified_app(s, shared):
     require(isinstance(folder,str) and bool(folder) and Path(folder).is_absolute(),
             "桥接未能证明当前应用是 MAA_SKILL_APP_PATH 登记的 MAA")
     platform=s.get("platform")
-    expected=(shared.parent if platform=="windows" and shared.name.lower()=="maa.exe" else
-              shared/"Contents"/"Resources" if platform=="macos" and shared.suffix.lower()==".app" else None)
+    expected=shared.parent if platform=="windows" and shared.name.lower()=="maa.exe" else None
     require(expected is not None and Path(folder).resolve()==expected.resolve(),
             "当前桥接与 MAA_SKILL_APP_PATH 登记的 MAA 不一致，未操作或启动另一实例")
     return s
@@ -189,10 +190,6 @@ def gui_running():
         args=[str(tool),"/NH","/FO","CSV","/FI","IMAGENAME eq MAA.exe","/FI",f"SESSION eq {session.value}"]
         rows=sp.check_output(args,stdin=sp.DEVNULL,stderr=sp.DEVNULL,timeout=8,creationflags=sp.CREATE_NO_WINDOW)
         return any(row.lower().startswith(b'"maa.exe",') for row in rows.splitlines())
-    if sys.platform=="darwin":
-        rows=sp.check_output(["/bin/ps","-U",str(os.getuid()),"-o","comm="],stdin=sp.DEVNULL,
-                             stderr=sp.DEVNULL,timeout=8,text=True,errors="replace")
-        return any(Path(row.strip()).name in ("MAA","MaaMacGui","MeoAsstMac") for row in rows.splitlines())
     return False
 
 
@@ -225,8 +222,6 @@ def launch_app(gui, shared,*,skip_auto_run=False):
         env["DOTNET_STARTUP_HOOKS"]=str(hook)+(";"+env["MAA_OLD_HOOKS"] if env["MAA_OLD_HOOKS"] else "")
         args=[str(gui)]+(["--skip-startup-auto-run"] if skip_auto_run else [])
         sp.Popen(args,cwd=gui.parent,env=env,stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL)
-    elif sys.platform=="darwin" and gui.suffix==".app" and gui.is_dir():
-        sp.run(["/usr/bin/open",str(gui)],check=True,timeout=10)
     else:
         raise ValueError("已登记的 MAA 路径或 MAA_GUI_EXE 应指向支持桥接的桌面应用")
     for _ in range(12):
@@ -239,9 +234,6 @@ def launch_app(gui, shared,*,skip_auto_run=False):
 
 def adb_run(adb, *args):
     env=dict(os.environ)
-    if sys.platform=="darwin":
-        env.setdefault("ADB_LIBUSB","1")
-        env.setdefault("ADB_MDNS_AUTO_CONNECT","0")
     p=sp.run([adb,*args],stdin=sp.DEVNULL,capture_output=True,text=True,errors="replace",timeout=12,env=env)
     require(p.returncode==0,"ADB 调用失败 "+p.stderr[-300:])
     return p.stdout.strip()
@@ -375,10 +367,6 @@ def plan(s,p):
             if s.get("platform")=="windows":
                 require(isinstance(params.get("UseExpireMedicineForActivity"),bool),
                         "当前桥接无法核对活动临期药，请更新并重新加载 Windows 桥接")
-            if s.get("platform")=="macos":
-                for key,flag in (("MedicineCount","UseMedicine"),("StoneCount","UseStone"),("MedicineExpireDays","UseExpiringMedicine")):
-                    if "Fight."+key in overrides and "Fight."+flag not in overrides:
-                        params[flag]=params[key]>0
             if params.get("UseStone") is not False and "UseStone" in params:
                 risks.add("stone")
             if ((params.get("UseMedicine") is not False and "UseMedicine" in params)
@@ -395,7 +383,7 @@ def plan(s,p):
         require(not any(r["settings"].get("IsEnable",False) is None for r in s["tasks"]),"GUI 队列含单次勾选，切号后会重置。请先明确每个任务的长期勾选状态")
         require(s["client"] in accounts.PACKAGES and s["connection"]=="adb","该服或连接方式不支持模拟器多账号切换")
         wake_count=sum(r["type"]=="StartUp" for r in s["tasks"])
-        require(wake_count==1 or (s.get("platform")=="macos" and wake_count==0),"请在 GUI 保留唯一的开始唤醒任务")
+        require(wake_count==1,"请在 GUI 保留唯一的开始唤醒任务")
         require(not s.get("auto_detect"),"多账号需关闭每次自动检测并固定目标设备")
     result={"ok":True,"scope":scope,"client":s["client"],"address":s.get("address"),"tasks":chosen,
             "hazards":s.get("hazards",[]),"missing_allow":sorted(risks-set(allow))}
@@ -460,9 +448,7 @@ def scan(s,cancel=lambda:None,*,prepare_switch=False):
 
 def diagnosis(s, since=None):
     # Read only the two local log tails. Do not send their raw contents to an agent.
-    if s.get("platform")=="macos":
-        folder=MAC.parent/"Library/Application Support/debug"
-    elif s.get("platform")=="windows" and s.get("maa_dir"):
+    if s.get("platform")=="windows" and s.get("maa_dir"):
         folder=Path(s["maa_dir"])/"debug"
     else:
         return knowledge.diagnose(s)
@@ -810,8 +796,7 @@ def dispatch(action,p,*,inline_image=False):
         except TimeoutError:
             if shared is None:
                 raise
-            s=({"platform":"windows","maa_dir":str(shared.parent)} if shared.suffix.lower()==".exe" else
-               {"platform":"macos","maa_dir":str(shared/"Contents"/"Resources")})
+            s={"platform":"windows","maa_dir":str(shared.parent)}
         return {"ok":True,"updates":check_updates(s,cache_dir=DIR)}
     if action=="start":
         return submit(p)

@@ -128,10 +128,8 @@ class ProgressTests(unittest.TestCase):
         self.append("TaskChainError", task="Fight", id=2)
         self.assertEqual(self.kinds(self.observe()), ["task_failed"])
 
-    def test_macos_log_location_and_native_row_fallback(self):
-        self.s.update(platform="macos", idle=False, tasks=[dict(type="Fight", status="running")])
-        self.log = self.root / "Library/Containers/com.hguandl.MeoAsstMac/Data/Library/Application Support/debug/asst.log"
-        self.log.parent.mkdir(parents=True)
+    def test_windows_native_row_fallback(self):
+        self.s.update(idle=False, tasks=[dict(type="Fight", status="running")])
         with patch.object(Path, "home", return_value=self.root):
             self.observe()
             self.now = 61

@@ -139,14 +139,6 @@
       "linkstart",
       "远控"
     ],
-    "macos": [
-      "mac版",
-      "mac 版",
-      "mac gui",
-      "maamacgui",
-      "苹果电脑",
-      "macplaytools"
-    ],
     "gui 桥接": [
       "gui bridge",
       "桥接",
@@ -197,10 +189,10 @@
     ],
     [
       "permission",
-      "屏幕录制权限未开启|未开启屏幕录制权限|录屏权限|screen capture permission|accessibility permission|辅助功能权限",
-      "系统界面访问受限",
-      "核对缺少权限的是 GUI 还是控制它的应用。按系统要求完成授权后复查截图。",
-      "manual/device/macos"
+      "访问被拒绝|拒绝访问|权限不足|access is denied|permission denied",
+      "Windows 拒绝访问",
+      "确认正在使用同一个 Windows 用户，检查安装目录和宿主的本机工具权限。保留现有设置，等待用户处理。",
+      "manual/device/windows"
     ],
     [
       "version",

@@ -23,7 +23,9 @@ internal static partial class Cli
             if (exe==null) return new Obj { ["ok"]=true, ["state"]="missing", ["code"]="MAA_MISSING",
                 ["path"]=null, ["registered"]=false, ["version"]=null };
             CheckPrivateTree(folder);
+            string digest=PackageRuntime(folder,folder).Digest;
             return new Obj { ["ok"]=true,["state"]="registered",["code"]="OK",["registered"]=true,
+                ["auto_load"]=ExtensionReady(folder,digest),
                 ["path"]=exe,["version"]=SupportedMaa,["sha256"]=MaaAsset(WindowsArch).Hash };
         }
         catch (Exception e) when (e is InvalidOperationException or InvalidDataException or JsonException or FormatException)

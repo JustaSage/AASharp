@@ -7,13 +7,14 @@ global using System.Text.RegularExpressions;
 global using Obj = System.Text.Json.Nodes.JsonObject;
 global using Arr = System.Text.Json.Nodes.JsonArray;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
 
 namespace AASharp;
 
 internal static partial class Cli
 {
     static readonly string[] Actions = ["doctor","status","settings","configure","plan","start","stop","shutdown",
-        "accounts","profiles","docs","diagnose","repair","catalog","wait_event","updates","capture","capture_test","screenshot"];
+        "accounts","profiles","schedule","docs","diagnose","repair","catalog","wait_event","updates","capture","capture_test","screenshot"];
     static readonly string[] Tasks = ["StartUp","Fight","Mall","Infrast","Recruit","Award","Roguelike"];
     static readonly string[] ActiveStates = ["queued","preparing","scanning","syncing","switch","remaining","daily","task","stopping"];
     // ASCII-safe JSON survives Windows shells which decode native UTF-8 as GBK.
@@ -57,6 +58,7 @@ internal static partial class Cli
                 Require(p.Count == 1 && Str(p,"query").Trim().Length is > 0 and <= 160, "请提供 query");
                 return Docs(Str(p,"query"));
             case "profiles": return Profiles(Connected());
+            case "schedule": return Schedule();
             case "configure": return Configure(p);
             case "accounts": return Accounts(p);
             case "plan": return Plan(Connected(), p);
@@ -110,9 +112,33 @@ internal static partial class Cli
     }
 
 #if !MAA_HOST
+    [DllImport("kernel32.dll", ExactSpelling=true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern nint GetStdHandle(int standard);
+
+    [DllImport("kernel32.dll", ExactSpelling=true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern bool SetHandleInformation(nint handle,uint mask,uint flags);
+
+    // The GUI outlives the CLI. A copy of a caller's output pipe in MAA keeps
+    // PowerShell and MCP waiting for EOF even after this process has exited.
+    // Leave the CLI's own handles open and don't change an interactive console.
+    static void KeepCallerStreamsLocal()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        static void Local(int standard)
+        {
+            var handle=GetStdHandle(standard);
+            const uint Inherit=1;
+            if (handle!=0 && handle!=-1) SetHandleInformation(handle,Inherit,0);
+        }
+        if (Console.IsInputRedirected) Local(-10);
+        if (Console.IsOutputRedirected) Local(-11);
+        if (Console.IsErrorRedirected) Local(-12);
+    }
+
     [STAThread]
     public static int Main(string[] args)
     {
+        KeepCallerStreamsLocal();
         Console.OutputEncoding = new UTF8Encoding(false);
         bool machine = args.Contains("--json");
         try
@@ -136,6 +162,14 @@ internal static partial class Cli
             if (args is ["--bundle-info"]) { Console.WriteLine(Json(BundleInfo())); return 0; }
             if (args[0] is "--text" or "--json") args=args[1..];
             else if (args[^1] is "--text" or "--json") args=args[..^1];
+            if (args is ["bootstrap",..])
+            {
+                string? zip=null;
+                if (args is [..,"--maa-zip",var archive]) { zip=archive; args=args[..^2]; }
+                Require(args is ["bootstrap"] or ["bootstrap","--install-only" or "--queue" or "--status"] &&
+                    !(zip!=null && args.Contains("--status")), "Use aa# bootstrap [--install-only | --queue | --status]");
+                return PrintResult("bootstrap",Bootstrap(args.Length==2?args[1]:"",zip),machine);
+            }
             if (args is ["call", ..])
             {
                 machine = true;

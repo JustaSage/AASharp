@@ -120,6 +120,9 @@ def inspect_instances(manager=None, index=None):
 
 
 if __name__ == "__main__":
+    import sys
+    if sys.platform != "win32":
+        raise SystemExit("AA# requires Windows x64 or ARM64.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manager", type=Path, help="Absolute path to MuMuManager.exe")
     parser.add_argument("--index", type=int, help="Exact index of an already identified instance")

@@ -6,7 +6,7 @@
 
 当前号只用 `{"scope":"current"}`。全部已登录账号用 `{"scope":"all"}`，各号按当前 GUI 的同一套计划执行。若玩家要跑各自不同的官方配置，在 Windows 用 `{"scope":"profiles","profiles":["主号","小号"]}`，全名从 `profiles` 获取。两种轮换都会等待该号的“开始唤醒”成功后才提交其余日常。
 
-如果任务中启用了不希望使用的补给或抽取，可加下方临时覆盖。只传本次实际要执行的任务已有的字段。以下示例按 Windows 桥接编写。macOS 没有独立的活动临期药开关，调用时去掉 `Fight.UseExpireMedicineForActivity`。
+如果任务中启用了不希望使用的补给或抽取，可加下方临时覆盖。只传本次实际要执行的任务已有的字段。以下示例按 Windows 桥接编写。
 
 ```json
 {"scope":"all","overrides":{"Fight.UseMedicine":false,"Fight.UseExpiringMedicine":false,"Fight.UseExpireMedicineForActivity":false,"Fight.UseStone":false,"Award.FreeGacha":false}}
@@ -20,7 +20,7 @@
 {"task":"Fight","overrides":{"Fight.StagePlan":["1-7"],"Fight.TimesLimit":3,"Fight.EnableTimesLimit":true,"Fight.Series":1,"Fight.UseMedicine":false,"Fight.UseExpiringMedicine":false,"Fight.UseExpireMedicineForActivity":false,"Fight.UseStone":false,"Fight.EnableTargetDrop":false}}
 ```
 
-“这次最多用一瓶药。” 本次请求额外传 `"allow":["medicine"]`，同时把 Fight.UseMedicine 改为 true、Fight.MedicineCount 改为 1，并保持 Fight.UseExpiringMedicine 为 false。药和石头要分别授权，allow 只表达玩家本次意图，不会主动改动开关。macOS 设置正数可能同时打开数量限制或对应资源开关。全账号的上限会逐号应用。单个账号的预算不要复制到所有账号。
+“这次最多用一瓶药。” 本次请求额外传 `"allow":["medicine"]`，同时把 Fight.UseMedicine 改为 true、Fight.MedicineCount 改为 1，并保持 Fight.UseExpiringMedicine 为 false。药和石头要分别授权，allow 只表达玩家本次意图，不会主动改动开关。全账号的上限会逐号应用。单个账号的预算不要复制到所有账号。
 
 ## 全账号单独作战
 
@@ -48,7 +48,7 @@ Windows 上两个已登录账号各刷 1-7 最多一次，只用现有理智。�
 }
 ```
 
-`expected_accounts` 只约束名单，不决定顺序，也不代替扫描。仅当玩家明确要跑设备上所有已登录账号且未限定名单时才省略。启动时扫描不完整、名单不一致或有歧义都不会提交切号或作战。每号先等 StartUp 切号成功，再单独运行 Fight。不创建或切换 Profile，不调用 sync，不运行已勾选的其他日常。macOS 的切号需要先同步，暂不支持这种模式。
+`expected_accounts` 只约束名单，不决定顺序，也不代替扫描。仅当玩家明确要跑设备上所有已登录账号且未限定名单时才省略。启动时扫描不完整、名单不一致或有歧义都不会提交切号或作战。每号先等 StartUp 切号成功，再单独运行 Fight。不创建或切换 Profile，不调用 sync，不运行已勾选的其他日常。
 
 要求一关一次时保留单个关卡、次数限制和一倍连战，关闭目标掉落、备选关卡及周计划。其他次数按玩家要求逐号设置。普通药、临期药、活动临期药相互独立，旧版 Windows 桥无法报告活动临期药时要更新并重新加载桥。用 `status` 核对每个序号的 switch 和 task 回执，实际通关次数另看结算记录，某号失败不要整批重跑。
 
@@ -62,7 +62,7 @@ Windows 上两个已登录账号各刷 1-7 最多一次，只用现有理智。�
 {"changes":{"Recruit.MaxTimes":3,"Recruit.UseExpedited":false,"Award.IsEnable":true}}
 ```
 
-以上是 configure 请求。可用 settings 查看实际支持的字段。IsEnable 控制勾选。macOS 的日常文件按原生方式保存，Windows 由 GUI 的 ConfigFactory 延迟写盘。工具回读运行中模型，不并行编辑文件。不要用此接口输入程序路径、命令或凭据。不同 GUI 的字段并非一一对应，不支持的键会拒绝。任务机制和例外见 [MAA 任务手册](manual/04-tasks.md)。
+以上是 configure 请求。可用 settings 查看实际支持的字段。IsEnable 控制勾选。日常文件由 GUI 的 ConfigFactory 延迟写盘。工具回读运行中模型，不并行编辑文件。不要用此接口输入程序路径、命令或凭据。不同 GUI 的字段并非一一对应，不支持的键会拒绝。任务机制和例外见 [MAA 任务手册](manual/04-tasks.md)。
 
 ## 状态、停止、错误
 

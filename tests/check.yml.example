@@ -7,14 +7,6 @@ on:
 permissions:
   contents: read
 jobs:
-  python:
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: python3 -B -m unittest discover -s tests -v
   windows:
     runs-on: windows-latest
     timeout-minutes: 10

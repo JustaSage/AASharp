@@ -31,8 +31,8 @@ def check(executable):
         assert not run("catalog").lstrip().startswith(b"{")
         assert b"aa# help" in run("bogus", code=1)
         actions = json.loads(run("catalog", "--json"))["actions"]
-        assert len(set(actions)) == info["actions"] == 19
-        assert "wait_event" in actions and "accounts" in actions and "screenshot" in actions
+        assert len(set(actions)) == info["actions"] == 20
+        assert "wait_event" in actions and "accounts" in actions and "screenshot" in actions and "schedule" in actions
         assert info["version"] in run("--version").decode()
         licenses = run("--licenses")
         assert b"GNU AFFERO GENERAL PUBLIC LICENSE" in licenses and b"Microsoft" in licenses

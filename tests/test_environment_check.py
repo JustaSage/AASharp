@@ -138,15 +138,6 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(report["maa"], {"status": "found", "paths": [str(shared)],
                                          "searched": ["MAA_SKILL_APP_PATH"]})
 
-    def test_macos_bundles_and_explicit_android_sdk(self):
-        gui = self.file("My Apps/MAA-Bridge.app/Contents/Info.plist").parents[1]
-        mumu = self.file("My Apps/MuMuPlayer Pro.app/Contents/Info.plist").parents[1]
-        adb = self.file("sdk/platform-tools/adb")
-        adb.chmod(0o755)
-        report = self.inventory(platform="darwin", maa=gui, mumu=mumu, env={"ANDROID_HOME": str(self.root / "sdk")})
-        self.assertEqual(report["maa"]["paths"], [str(gui)])
-        self.assertEqual(report["mumu"]["paths"], [str(mumu)])
-        self.assertEqual(report["adb"]["paths"], [str(adb)])
 
 
 class ProbeTests(unittest.TestCase):

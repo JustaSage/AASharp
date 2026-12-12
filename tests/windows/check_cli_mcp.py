@@ -121,7 +121,8 @@ def check(exe, root):
             else:
                 assert tools[name] == spec
         assert set(tools) == set(legacy.TOOLS) | {"maa_" + name for name in
-            ("inventory", "emulators", "connect", "verify", "setup", "self_update", "desktop_status", "confirm_agreement")}
+            ("inventory", "emulators", "connect", "verify", "setup", "self_update", "desktop_status", "confirm_agreement", "schedule")}
+        assert tools["maa_schedule"]["annotations"]["readOnlyHint"]
         for name in ("connect", "setup", "verify", "confirm_agreement"):
             assert not tools["maa_" + name]["annotations"]["readOnlyHint"]
         assert tools["maa_self_update"]["annotations"]["readOnlyHint"]

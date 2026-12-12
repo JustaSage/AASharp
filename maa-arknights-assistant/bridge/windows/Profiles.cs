@@ -91,9 +91,12 @@ internal static partial class Gui
             start.ArgumentList.Add("--skip-startup-auto-run");
         // Initialize removed our hook from this process's environment. Supply
         // it only to the verified successor, preserving the original hook list.
-        string? old=Environment.GetEnvironmentVariable("DOTNET_STARTUP_HOOKS");
-        start.Environment["MAA_OLD_HOOKS"]=old ?? "";
-        start.Environment["DOTNET_STARTUP_HOOKS"]=string.IsNullOrEmpty(old) ? hook : hook+Path.PathSeparator+old;
+        if (!StartupHook.Managed)
+        {
+            string? old=Environment.GetEnvironmentVariable("DOTNET_STARTUP_HOOKS");
+            start.Environment["MAA_OLD_HOOKS"]=old ?? "";
+            start.Environment["DOTNET_STARTUP_HOOKS"]=string.IsNullOrEmpty(old) ? hook : hook+Path.PathSeparator+old;
+        }
         start.Environment["MAA_GUI_BRIDGE"]="1";
         AASharp.Cli.PrepareHostRestart(start);
         start.Environment["MAA_PROFILE_RESTART"]="1";

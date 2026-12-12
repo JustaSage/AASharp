@@ -445,7 +445,7 @@ class ManagedSkillTest(unittest.TestCase):
             self.assertEqual(Path(result["guide"]), SCRIPTS.parents[1] / "INSTALL.md")
             self.assertFalse((self.tmp / "ignored").exists())
 
-    def test_cli_auto_respects_scope_and_interval_and_install_passes_app(self):
+    def test_cli_auto_respects_scope_and_interval(self):
         def run(args):
             out=io.StringIO()
             with mock.patch.object(sys,"argv",["maa_skill_update.py",*args]),contextlib.redirect_stdout(out):
@@ -457,13 +457,17 @@ class ManagedSkillTest(unittest.TestCase):
              mock.patch.object(updater,"is_managed",return_value=True):
             with mock.patch.object(self.manager,"git",side_effect=AssertionError("auto must respect 24h")):
                 self.assertEqual(run(["auto"])["state"],"cached")
-            bind=mock.Mock(return_value={"state":"pending"})
-            with mock.patch.object(updater,"sys",types.SimpleNamespace(platform="darwin")), \
-                 mock.patch.dict(sys.modules,{"maa_install_binding":types.SimpleNamespace(bind_for_install=bind)}):
-                result = run(["install","--app","explicit-app","--bin-dir",str(self.tmp / "cli")])
-                self.assertEqual(result["app_registration"]["state"],"pending")
-                self.assertEqual(result["cli"]["state"],"installed")
-                bind.assert_called_once_with("explicit-app")
+
+    def test_non_windows_cli_refuses_install_and_update_before_writing(self):
+        for platform in ("darwin", "linux"):
+            for command in ("install", "auto", "update"):
+                out = io.StringIO()
+                with mock.patch.object(updater, "sys", types.SimpleNamespace(platform=platform)), \
+                     mock.patch.object(sys, "argv", ["maa_skill_update.py", command]), \
+                     mock.patch.object(updater, "ManagedInstall") as manager, contextlib.redirect_stdout(out):
+                    self.assertEqual(updater.main(), 1)
+                    manager.assert_not_called()
+                self.assertEqual(json.loads(out.getvalue())["code"], "WINDOWS_REQUIRED")
 
     def test_dev_bootstrap_does_not_check_or_write(self):
         with mock.patch.object(updater, "_root", return_value=self.tmp/"other"), \

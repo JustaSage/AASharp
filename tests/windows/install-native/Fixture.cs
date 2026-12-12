@@ -386,6 +386,7 @@ internal static partial class Cli
         Parallel.For(0,4,_=>Require(PrivateAppPath(dest)==exe));
         Require(Str(ProvisionPrivateMaa(dest,false,null),"state")=="registered");
         Require(Str(ProvisionPrivateMaa(dest,true,archive),"state")=="registered");
+        CheckStartup(dest);
         Console.WriteLine($"Concurrent reads, inventory and idempotent recheck in {elapsed.Elapsed.TotalSeconds:F2}s.");
         Directory.CreateDirectory(Path.Combine(dest,"config"));
         File.WriteAllText(Path.Combine(dest,"config","private-fixture.txt"),"preserved");
@@ -394,8 +395,41 @@ internal static partial class Cli
         string saved=Directory.EnumerateDirectories(Path.Combine(root,"backups"),"MAA-*").Single();
         Require(File.ReadAllText(Path.Combine(saved,"config","private-fixture.txt"))=="preserved");
         Require(!Directory.EnumerateFiles(saved,"*.exe",SearchOption.AllDirectories).Any());
+        Require(!File.Exists(Path.Combine(saved,RuntimeFile)) && !Directory.Exists(Path.Combine(saved,ExtensionFolder)));
         Require(Str(ProvisionPrivateMaa(dest,false,null),"state")=="missing" && BinaryHash(archive)==asset.Hash);
         Console.WriteLine($"Removed official programs and verified preserved fixture data in {elapsed.Elapsed.TotalSeconds:F2}s.");
+    }
+
+    static void CheckStartup(string folder)
+    {
+        string config=Path.Combine(folder,RuntimeFile);
+        byte[] original=File.ReadAllBytes(config);
+        string extension=ExtensionPath(folder,BundledDigest);
+        Require(!Flag(InspectPrivateMaa(folder),"auto_load"));
+        using (var edit=ChangeRuntime(folder,folder,BundledDigest))
+        {
+            Require(Flag(InspectPrivateMaa(folder),"auto_load") && BinaryHash(extension)==BundledDigest);
+            Require(ChangeRuntime(folder,folder,BundledDigest)==null);
+        }
+        Require(!File.Exists(extension) && File.ReadAllBytes(config).AsSpan().SequenceEqual(original));
+        using (var edit=ChangeRuntime(folder,folder,BundledDigest)) edit!.Commit();
+        var current=File.ReadAllBytes(config);
+        Require(Str(JsonNode.Parse(current)!["runtimeOptions"]!["configProperties"],"STARTUP_HOOKS")=="libloader;"+extension);
+        File.AppendAllText(config," ");
+        Require(!Flag(InspectPrivateMaa(folder),"ok"));
+        Reject<InvalidOperationException>(()=>ChangeRuntime(folder,folder,""));
+        File.WriteAllBytes(config,current);
+        File.WriteAllText(extension,"foreign bytes");
+        Require(!Flag(InspectPrivateMaa(folder),"auto_load"));
+        Reject<InvalidOperationException>(()=>ChangeRuntime(folder,folder,BundledDigest));
+        Require(File.ReadAllText(extension)=="foreign bytes");
+        File.Delete(extension);
+        using (var edit=ChangeRuntime(folder,folder,BundledDigest)) edit?.Commit();
+        Require(Flag(InspectPrivateMaa(folder),"auto_load"));
+        using (var edit=ChangeRuntime(folder,folder,"")) edit!.Commit();
+        Require(!File.Exists(extension) && File.ReadAllBytes(config).AsSpan().SequenceEqual(original));
+        using (var edit=ChangeRuntime(folder,folder,BundledDigest)) edit!.Commit();
+        Console.WriteLine("Verified stock loader, auto-load, rollback, tampering refusal and missing component recovery.");
     }
 
     static void CheckDoubaoIntegration(string stage,string source)
@@ -511,6 +545,16 @@ internal static partial class Cli
             CheckManifest();
             CheckArchive(home);
             CheckPrivateMaa(home);
+            string app=Path.Combine(home,"test # 用户","AASharp","MAA");
+            foreach (string name in RequiredMaaFiles)
+            {
+                string path=Path.Combine(app,name);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path,name==RuntimeFile ? """{"runtimeOptions":{"configProperties":{"STARTUP_HOOKS":"libloader"}}}""" : name);
+            }
+            RecordPrivateMaa(app,app,RequiredMaaFiles);
+            CheckStartup(app);
+            Require(RemovePrivateMaa(Path.GetDirectoryName(app)!) && !Directory.Exists(app));
             Console.WriteLine("Native setup, private MAA isolation and recovery, legacy migration, private registry, PATH, local upgrade, abort recovery, uninstall, update/rollback and signature tests passed.");
             return 0;
         }

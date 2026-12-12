@@ -1,6 +1,6 @@
 ---
 name: maa-arknights-assistant
-description: 通过 AA# 的本机 MCP 准备 MAA 和明日方舟，识别已保存账号，执行单号或多号日常、作战、基建、公招、领奖，查询进度、停止或排障。Use for MaaAssistantArknights setup, daily tasks and account rotation.
+description: 在 Windows 上通过 AA# 的本机 MCP 准备 MAA 和明日方舟，识别已保存账号，执行单号或多号日常、作战、基建、公招、领奖，查询进度、停止或排障。Use for MaaAssistantArknights setup, daily tasks and account rotation.
 ---
 
 # AA#
@@ -22,13 +22,18 @@ if ($app.path -ne $exe -or (Get-FileHash -LiteralPath $exe).Hash -ne $app.sha256
 '{}' | & $exe call maa_desktop_status -
 ```
 
-macOS 仅使用宿主已接入的 MCP。连接不可用时说明缺少的能力。Windows 未安装时按当前免编译安装指南使用官方 EXE，无需 Git、Python、.NET SDK 或用户另装 MAA。
+仅支持 Windows x64 和 ARM64。其他系统直接说明暂不支持并停止。未安装时只按 https://init.aasharp.io 的当前说明运行安装命令，已有安装也可以用同一条命令继续。无需 Git、Python、.NET SDK 或用户另装 MAA。
 
 ## 准备和验收
 
 - 用 `maa_desktop_status` 确认 MAA 宿主和授权状态。安装或补齐环境用 `maa_setup`，收到 `preparing` 时查状态，按返回的 `next_action` 继续。已有账号记录交给 AA# 唤醒。只有真正需要登录或验证时才请玩家操作，之后用 `maa_setup {"resume":true}` 接续。不要索取凭据或发送个人截图。
 - 遇到 `review_maa_agreement`，直接问玩家“你同意 MAA 用户协议，并授权我这次帮你接受吗？”协议可在 MAA 中查看。收到本次明确同意后调用 `maa_confirm_agreement {"accept":true}`，若拒绝则传 `{"accept":false}` 并停止。不得推断同意。
 - 用 `maa_verify` 核对实际状态。只在验收成功后报告配置完成。安装验收不执行日常。用 `maa_docs` 查询功能说明。
+
+## 定时执行
+
+- 用 `maa_schedule` 只读查看 MAA 原生定时、系统本地时间、配置切换和冲突。`wake_registration=verified` 仅代表 Windows 计划任务已匹配。用户仍须登录，唤醒受电源策略影响。定时不等于已执行。
+- AA# 随它安装的 MAA.exe 自动加载。开启「启动后自动运行」时直接打开 MAA 可能提交勾选任务。不要替用户创建额外定时或在预计触发时间补发任务。
 
 ## 日常
 

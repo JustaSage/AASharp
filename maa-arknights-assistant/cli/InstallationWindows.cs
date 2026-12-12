@@ -105,9 +105,11 @@ internal static partial class Cli
             var hash = Str(record,"sha256");
             if (!versions.Any(v => v!.GetValue<string>() == hash)) versions.Add(hash);
             Require(Encoding.UTF8.GetByteCount(record.ToJsonString()) <= 120 * 1024, "安装记录已达到上限");
+            using var runtime=PrepareRuntime(record,prior);
             if (hive == null)
             {
                 Atomic(Pointer,record);
+                CommitRuntime(runtime,record,prior);
                 return;
             }
             var pathEdit=PlanPath(prior,record,terminal);
@@ -152,6 +154,7 @@ internal static partial class Cli
                 }
                 legacyBackup=ReplaceLegacy(record,prior,migrate);
                 if (!JsonNode.DeepEquals(record,prior)) Atomic(Pointer,record);
+                CommitRuntime(runtime,record,prior);
                 published=true;
                 if (pathChanged) NotifyPath();
             }

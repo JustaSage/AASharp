@@ -367,6 +367,7 @@ def check(dotnet, single_file=False):
         shutil.copy2(exe, exe.with_name("adb.exe"))
         box = Mailbox(root, exe)
         subprocess.run([str(exe), "--test-emulators"], check=True, timeout=30)
+        subprocess.run([str(exe), "--test-schedule"], check=True, timeout=30)
         thread = threading.Thread(target=box.serve, daemon=True)
         thread.start()
         try:

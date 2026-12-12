@@ -34,8 +34,6 @@ def _task(value):
 
 
 def _logpath(snapshot):
-    if snapshot.get("platform") == "macos":
-        return Path.home() / "Library/Containers/com.hguandl.MeoAsstMac/Data/Library/Application Support/debug/asst.log"
     folder = snapshot.get("maa_dir")
     if snapshot.get("platform") == "windows" and isinstance(folder, str) and Path(folder).is_absolute():
         return Path(folder) / "debug/asst.log"
@@ -185,7 +183,7 @@ class Tracker:
         if not isinstance(snapshot, dict) or type(snapshot.get("pid")) is not int or type(snapshot.get("idle")) is not bool:
             return []
         target = (snapshot.get("platform"), snapshot["pid"])
-        if target[0] not in ("windows", "macos"):
+        if target[0] != "windows":
             return []
         now = self.clock()
         first = target != self.target
