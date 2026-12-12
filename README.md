@@ -2,11 +2,11 @@
 
 用一句话安排《明日方舟》日常。AI 助手通过本机 MCP 把任务交给 MAA。提交成功后可以关闭聊天，让 MAA 和模拟器继续运行。你可以随时在 MAA 的「AA#」页查看进度或停止任务。
 
-[官网](https://aasharp.io/) · [Windows 安装包与校验值](https://github.com/JustaSage/AASharp/releases/tag/v0.3.0-preview.6) · [安装指南](https://init.aasharp.io) · [常见问题](https://aasharp.io/#faq)
+[官网](https://aasharp.io/) · [Windows 安装包与校验值](https://github.com/JustaSage/AASharp/releases/tag/v0.3.0-preview.7) · [安装指南](https://init.aasharp.io) · [常见问题](https://aasharp.io/#faq)
 
 ## 快速安装
 
-当前仅支持 Windows。**0.3.0-preview.6** 提供 x64 和 ARM64 安装包，适配官方 MAA v6.23.3。使用支持本机工具的助手时，把下面这句话发给它。豆包桌面版请选择「工作任务 → 本地电脑」。
+当前仅支持 Windows。**0.3.0-preview.7** 提供 x64 和 ARM64 安装包，适配官方 MAA v6.23.3。使用支持本机工具的助手时，把下面这句话发给它。豆包桌面版请选择「工作任务 → 本地电脑」。
 
 > 请按照 `https://init.aasharp.io` 的说明安装 AA#
 
@@ -18,7 +18,7 @@
 
 [查看脚本](https://init.aasharp.io/install.ps1) · [安装进度与返回结果](INSTALL.md)。仅安装并打开 MAA 可在末尾加 `-InstallOnly`，只下载校验可加 `-Check`。升级也可使用同一条命令。遇到登录或授权请按提示处理。
 
-手动安装可选 [Intel / AMD x64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.6/AASharp-Setup-win-x64.exe) 或 [Windows ARM64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.6/AASharp-Setup-win-arm64.exe)。按[校验文件](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.6/SHA256SUMS.txt)核对 SHA-256 后双击安装。安装界面支持中文和英文。按提示下载所需依赖（MAA），等待 MAA 打开。运行时和桥接已打包，安装时请跳过开发工具检查和源码构建。
+手动安装可选 [Intel / AMD x64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.7/AASharp-Setup-win-x64.exe) 或 [Windows ARM64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.7/AASharp-Setup-win-arm64.exe)。按[校验文件](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.7/SHA256SUMS.txt)核对 SHA-256 后双击安装。安装界面支持中文和英文。按提示下载所需依赖（MAA），等待 MAA 打开。运行时和桥接已打包，安装时请跳过开发工具检查和源码构建。
 
 1. 安装器会为已检测到的豆包桌面版添加 AA# 技能，保留自定义说明。支持原生 MCP 的助手也可以从 MAA「设置」右边的「AA#」页复制接入配置，导入后重连。
 2. 让助手准备环境，或自己点击「准备环境」。AA# 连接模拟器并核对截图和触控。处理协议后会完成首次向导，回到「一键长草」。

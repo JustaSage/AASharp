@@ -1,12 +1,12 @@
-# 安装 AA# · Windows 0.3.0-preview.6
+# 安装 AA# · Windows 0.3.0-preview.7
 
 **这是成品安装指南。** 只支持 Windows x64 和 ARM64。第一步直接运行下面的一行 PowerShell。不要检查或安装 Git、Python、.NET SDK、下载源码、编译 DLL、手工寻找模拟器或注册系统服务。其他系统请停止并说明暂不支持。
 
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod 'https://init.aasharp.io/windows/preview.6/install.ps1'))) -Json
+& ([scriptblock]::Create((Invoke-RestMethod 'https://init.aasharp.io/windows/preview.7/install.ps1'))) -Json
 ```
 
-需要本机 PowerShell 5.1 或 7 和网络。使用当前用户权限。仅在用户要求安装 AA# 时运行。[先查看脚本](https://init.aasharp.io/windows/preview.6/install.ps1)或[手动下载](https://github.com/JustaSage/AASharp/releases/tag/v0.3.0-preview.6)。宿主禁止本机执行时停止并说明缺少的权限。无需更改执行策略或以管理员身份运行。
+需要本机 PowerShell 5.1 或 7 和网络。使用当前用户权限。仅在用户要求安装 AA# 时运行。[先查看脚本](https://init.aasharp.io/windows/preview.7/install.ps1)或[手动下载](https://github.com/JustaSage/AASharp/releases/tag/v0.3.0-preview.7)。宿主禁止本机执行时停止并说明缺少的权限。无需更改执行策略或以管理员身份运行。
 
 脚本选择架构，核对内置 SHA-256、版本和发布类型，安装或升级 AA#。AA# 下载并核验所需依赖（MAA v6.23.3），打开 MAA、准备模拟器和游戏、核对截图与触控。首次可能需要几分钟。保留已有 MAA、账号和用户自定义文件。安装期间不提交日常。可唤醒已保存账号，登录验证由本人完成。
 
@@ -27,8 +27,12 @@ $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Progra
 $app = Get-Content -LiteralPath (Join-Path $root 'current.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($app.sha256 -notmatch '^[a-f0-9]{64}$') { throw 'Invalid installation' }
 $exe = Join-Path $root "versions\$($app.sha256)\aa#.exe"
-if ($app.path -ne $exe -or (Get-FileHash -LiteralPath $exe).Hash -ne $app.sha256) { throw 'Invalid installation' }
+if ($app.path -ne $exe) { throw 'Invalid AA# path' }
+$sha = [Security.Cryptography.SHA256]::Create()
+try { $hash = [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($exe))).Replace('-', '') }
+finally { $sha.Dispose() }
+if ($hash -ne $app.sha256) { throw 'Invalid AA# installation' }
 '{}' | & $exe call maa_desktop_status -
 ```
 
-核对 `host=MAA`、`auto_load=true`、`private_maa=true`、`tab_ready=true` 和 `authorized=true`。人工处理后用 `maa_verify {}` 验收，要求 `code=VERIFIED` 且 `screen.page=home`。只装软件、暂不准备游戏可用 `-InstallOnly`。仅校验安装包用 `-Check`。手动核验见 [SHA256SUMS.txt](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.6/SHA256SUMS.txt)。[常见问题](https://aasharp.io/#faq)
+核对 `host=MAA`、`auto_load=true`、`private_maa=true`、`tab_ready=true` 和 `authorized=true`。人工处理后用 `maa_verify {}` 验收，要求 `code=VERIFIED` 且 `screen.page=home`。只装软件、暂不准备游戏可用 `-InstallOnly`。仅校验安装包用 `-Check`。手动核验见 [SHA256SUMS.txt](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.7/SHA256SUMS.txt)。[常见问题](https://aasharp.io/#faq)

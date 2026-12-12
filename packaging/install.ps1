@@ -14,11 +14,11 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $PSNativeCommandUseErrorActionPreference = $false
-$version = '0.3.0-preview.6+b22e0993146d53a51f22d9d7a74fd6c76837d44f'
+$version = '0.3.0-preview.7+f0ba0b6ec86e6ab19d377076cce313e2c2be47fc'
 $release = $version.Split('+')[0]
 $pins = @{
-    x64   = '653eaa2d7478f53f02fbcc51d16b5b3b5603d7fd3039f6f90da79307425bb737'
-    arm64 = '62d3449b1a48973fdddb3d0f6a7aeb777fdb4dcf5c1437771907073e65f18b57'
+    x64   = '92260e712ed2260a761a4d30e3b4868448cdf2ca8c73674de0751db72c151382'
+    arm64 = '1f9eeeeb87573b12038349de32fdd889bd1faddbaf54a87cd41feee19af664bc'
 }
 $temp = $null
 $package = $null
@@ -41,7 +41,14 @@ function Test-AASharpPackage([string] $Path) {
     if (-not [IO.File]::Exists($Path)) { return $false }
     $item = Get-Item -LiteralPath $Path -Force
     if ($item.Length -le 0 -or $item.Length -gt 256MB -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
-    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -eq $sha
+    # Some callers start Windows PowerShell with another host's PSModulePath,
+    # where the Get-FileHash script function is unavailable.
+    $stream = [IO.File]::OpenRead($Path)
+    try {
+        $algorithm = [Security.Cryptography.SHA256]::Create()
+        try { return [BitConverter]::ToString($algorithm.ComputeHash($stream)).Replace('-', '') -eq $sha }
+        finally { $algorithm.Dispose() }
+    } finally { $stream.Dispose() }
 }
 
 function Get-AASharpPackage([string] $Url, [string] $Target) {
@@ -85,9 +92,9 @@ try {
     $exe = Join-Path $root "versions\$sha\aa#.exe"
     $pointer = Join-Path $root 'current.json'
     $name = "AASharp-Setup-win-$arch.exe"
-    $stage = 'download'
-    $failure = 'DOWNLOAD_FAILED'
-    $hint = "Could not download AA#. Check your network or open https://github.com/JustaSage/AASharp/releases/tag/v$release"
+    $stage = 'verify'
+    $failure = 'PACKAGE_READ_FAILED'
+    $hint = 'AA# could not read the installed package. Check the current user and file access.'
     if (Test-AASharpPackage $exe) {
         $package = $exe
     } elseif ($Status) {
@@ -95,11 +102,15 @@ try {
         $hint = "AA# $release is not installed for this Windows user."
         throw $hint
     } else {
+        $stage = 'download'
+        $failure = 'DOWNLOAD_FAILED'
+        $hint = "Could not download AA#. Check your network or open https://github.com/JustaSage/AASharp/releases/tag/v$release"
         Write-AASharpStep "Downloading AA# $release for Windows $arch..."
         $temp = Join-Path ([IO.Path]::GetTempPath()) ('AASharp-' + [Guid]::NewGuid().ToString('N'))
         $null = New-Item -ItemType Directory -Path $temp
         $package = Join-Path $temp $name
         Get-AASharpPackage "https://github.com/JustaSage/AASharp/releases/download/v$release/$name" $package
+        $stage = 'verify'
         $failure = 'DIGEST_MISMATCH'
         $hint = 'AA# did not match the published SHA-256. Nothing was started.'
         if (-not (Test-AASharpPackage $package)) { throw $hint }
@@ -140,12 +151,16 @@ try {
     $hint = 'Check AA# setup progress before retrying. No task has been requested.'
     if ($Start) {
         $proc = Start-Process -FilePath $exe -ArgumentList 'bootstrap','--queue' -WindowStyle Hidden -PassThru
-        if (-not $proc.WaitForExit(1200)) {
-            Write-AASharpResult ([ordered]@{ok=$true;installed=$true;ready=$false;state='preparing';code='PREPARING';version=$version;next_action='check_status';message='AA# is preparing MAA. Check progress with -Status.'})
-            return
-        }
+        try {
+            if (-not $proc.WaitForExit(1200)) {
+                Write-AASharpResult ([ordered]@{ok=$true;installed=$true;ready=$false;state='preparing';code='PREPARING';version=$version;next_action='check_status';message='AA# is preparing MAA. Check progress with -Status.'})
+                return
+            }
+        } finally { $proc.Dispose() }
         $Status = $true
     }
+    # The installed CLI launches the GUI independently. Keep the exact result
+    # of this request, including any prompt that requires the user's attention.
     $options = @('bootstrap')
     if ($Status) { $options += '--status' }
     elseif ($InstallOnly) { $options += '--install-only' }
