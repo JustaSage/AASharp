@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto';
 
 const here = file => new URL(file, import.meta.url);
 const read = (file, encoding = 'utf8') => readFile(here(file), encoding);
-const release = 'v0.3.0-preview.8';
-const guidePath = '/windows/preview.8';
+const release = 'v0.3.0-preview.9';
+const guidePath = '/windows/preview.9';
 const downloads = 'https://github.com/JustaSage/AASharp/releases/download/' + release + '/';
 const script = (await read('../packaging/install.ps1')).replaceAll('\r\n', '\n');
 // A versioned link in an older conversation must keep the exact installer pins
@@ -13,6 +13,7 @@ const archives = [];
 for (const [name, revision, sha256] of [
   ['preview.6', 'windows-bootstrap-1', 'b0914112937c33a6ca75c2b5e17a6ff5a06a9a37b5ce6a339f6effca29730b50'],
   ['preview.7', 'windows-bootstrap-2', 'ff2542e4e00c0000f5bf2ace563adedcf7b0afa7af4769037d0144642fd109c2'],
+  ['preview.8', 'windows-bootstrap-3', '27d8dbaa64fd00f30e2febb9b5b26b2c08f9659aa57e1f50aec94ff9328e2ce6'],
 ]) {
   const version = '0.3.0-' + name;
   const path = '/windows/' + name;
@@ -33,7 +34,7 @@ if (new Set(hashes).size !== 2 || /\+([0-9a-f])\1{39}'/.test(script) || hashes.s
 const files = {
   release,
   guidePath,
-  guideRevision: 'windows-bootstrap-3',
+  guideRevision: 'windows-bootstrap-4',
   html: await read('index.html'),
   css: await read('style.css'),
   js: await read('app.js'),

@@ -2,11 +2,11 @@
 
 用一句话安排《明日方舟》日常。AI 助手通过本机 MCP 把任务交给 MAA。提交成功后可以关闭聊天，让 MAA 和模拟器继续运行。你可以随时在 MAA 的「AA#」页查看进度或停止任务。
 
-[官网](https://aasharp.io/) · [Windows 安装包与校验值](https://github.com/JustaSage/AASharp/releases/tag/v0.3.0-preview.8) · [安装指南](https://init.aasharp.io) · [常见问题](https://aasharp.io/#faq)
+[官网](https://aasharp.io/) · [Windows 安装包与校验值](https://github.com/JustaSage/AASharp/releases/tag/v0.3.0-preview.9) · [安装指南](https://init.aasharp.io) · [常见问题](https://aasharp.io/#faq)
 
 ## 快速安装
 
-当前仅支持 Windows。**0.3.0-preview.8** 提供 x64 和 ARM64 安装包，适配官方 MAA v6.23.3。使用支持本机工具的助手时，把下面这句话发给它。豆包桌面版请选择「工作任务 → 本地电脑」。
+当前仅支持 Windows。**0.3.0-preview.9** 提供 x64 和 ARM64 安装包，适配官方 MAA v6.23.3。使用支持本机工具的助手时，把下面这句话发给它。豆包桌面版请选择「工作任务 → 本地电脑」。
 
 > 请按照 `https://init.aasharp.io` 的说明安装 AA#
 
@@ -18,7 +18,7 @@
 
 [查看脚本](https://init.aasharp.io/install.ps1) · [安装进度与返回结果](INSTALL.md)。仅安装并打开 MAA 可在末尾加 `-InstallOnly`，只下载校验可加 `-Check`。升级也可使用同一条命令。遇到登录或授权请按提示处理。
 
-手动安装可选 [Intel / AMD x64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.8/AASharp-Setup-win-x64.exe) 或 [Windows ARM64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.8/AASharp-Setup-win-arm64.exe)。按[校验文件](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.8/SHA256SUMS.txt)核对 SHA-256 后双击安装。安装界面支持中文和英文。按提示下载所需依赖（MAA），等待 MAA 打开。运行时和桥接已打包，安装时请跳过开发工具检查和源码构建。
+手动安装可选 [Intel / AMD x64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.9/AASharp-Setup-win-x64.exe) 或 [Windows ARM64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.9/AASharp-Setup-win-arm64.exe)。按[校验文件](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.9/SHA256SUMS.txt)核对 SHA-256 后双击安装。安装界面支持中文和英文。按提示下载所需依赖（MAA），等待 MAA 打开。运行时和桥接已打包，安装时请跳过开发工具检查和源码构建。
 
 1. 安装器会为已检测到的豆包桌面版添加 AA# 技能，保留自定义说明。支持原生 MCP 的助手也可以从 MAA「设置」右边的「AA#」页复制接入配置，导入后重连。
 2. 让助手准备环境，或自己点击「准备环境」。AA# 连接模拟器并核对截图和触控。处理协议后会完成首次向导，回到「一键长草」。
@@ -34,6 +34,9 @@
 
 - **定时**。MAA 在托盘时继续工作。完全退出后，要在 MAA 中启用「定时唤醒」才能让 Windows 尝试提前 5 分钟打开它。用户需要保持登录。电源策略和硬件也会影响唤醒。用 `aa# schedule` 或 `maa_schedule` 检查下一次时间、配置冲突和 Windows 登记。[查看细节](maa-arknights-assistant/references/manual/06-schedule.md)
 - **公告**。勾选「不再显示」后，更新公告也不会在启动时弹出。需要查看或恢复自动显示时，打开 AA# 页。此设置不影响用户协议。
+- **游戏资源**。开启 MAA「自动下载更新包」后，启动检查或定时检查发现新资源，AA# 会在空闲时调用 MAA 完成更新。无 CDK 也能使用 MAA 内置的 GitHub 下载。已有的有效 Mirror 酱配置继续生效。未填 CDK 时，启动提醒显示在 AA# 页，无需点确认。可用 `aa# updates` 查看更新进度和重试时间。MAA 程序更新设置保持原样。
+
+[查看项目改进计划和验证范围](ROADMAP.md)
 
 ## 玩家可以怎么说
 

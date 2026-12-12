@@ -11,8 +11,8 @@
   <meta property="og:description" content="用本机 AI 助手安排明日方舟日常，在 MAA 的 AA# 页查看进度或停止任务。">
   <meta property="og:image" content="https://aasharp.io/keycap.webp">
   <meta property="og:url" content="https://aasharp.io/">
-  <link rel="stylesheet" href="/style.css?v=preview.8">
-  <script defer src="/app.js?v=preview.8"></script>
+  <link rel="stylesheet" href="/style.css?v=preview.9">
+  <script defer src="/app.js?v=preview.9"></script>
 </head>
 <body id="top">
   <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -37,7 +37,7 @@
   <main>
     <section class="wrap hero" aria-labelledby="headline">
       <div class="intro">
-        <div class="meta"><i></i> 0.3.0-preview.8 <span></span> 适配 MAA v6.23.3</div>
+        <div class="meta"><i></i> 0.3.0-preview.9 <span></span> 适配 MAA v6.23.3</div>
         <h1 id="headline">一句话，<br>让 <b>MAA</b> 开工<em>。</em></h1>
         <p>对 AI 说「清一下日常」，MAA 就会按你勾选的顺序执行《明日方舟》任务。提交后可以关闭聊天，随时在 MAA 的「AA#」页查看进度或停止任务。</p>
         <div class="actions">
@@ -82,8 +82,8 @@
         <h2>选一种方式安装</h2>
         <p>适用于 Windows x64 和 ARM64。安装时会下载所需依赖（MAA），已有的 MAA 和账号配置保留原样。</p>
         <div class="install-links">
-          <a class="plain" href="https://init.aasharp.io/windows/preview.8">查看安装指南 <svg><use href="#out"/></svg></a>
-          <a class="plain" href="https://github.com/JustaSage/AASharp/releases/tag/v0.3.0-preview.8">版本和校验值 <svg><use href="#out"/></svg></a>
+          <a class="plain" href="https://init.aasharp.io/windows/preview.9">查看安装指南 <svg><use href="#out"/></svg></a>
+          <a class="plain" href="https://github.com/JustaSage/AASharp/releases/tag/v0.3.0-preview.9">版本和校验值 <svg><use href="#out"/></svg></a>
         </div>
       </div>
       <div class="prompt-box">
@@ -111,11 +111,11 @@
         <div role="tabpanel" id="hand-method" aria-labelledby="by-hand" hidden>
           <p class="method-note">下载对应架构的安装包，核对校验值后双击运行。安装界面支持中文和英文。</p>
           <div class="downloads">
-            <a class="btn primary" href="https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.8/AASharp-Setup-win-x64.exe"><svg><use href="#win"/></svg>Intel / AMD · x64</a>
-            <a class="btn secondary" href="https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.8/AASharp-Setup-win-arm64.exe">Windows ARM64</a>
+            <a class="btn primary" href="https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.9/AASharp-Setup-win-x64.exe"><svg><use href="#win"/></svg>Intel / AMD · x64</a>
+            <a class="btn secondary" href="https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.9/AASharp-Setup-win-arm64.exe">Windows ARM64</a>
           </div>
           <div class="row">
-            <a class="plain" href="https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.8/SHA256SUMS.txt">SHA-256 校验值 <svg><use href="#out"/></svg></a>
+            <a class="plain" href="https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.9/SHA256SUMS.txt">SHA-256 校验值 <svg><use href="#out"/></svg></a>
             <a class="plain" href="#architecture">怎么看系统架构？</a>
           </div>
         </div>
@@ -132,6 +132,7 @@
         <details><summary>原来的 MAA 和账号配置会受影响吗？</summary><p>AA# 会保留原有 MAA 的设置、账号配置和定时任务。你可以继续使用原来的模拟器和游戏登录记录。请在 AA# 打开的 MAA 中设置任务和账号，避免两份 MAA 同时操作同一台模拟器。</p></details>
         <details><summary>直接双击 MAA.exe，AA# 还会加载吗？</summary><p>在 AA# 安装目录里打开 MAA.exe，启动后就能看到第五个标签页。直接打开会按 MAA 的「启动后自动运行」设置执行。只想检查环境时，从开始菜单打开 AA#，这次启动会跳过自动运行。</p></details>
         <details><summary>完全退出后，定时任务还能启动吗？</summary><p>在 MAA「设置 → 定时执行」中启用定时唤醒。Windows 会尝试提前 5 分钟打开 MAA 并加载 AA#。电脑需保持登录，睡眠唤醒受电源设置和硬件影响。关机时无法启动。可以让助手检查下一次定时和唤醒登记。</p></details>
+        <details><summary>游戏资源自动更新需要 CDK 吗？</summary><p>不需要。开启 MAA 的「自动下载更新包」后，未填 CDK 也能在空闲时通过 MAA 内置的 GitHub 下载游戏资源。有效的 Mirror 酱配置继续生效。下载失败会自动重试，进度和重试时间可在 AA# 页查看。</p><p>选择 Mirror 酱且未填 CDK 时，启动提醒显示在 AA# 页，无需点确认。通过 Mirror 酱更新 MAA 程序仍需 CDK。</p></details>
         <details><summary>如何关闭启动时的公告？</summary><p>在公告底部勾选「不再显示」。以后即使公告更新也不会自动弹出。在 AA# 页可以手动打开「查看公告」，也能取消勾选恢复显示。用户协议仍需单独确认。</p></details>
         <details><summary>首次使用需要自己点完设置向导吗？</summary><p>AA# 配好设备并核对截图后，会结束设置向导和新手引导，回到「一键长草」，再处理游戏账号。MAA 用户协议可在「使用指引」中查看。助手询问时，你可以在聊天里明确授权它本次代为接受，也可以自行处理。</p></details>
         <details><summary>两个号都清日常，会跑哪些任务？</summary><p>AA# 依次唤醒已保存的账号，只执行刷理智、基建、公招、商店和领取奖励这五项里已勾选的任务，排除集成战略和仓库识别。可以从标题页或账号管理页开始。</p></details>

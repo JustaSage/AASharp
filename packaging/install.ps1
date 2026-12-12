@@ -14,11 +14,11 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $PSNativeCommandUseErrorActionPreference = $false
-$version = '0.3.0-preview.8+daa18aea0d9a6653a2d0766c571d6d2f0c34fa4f'
+$version = '0.3.0-preview.9+f2375e9232aacd349a340dca0445bd9902dbb380'
 $release = $version.Split('+')[0]
 $pins = @{
-    x64   = '2e7b3ff5af0f94529a4941217898433038796e0cfbbc130772bb25c7b92d565c'
-    arm64 = '9a2430d316c52b76cd5943516e7503cc216b0b2108076ccd17cbc959044678f3'
+    x64   = '5b23cc8e9e7c42866de9b28a31bff6d56f646bd2f1b510cb162c3e298d9fac55'
+    arm64 = '86f0656e36739ea8e2fb625517ea3467044d9c0a8f8e1a9340b0e2a23a0f4f1e'
 }
 $temp = $null
 $package = $null

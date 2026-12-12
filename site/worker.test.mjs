@@ -8,8 +8,8 @@ const { default: worker } = await import('./.build/worker.mjs');
 const read = file => readFile(new URL(file, import.meta.url));
 const request = (url, method = 'GET') => worker.fetch(new Request(new URL(url, 'https://aasharp.io'), { method }));
 const original = (await read('../INSTALL.md')).toString();
-const release = 'v0.3.0-preview.8';
-const guide = 'https://init.aasharp.io/windows/preview.8';
+const release = 'v0.3.0-preview.9';
+const guide = 'https://init.aasharp.io/windows/preview.9';
 const repo = 'https://github.com/JustaSage/AASharp';
 
 test('both AI buttons use the requested single sentence and a separate Windows command', async () => {
@@ -19,13 +19,13 @@ test('both AI buttons use the requested single sentence and a separate Windows c
   assert.equal(html.match(/data-copy="shell-command"/g)?.length, 1);
   assert.match(html, /id="shell-command">&amp; \(\[scriptblock\]::Create\(\(Invoke-RestMethod 'https:\/\/init\.aasharp\.io\/install\.ps1'\)\)\)/);
   assert.ok(html.includes(repo + '/releases/tag/' + release));
-  assert.doesNotMatch(html, /macOS|Linux|苹果电脑|preview\.[567]|私有MAA|专用MAA/);
+  assert.doesNotMatch(html, /macOS|Linux|苹果电脑|preview\.[5678]|私有MAA|专用MAA/);
   for (const file of ['AASharp-Setup-win-x64.exe', 'AASharp-Setup-win-arm64.exe', 'SHA256SUMS.txt']) {
     assert.ok(html.includes(repo + '/releases/download/' + release + '/' + file));
   }
   assert.equal(html.match(/role="tab"/g)?.length, 3);
   for (const [,id] of html.matchAll(/aria-controls="([^"]+)"/g)) assert.ok(html.includes('id="'+id+'"'));
-  for (const label of ['所需依赖（MAA）','不再显示','定时唤醒','第五个标签','复制接入配置','准备环境','设置向导','新手引导']) {
+  for (const label of ['所需依赖（MAA）','不再显示','定时唤醒','第五个标签','复制接入配置','准备环境','设置向导','新手引导','游戏资源自动更新','自动下载更新包','Mirror 酱']) {
     assert.ok(html.includes(label),label);
   }
 });
@@ -59,9 +59,9 @@ test('canonical redirects keep a fixed authority and reject unsafe methods and p
   assert.equal(www.status, 308);
   assert.equal(www.headers.get('location'), 'https://aasharp.io//example.org/?ref=1');
   assert.equal((await request('http://init.aasharp.io/')).headers.get('location'), 'https://init.aasharp.io/');
-  assert.equal((await request('http://init.aasharp.io/windows/preview.8')).headers.get('location'), guide);
+  assert.equal((await request('http://init.aasharp.io/windows/preview.9')).headers.get('location'), guide);
   assert.equal((await request('https://init.aasharp.io/windows/preview.999')).status, 404);
-  assert.equal((await request('/windows/preview.8')).status, 404);
+  assert.equal((await request('/windows/preview.9')).status, 404);
   assert.equal((await request('/install')).headers.get('location'), 'https://aasharp.io/#install');
   assert.equal((await request('/__proto__')).status, 404);
   assert.equal((await request('https://init.aasharp.io/unknown')).status, 404);
@@ -101,7 +101,7 @@ test('guide and script serve one release with no runtime network access', async 
   assert.equal(network.mock.callCount(),0);
 });
 test('pinned older guides are never retargeted to the new installer', async () => {
-  for (const n of [6,7]) {
+  for (const n of [6,7,8]) {
     const path = '/windows/preview.' + n;
     const base = 'https://init.aasharp.io' + path;
     const script = (await read('versions/preview.' + n + '.ps1')).toString().replaceAll('\r\n','\n');
