@@ -8,8 +8,8 @@ const { default: worker } = await import('./.build/worker.mjs');
 const read = file => readFile(new URL(file, import.meta.url));
 const request = (url, method = 'GET') => worker.fetch(new Request(new URL(url, 'https://aasharp.io'), { method }));
 const original = (await read('../INSTALL.md')).toString();
-const release = 'v0.3.0-preview.7';
-const guide = 'https://init.aasharp.io/windows/preview.7';
+const release = 'v0.3.0-preview.8';
+const guide = 'https://init.aasharp.io/windows/preview.8';
 const repo = 'https://github.com/JustaSage/AASharp';
 
 test('both AI buttons use the requested single sentence and a separate Windows command', async () => {
@@ -19,7 +19,7 @@ test('both AI buttons use the requested single sentence and a separate Windows c
   assert.equal(html.match(/data-copy="shell-command"/g)?.length, 1);
   assert.match(html, /id="shell-command">&amp; \(\[scriptblock\]::Create\(\(Invoke-RestMethod 'https:\/\/init\.aasharp\.io\/install\.ps1'\)\)\)/);
   assert.ok(html.includes(repo + '/releases/tag/' + release));
-  assert.doesNotMatch(html, /macOS|Linux|苹果电脑|preview\.[56]|私有MAA|专用MAA/);
+  assert.doesNotMatch(html, /macOS|Linux|苹果电脑|preview\.[567]|私有MAA|专用MAA/);
   for (const file of ['AASharp-Setup-win-x64.exe', 'AASharp-Setup-win-arm64.exe', 'SHA256SUMS.txt']) {
     assert.ok(html.includes(repo + '/releases/download/' + release + '/' + file));
   }
@@ -59,9 +59,9 @@ test('canonical redirects keep a fixed authority and reject unsafe methods and p
   assert.equal(www.status, 308);
   assert.equal(www.headers.get('location'), 'https://aasharp.io//example.org/?ref=1');
   assert.equal((await request('http://init.aasharp.io/')).headers.get('location'), 'https://init.aasharp.io/');
-  assert.equal((await request('http://init.aasharp.io/windows/preview.7')).headers.get('location'), guide);
+  assert.equal((await request('http://init.aasharp.io/windows/preview.8')).headers.get('location'), guide);
   assert.equal((await request('https://init.aasharp.io/windows/preview.999')).status, 404);
-  assert.equal((await request('/windows/preview.7')).status, 404);
+  assert.equal((await request('/windows/preview.8')).status, 404);
   assert.equal((await request('/install')).headers.get('location'), 'https://aasharp.io/#install');
   assert.equal((await request('/__proto__')).status, 404);
   assert.equal((await request('https://init.aasharp.io/unknown')).status, 404);
@@ -101,14 +101,21 @@ test('guide and script serve one release with no runtime network access', async 
   assert.equal(network.mock.callCount(),0);
 });
 test('pinned older guides are never retargeted to the new installer', async () => {
-  const v6 = 'https://init.aasharp.io/windows/preview.6';
-  for (const suffix of ['', '/', '/install.ps1']) {
-    const response = await request(v6 + suffix);
-    assert.equal(response.status,200);
-    assert.equal(response.headers.get('x-guide-release'),'v0.3.0-preview.6');
-    assert.equal(response.headers.get('x-script-sha256'),'b0914112937c33a6ca75c2b5e17a6ff5a06a9a37b5ce6a339f6effca29730b50');
-    const ext = suffix.endsWith('.ps1') ? 'ps1' : 'md';
-    assert.equal(await response.text(), (await read('versions/preview.6.' + ext)).toString().replaceAll('\r\n','\n'));
+  for (const n of [6,7]) {
+    const path = '/windows/preview.' + n;
+    const base = 'https://init.aasharp.io' + path;
+    const script = (await read('versions/preview.' + n + '.ps1')).toString().replaceAll('\r\n','\n');
+    for (const suffix of ['', '/', '/install.ps1']) {
+      const response = await request(base + suffix);
+      assert.equal(response.status,200);
+      assert.equal(response.headers.get('x-guide-release'),'v0.3.0-preview.' + n);
+      assert.equal(response.headers.get('x-guide-revision'),'windows-bootstrap-' + (n-5));
+      assert.equal(response.headers.get('x-script-sha256'),createHash('sha256').update(script).digest('hex'));
+      assert.equal(response.headers.get('content-location'),base + (suffix === '/' ? '' : suffix));
+      const ext = suffix.endsWith('.ps1') ? 'ps1' : 'md';
+      assert.equal(await response.text(), (await read('versions/preview.' + n + '.' + ext)).toString().replaceAll('\r\n','\n'));
+      assert.equal((await request(path + suffix)).status,404);
+    }
   }
   const old = await request('https://init.aasharp.io/windows/preview.5');
   assert.equal(old.headers.get('x-guide-release'),'v0.3.0-preview.5');

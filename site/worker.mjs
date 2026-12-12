@@ -48,14 +48,16 @@ export default {
         ...installHeaders, 'Content-Location': guide + '/install.ps1',
       });
     }
-    if (installer && /^\/windows\/preview\.6(?:\/install\.ps1|\/)?$/.test(path)) {
+    const archive = installer && files.archives.find(a =>
+      path === a.path || path === a.path + '/' || path === a.path + '/install.ps1');
+    if (archive) {
       const executable = path.endsWith('/install.ps1');
-      return send(executable ? files.previousScript : files.previousGuide, executable ? 'text/plain' : 'text/markdown', 0, 200, {
+      return send(executable ? archive.installer : archive.guide, executable ? 'text/plain' : 'text/markdown', 0, 200, {
         ...installHeaders,
-        'X-Guide-Release': 'v0.3.0-preview.6',
-        'X-Guide-Revision': 'windows-bootstrap-1',
-        'X-Script-SHA256': files.previousHash,
-        'Content-Location': guideOrigin + '/windows/preview.6' + (executable ? '/install.ps1' : ''),
+        'X-Guide-Release': archive.release,
+        'X-Guide-Revision': archive.revision,
+        'X-Script-SHA256': archive.sha256,
+        'Content-Location': guideOrigin + archive.path + (executable ? '/install.ps1' : ''),
       });
     }
     if (installer && /^\/windows\/preview\.5\/?$/.test(path)) {
