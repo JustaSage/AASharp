@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Version>0.3.0-preview.9</Version>
+    <Version>0.3.0-preview.10</Version>
     <DefineConstants>$(DefineConstants);MAA_HOST</DefineConstants>
     <DefineConstants Condition="'$(AASharpFixture)' == 'true'">$(DefineConstants);AASHARP_FIXTURE</DefineConstants>
+    <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -13,6 +14,11 @@
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="SPDX-License-Identifier" Value="AGPL-3.0-only" />
+    <EmbeddedResource Include="HostPage.xaml" LogicalName="AA.HostPage.xaml" />
+    <EmbeddedResource Include="../../references/licensing.md" LogicalName="licensing.md" />
+    <EmbeddedResource Include="../../references/notices/CC0-1.0.txt;../../references/notices/MAA-AGPL-3.0.txt"
+                      LogicalName="notices/%(Filename)%(Extension)" />
     <Compile Include="../../cli/*.cs" Exclude="../../cli/DesktopUi.cs;../../cli/Mcp.cs" />
     <EmbeddedResource Include="../../cli/*.json;../../cli/*.ps1" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../references/manual/*.md" LogicalName="manual/%(Filename)%(Extension)" />

@@ -1,0 +1,11 @@
+# AA# 的三个独立源码示例
+
+只需 .NET 10 SDK。从仓库根目录或示例压缩包解压后的根目录运行 `dotnet run --project tests/standalone -c Release`。示例不需要 Windows 桌面、模拟器、游戏、MAA、桥接 DLL 或账号任务表。
+
+- `maa-arknights-assistant/cli/AccountsNames.cs` 校验显示名、拒绝重复或相互包含的名字、为掩码邮箱选择可区分的片段。调用 `AccountNames.Validate` 或 `AccountNames.Selectors` 时只传入界面已经显示的名字。示例使用合成数据。
+- `maa-arknights-assistant/bridge/windows/ResourceWatch.cs` 接收版本、是否有更新、空闲状态和时间。它只作判断，调用方负责下载、加载和报告结束。把文件作为源码加入你的项目即可使用内部类型。
+- `maa-arknights-assistant/bridge/windows/WindowLabels.cs` 格式化窗口和托盘的文字，保留自定义前缀，重复调用不会重复加标记。
+
+这三个源文件可以按 CC0-1.0 复用，同时保留 AGPL-3.0-only 选项。示例项目和测试采用 CC0-1.0。压缩包中的 AGPL 全文供选择该许可的使用者查阅。完整 AA# 安装包有独立的发行许可。
+
+在完整源码仓库中可用 Python 3.11 以上运行 `python tools/check_licenses.py --export-sample AA-reuse.zip`，目标文件须尚不存在。

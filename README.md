@@ -89,4 +89,10 @@ Windows 安装包内含 C# CLI、MCP、MAA 内嵌页面、任务执行模块和�
 
 ## 关于
 
-AA 取自 MaaArknightsAssistant，`#` 的灵感来自 LeagueSharp（L#）。AA# 是独立社区项目，与 MAA 及《明日方舟》官方无隶属关系。独立原创代码和文档采用 [CC0-1.0](LICENSE)。桌面桥接、上游材料和第三方组件见[许可说明](maa-arknights-assistant/references/licensing.md)和[版本与源码](maa-arknights-assistant/references/setup.md#版本和源码)。
+AA 取自 MaaArknightsAssistant，`#` 的灵感来自 LeagueSharp（L#）。AA# 是独立社区项目，与 MAA 及《明日方舟》官方无隶属关系。
+
+## 许可与复用
+
+AA# 权利人将可单独授权的原创代码、文档、脚本、测试和资源按 [CC0-1.0](LICENSE) 提供。查看[逐文件清单](REUSE.toml)或直接运行[三个独立源码示例](tests/standalone/README.md)。标有 `CC0-1.0 OR AGPL-3.0-only` 的文件可任选其一，既有授权继续有效。
+
+**Windows 安装包、单文件 CLI 和桥接 DLL 整体按 AGPL-3.0-only 分发。** 账号任务表、MAA 适配层、第三方声明和官网品牌图形的范围见[许可说明](maa-arknights-assistant/references/licensing.md)与[审计记录](docs/licensing-audit.md)。可按[版本与源码](maa-arknights-assistant/references/setup.md#版本和源码)查找所装版本的完整源码。

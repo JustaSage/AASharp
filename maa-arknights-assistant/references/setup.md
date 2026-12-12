@@ -12,3 +12,12 @@ Windows AA# 使用独立的官方 MAA 安装。按[Windows 安装指南](../../I
 - 按[环境配置](environment.md)确认模拟器和游戏。多账号使用固定实例，按需在 MAA 中设置各自的官方 Profile 和「开始唤醒」。先核对勾选任务、脚本和结束动作。安装验收只用 `maa_doctor` 和 `maa_verify` 检查，不切号、不跑任务。
 
 安装后，双击上述目录的 MAA.exe 和从开始菜单打开 AA# 都能载入第五个标签页。直接打开 MAA 会遵循它的启动设置。AA# 打开时跳过启动后自动运行，避免在环境准备期间提交日常。定时设置见[定时执行](manual/06-schedule.md)。
+
+## 版本和源码
+
+运行 `aa# --version`，正式打包的版本号在 `+` 后带有 40 位 Git 提交号。`aa# --licenses` 显示当前程序随附的许可和第三方声明。可从对应的 [Release](https://github.com/JustaSage/AASharp/releases) 下载源码，核对提交号后按同一版本的构建文档操作。也可以把下列地址里的 `COMMIT` 换成该提交号。
+
+- `https://github.com/JustaSage/AASharp/archive/COMMIT.zip`
+- `https://github.com/JustaSage/AASharp/blob/COMMIT/BUILDING.md`
+
+查看[当前许可说明](licensing.md)时请留意版本。例如 Windows [preview.9 的程序源码](https://github.com/JustaSage/AASharp/tree/f2375e9232aacd349a340dca0445bd9902dbb380)与后来更新的安装指南分属不同提交。自行修改或本地构建的版本请向提供者取得实际源码和修改记录。

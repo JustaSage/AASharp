@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: CC0-1.0 OR AGPL-3.0-only
 namespace AASharp;
 
 internal static partial class Cli
@@ -62,7 +62,7 @@ internal static partial class Cli
         {
             var page = Navigate(read, act, wait);
             var first = page;
-            var rows = Validate(page.Rows, client);
+            var rows = AccountNames.Validate(page.Rows, client);
             bool needsHistory = page.NeedsHistoryMatch;
             int pages = 1;
             Observation Recheck(bool final)
@@ -85,7 +85,7 @@ internal static partial class Cli
                     {
                         act(direction, page.Bounds);
                         var next = Recheck(false);
-                        var names = Validate(next.Rows, client);
+                        var names = AccountNames.Validate(next.Rows, client);
                         needsHistory &= next.NeedsHistoryMatch;
                         int tolerance = client == "Official" && first.Source == "windows-ocr+maa" ? 10 : 0;
                         bool unchanged = next.Signature.Length == page.Signature.Length &&
@@ -99,10 +99,10 @@ internal static partial class Cli
                         }
                         same = 0;
                         ++pages;
-                        rows = Validate(direction == "down" ? Merge(rows, names) : Merge(names, rows), client);
+                        rows = AccountNames.Validate(direction == "down" ? Merge(rows, names) : Merge(names, rows), client);
                     }
                     Require(same == 2, "滚动达到限制，无法确认列表边界");
-                    if (direction == "up") rows = Validate(page.Rows, client);
+                    if (direction == "up") rows = AccountNames.Validate(page.Rows, client);
                 }
             }
             var last = Recheck(true);

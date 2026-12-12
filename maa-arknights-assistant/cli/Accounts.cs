@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: CC0-1.0 OR AGPL-3.0-only
 // Port of scripts/accounts.py. Only MAA's StartUp task may select an account.
 namespace AASharp;
 
@@ -19,18 +19,12 @@ internal static partial class Cli
     {
         if (names is not Arr {Count: >= 1 and <= 100} array)
             throw new InvalidOperationException("请提供已完整核对的历史登录名列表");
-        return AccountReader.Validate(array.Select(item => item is JsonValue value && value.TryGetValue<string>(out var text)
+        return AccountNames.Validate(array.Select(item => item is JsonValue value && value.TryGetValue<string>(out var text)
             ? text : throw new InvalidOperationException("账号登录名必须为字符串")), client);
     }
 
-    static string[] Selectors(JsonNode? names, string client)
-    {
-        var all = ValidateAccounts(names, client);
-        if (client is not ("txwy" or "YoStarKR")) return all;
-        return all.Select(name => name.Split('*').OrderByDescending(part => part.Length).FirstOrDefault(part =>
-            part.Length >= 2 && all.Count(other => other.Contains(part, StringComparison.OrdinalIgnoreCase)) == 1)
-            ?? throw new InvalidOperationException("没有可唯一匹配的明文邮箱片段")).ToArray();
-    }
+    static string[] Selectors(JsonNode? names, string client) =>
+        AccountNames.SelectValidated(ValidateAccounts(names, client), client);
 
     static Obj Accounts(Obj p)
     {
@@ -169,15 +163,6 @@ internal static partial class Cli
 
     static partial class AccountReader
     {
-        static readonly Regex Phone = new(@"\A[0-9]{3}\*{4}[0-9]{4}\z");
-        static readonly Regex Email = new(@"\A[a-zA-Z0-9._+*-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\z", RegexOptions.NonBacktracking);
-        static readonly Regex Sensitive = new(
-            "删除账号|移除账号|注销账号|验证码登录|输入验证码|确认退出|是否退出|清除登录|重新验证|密码登录|实名认证|请输入密码|帐号注销|验证码|密码|二次验证|安全验证|인증번호|비밀번호|password|passcode",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        static readonly HashSet<string> Headings = ["登录记录", "历史账号", "切换账号", "账号列表", "历史登录账号", "帳號列表", "登入記錄", "계정 목록"];
-        static readonly HashSet<string> Manage = ["账号管理", "帳號管理"];
-        static readonly HashSet<string> Expand = ["展开账号列表", "历史账号列表", "显示历史账号", "展开登录记录", "展開帳號列表", "계정 목록 펼치기"];
-
         internal class SensitivePageException(string reason) : InvalidOperationException(reason);
 
         internal readonly record struct Box(int L, int T, int R, int B);
@@ -199,38 +184,5 @@ internal static partial class Cli
         }
 
         static Observation Block(string message, bool sensitive = false) => new() { Blocked = message, Sensitive = sensitive };
-        static string Normalized(string name) => name.Normalize(NormalizationForm.FormKC).Trim();
-        static string? Row(string raw, string client, bool explicitName = false)
-        {
-            string name = Normalized(raw);
-            if (client == "Bilibili") return explicitName && name.Length != 0 ? name : null;
-            name = Regex.Replace(name, @"\s+", "").Replace('✱', '*');
-            return (client == "Official" ? Phone : Email).IsMatch(name) ? name : null;
-        }
-
-        static bool Printable(Rune rune) => rune.Value == ' ' || Rune.GetUnicodeCategory(rune) is not
-            (UnicodeCategory.Format or UnicodeCategory.Control or UnicodeCategory.OtherNotAssigned or UnicodeCategory.PrivateUse
-             or UnicodeCategory.SpaceSeparator or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
-
-        internal static string[] Validate(IEnumerable<string> names, string client)
-        {
-            Require(SupportsAccounts(client), "当前移动客户端不支持 MAA 已登录账号切换");
-            string[] result = names.Select(Normalized).ToArray();
-            Require(result.Length is >= 1 and <= 100, "请提供已完整核对的历史登录名列表");
-            foreach (string name in result)
-            {
-                Require(name.Length > 0 && name.EnumerateRunes().Count() <= 128 && name.EnumerateRunes().All(Printable)
-                    && !name.Contains('…') && !name.Contains("..."), "登录名为空、截断或含有不可见字符");
-                if (client == "Official") Require(Phone.IsMatch(name), "请使用界面显示的完整脱敏手机号，例如 123****8901");
-                if (client is "txwy" or "YoStarKR") Require(Email.IsMatch(name), "需要完整可辨认的邮箱显示名，不能用昵称代替");
-                if (client == "Bilibili") Require(!Headings.Contains(name) && !Manage.Contains(name) && !Expand.Contains(name)
-                    && !Regex.IsMatch(name, "登录|登出|删除|上次|密码|注册|验证码|注销|切换账号"), "B 服登录名与界面按钮混淆，需要核对");
-            }
-            // MAA uses a substring match. Reject duplicate/overlapping identifiers, including Unicode folds.
-            var folded = result.Select(n => n.Replace("ß", "ss").Replace("ẞ", "ss").ToUpperInvariant()).ToArray();
-            Require(!folded.Any(n => folded.Count(other => other.Contains(n, StringComparison.Ordinal)) > 1),
-                "登录名重复或互相包含，MAA 模糊匹配不能唯一定位");
-            return result;
-        }
     }
 }

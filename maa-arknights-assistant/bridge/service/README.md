@@ -14,4 +14,10 @@ Windows ETW 提供程序为 AASharp-Health。服务每 30 秒及会话切换时�
 
 ## 构建与核验
 
-开发者可用 .NET 10 SDK 及 WiX Toolset 3.11 运行本目录的 build.ps1。构建不安装、不启动、不控制任何服务。MSI 使用 Windows Installer 标准服务表。tests/check.ps1 只读打开 MSI 数据库，并运行隔离的桌面标记与事件测试。发布应同时附上校验值与对应源码。组件按 AGPL 第 3 版提供，源代码位于 https://github.com/JustaSage/AASharp 的 maa-arknights-assistant/bridge/service 目录，完整许可和运行时声明随包附带。
+开发者可用 .NET 10 SDK 及 WiX Toolset 3.11 运行本目录的 build.ps1。构建不安装、不启动、不控制任何服务。MSI 使用 Windows Installer 标准服务表。tests/check.ps1 只读打开 MSI 数据库，并运行隔离的桌面标记与事件测试。发布应同时附上校验值与对应源码。
+
+## 许可
+
+本目录的 [AA# Health 原创源码、构建脚本与测试](https://github.com/JustaSage/AASharp/tree/main/maa-arknights-assistant/bridge/service)可按 CC0-1.0 或 AGPL-3.0-only 使用。服务项目不编入 MAA、桥接或账号任务表，测试只在自己的进程中使用 AA# 的标记代码。两份许可全文都随 MSI 提供。
+
+MSI 整体没有 CC0 声明。.NET 运行时及 ServiceController 和 EventLog 组件按各自许可提供，见随附的 LICENSE.TXT 与 THIRD-PARTY-NOTICES.TXT。WiX UI 和生成工具的条款见随附的 WiX-LICENSE.txt 和 [WiX 3.11.2 源代码](https://github.com/wixtoolset/wix3/tree/wix3112rtm)。

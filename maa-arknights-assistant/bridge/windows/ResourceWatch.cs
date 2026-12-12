@@ -1,4 +1,7 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: CC0-1.0 OR AGPL-3.0-only
+using System;
+using System.Text.Json.Nodes;
+
 namespace AASharp;
 
 internal readonly record struct ResourceView(DateTimeOffset Version,string Source,bool Auto,bool Checking,bool Pending,
@@ -105,7 +108,7 @@ internal sealed class ResourceWatch
         finishedAt=now;
     }
 
-    internal Obj? Report() => last is not { } view ? null : new Obj {
+    internal JsonObject? Report() => last is not { } view ? null : new JsonObject {
         ["state"]=State,["enabled"]=view.Auto,["source"]=view.Source,
         ["download_source"]=State is "disabled" or "watching" or "pending" ? null : DownloadSource,
         ["version_utc"]=view.Version==DateTimeOffset.MinValue ? null : view.Version.UtcDateTime.ToString("O"),

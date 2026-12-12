@@ -1,5 +1,5 @@
 #Requires -Version 7.0
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: CC0-1.0 OR AGPL-3.0-only
 # Interactive WPF smoke test using an isolated fixture and the full official Windows ZIP.
 # Does not connect to an emulator, modify scheduled tasks or accept a user agreement.
 param(

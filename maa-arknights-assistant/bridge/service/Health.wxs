@@ -31,6 +31,8 @@
             <File Id="RuntimeLicense" Source="$(var.PublishDir)\LICENSE.TXT"/>
             <File Id="RuntimeNotices" Source="$(var.PublishDir)\THIRD-PARTY-NOTICES.TXT"/>
             <File Id="ModuleLicense" Source="$(var.ProjectDir)\..\..\references\notices\MAA-AGPL-3.0.txt"/>
+            <File Id="ModuleCC0" Source="$(var.ProjectDir)\..\..\references\notices\CC0-1.0.txt"/>
+            <File Id="WixLicense" Name="WiX-LICENSE.txt" Source="$(var.WixLicense)"/>
           </Component>
         </Directory>
       </Directory>

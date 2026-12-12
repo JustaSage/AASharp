@@ -1,5 +1,8 @@
+# SPDX-License-Identifier: CC0-1.0 OR AGPL-3.0-only
 """Synthetic accessibility and OCR fixtures. No emulator, APK or account required."""
 import importlib.util
+import hashlib
+import json
 from pathlib import Path
 import tempfile
 import os
@@ -7,6 +10,7 @@ import struct
 import subprocess
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 MODULE = Path(__file__).resolve().parents[1] / "maa-arknights-assistant/scripts/accounts.py"
@@ -31,6 +35,35 @@ def page(names, scroll=True):
 
 
 class AccountTest(unittest.TestCase):
+    def test_template_map_matches_previous_windows_adapter(self):
+        layout = MODULE.parents[1] / "cli/MaaAccountLayout.json"
+        specs = json.loads(layout.read_text(encoding="utf-8"))["templates"]
+        digest = hashlib.sha256()
+        # Set only the module's platform decision. Keep the runner's native Path class.
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ac, "os", SimpleNamespace(name="nt")):
+            for client in ("Official", "txwy", "YoStarKR", "Bilibili"):
+                for form in ("root", "flat"):
+                    for mode in ("none", "standard", "both", "regional", "partial"):
+                        folder = Path(tmp).resolve() / client / form / mode
+                        root = folder / "resource" if form == "root" else folder
+                        (root / "template").mkdir(parents=True)
+                        for i, spec in enumerate(specs):
+                            for side in ("standard", "regional"):
+                                if mode not in ("partial", "both", side):
+                                    continue
+                                if mode == "partial" and (i + (side == "regional")) % 3 == 0:
+                                    continue
+                                base = root if side == "standard" else root / "global" / client / "resource"
+                                file = (base / "template" / spec["file"]).resolve()
+                                self.assertTrue(file.is_relative_to(base))
+                                file.parent.mkdir(parents=True, exist_ok=True)
+                                file.touch()
+                        digest.update(f"{client}/{form}/{mode}\n".encode())
+                        for row in ac._templates(folder, client):
+                            rel = Path(row["file"]).relative_to(root).as_posix()
+                            digest.update(f"{row['name']}|{rel}|{','.join(map(str, row['roi']))}\n".encode())
+        self.assertEqual(digest.hexdigest(), "62fafafc708f4317501d4b125f6a4f28fc8d5ed39c3c1aefa47f353e699e75d6")
+
     def discover(self, pages, *args, **kwargs):
         with patch.object(ac, "_Device") as cls, patch.object(ac.time, "sleep"):
             device = cls.return_value

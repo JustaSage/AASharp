@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-// MAA v6.23.3 template names and regions follow resource/tasks/tasks.json and UiTheme/QuickSwitch.json.
+// SPDX-License-Identifier: CC0-1.0 OR AGPL-3.0-only
+// MAA template names and search regions are separately licensed in MaaAccountLayout.json.
 using System.Buffers.Binary;
 
 namespace AASharp;
@@ -8,7 +8,11 @@ internal static partial class Cli
 {
     static partial class AccountReader
     {
-        static string Templates(string maaDir, string client)
+        // Only the mapping is bundled. Pictures come from the user's MAA installation.
+        static readonly Lazy<Arr> Layout = new(() =>
+            JsonNode.Parse(ResourceText("MaaAccountLayout.json"))!["templates"]!.AsArray());
+
+        internal static string Templates(string maaDir, string client)
         {
             var result = new Arr();
             if (string.IsNullOrWhiteSpace(maaDir) || !Path.IsPathRooted(maaDir)) return "[]";
@@ -17,43 +21,18 @@ internal static partial class Cli
                 root = maaDir;
             var standard = Path.Combine(root, "template");
             var regional = Path.Combine(root, "global", client, "resource", "template");
-            void Add(string name, string relative, int[] roi, bool useRegional = false)
+            foreach (var spec in Layout.Value.OfType<Obj>())
             {
-                string file = Path.Combine(useRegional ? regional : standard, relative);
+                if (spec["clients"] is Arr clients && !clients.Any(c => c!.GetValue<string>() == client)) continue;
+                string relative = Str(spec, "file");
+                string file = Path.Combine(Flag(spec, "regional") ? regional : standard, relative);
                 if (!File.Exists(file)) file = Path.Combine(standard, relative);
-                if (!File.Exists(file)) return;
-                void Register(string key) => result.Add(new Obj { ["name"] = key, ["file"] = Path.GetFullPath(file),
-                    ["roi"] = new Arr(roi.Select(n => (JsonNode?)JsonValue.Create(n)).ToArray()) });
-                Register(name);
-                if (client == "Official" && name == "AccountManagerTrashButton") Register("OfficialTrashCandidate");
-                if (client == "Official" && name == "AccountManagerListAccount") Register("OfficialCollapse");
-            }
-            void Manager(string name, int[] roi) => Add(name, $"WakeUp/AccountManager/{name}.png", roi, true);
-            Manager("AccountManager", [693, 655, 310, 54]);
-            Manager("AccountManagerOfficial", [570, 165, 140, 80]);
-            Manager("AccountManagerListAccount", client switch
-            {
-                "txwy" => [860, 240, 90, 90], "YoStarKR" => [830, 280, 85, 65], _ => [770, 315, 85, 65]
-            });
-            Manager(client == "Bilibili" ? "AccountManagerTrashButtonBili" : "AccountManagerTrashButton", client switch
-            {
-                "Bilibili" => [770, 270, 50, 280], "txwy" => [790, 370, 35, 150],
-                "YoStarKR" => [810, 320, 105, 235], _ => [790, 375, 50, 175]
-            });
-            Add("GameStart", "WakeUp/GameStart.png", [550, 600, 200, 120], true);
-            if (client is "Official" or "Bilibili")
-            {
-                Add("Settings", "WakeUp/AccountManager/Settings.png", [20, 15, 55, 50]);
-                Add("MainUI", "UiTheme/SwitchTheme/SwitchTheme@ToggleSettingsMenu.png", [227, 327, 159, 152]);
-                Add("MainUI2", "UiTheme/SwitchTheme/SwitchTheme@ToggleSettingsMenu-v2.png", [227, 327, 159, 152]);
-                Add("BackToTitle", "WakeUp/AccountManager/AccountLogout.png", [40, 610, 66, 75]);
-                Add("ReturnConfirm", "PopupConfirm.png", [630, 445, 650, 95]);
-            }
-            if (client == "Official")
-            {
-                Add("StageReturn", "ReturnButton/Return.png", [0, 0, 180, 80]);
-                Add("StageMenu", "QuickSwitch/Menu.png", [197, 0, 144, 134]);
-                Add("StageHome", "QuickSwitch/Home.png", [11, 206, 164, 149]);
+                if (!File.Exists(file)) continue;
+                var roi = spec["regions"]?[client] ?? spec["roi"]!;
+                void Register(string name) => result.Add(new Obj { ["name"] = name, ["file"] = Path.GetFullPath(file),
+                    ["roi"] = roi.DeepClone() });
+                Register(Str(spec, "name"));
+                if (client == "Official" && Str(spec, "officialAlias") is { Length: >0 } alias) Register(alias);
             }
             return result.ToJsonString();
         }
@@ -134,15 +113,15 @@ internal static partial class Cli
             const string prefix = @"\A([0-9]{3})[*✱“”‘’""'\x60.·]{1,5}";
             foreach (var (text, _, y) in history)
             {
-                string? value = Row(StripBadge(text), "Official");
-                var damaged = Regex.Match(StripBadge(Normalized(text)), prefix + @"([0-9]{4,5})\z");
+                string? value = AccountNames.Row(StripBadge(text), "Official");
+                var damaged = Regex.Match(StripBadge(AccountNames.Normalized(text)), prefix + @"([0-9]{4,5})\z");
                 if (value == null && !damaged.Success)
                 {
                     if (Regex.IsMatch(text, @"[*＊✱]{2,}|…|\.{3}")) return mismatch;
                     continue;
                 }
                 var cropsForRow = (data["row_phones"] as Arr ?? []).Where(r => Math.Abs(Int(r, "y") - y) <= 18).ToArray();
-                var reads = cropsForRow.Select(r => Row(Str(r, "text"), "Official")).OfType<string>().Distinct().ToArray();
+                var reads = cropsForRow.Select(r => AccountNames.Row(Str(r, "text"), "Official")).OfType<string>().Distinct().ToArray();
                 if (value != null)
                 {
                     if (reads.Any(read => read != value)) return mismatch;
@@ -158,7 +137,7 @@ internal static partial class Cli
                         var anchors = icons.Where(i => Math.Abs(i.Y - y) <= 18).ToArray();
                         if (anchors.Length != 1 || reads.Length != 1 ||
                             cropsForRow.Where(r => Int(r, "y") == anchors[0].Y && Flag(r, "recent") &&
-                                Row(Str(r, "text"), "Official") == reads[0])
+                                AccountNames.Row(Str(r, "text"), "Official") == reads[0])
                             .Select(r => Int(r, "width")).Where(w => w is 122 or 124).Distinct().Count() != 2)
                             return Block("账号行末尾多出一位，未能通过「最近」标记和两次独立识别核对");
                     }
@@ -182,13 +161,13 @@ internal static partial class Cli
             }
             if (notes.Any(note => !phones.Any(phone => (note.Y - phone.Y) is > 0 and < 48))) return mismatch;
             var header = labels.Where(t => t.X is > 365 and < 930 && t.Y is > 240 and < 375).Select(t => t.Text).ToArray();
-            var direct = header.Select(text => Row(StripBadge(text), "Official")).OfType<string>().ToArray();
-            var crops = (data["header_phones"] as Arr ?? []).Select(t => Row(t!.GetValue<string>(), "Official")).OfType<string>();
+            var direct = header.Select(text => AccountNames.Row(StripBadge(text), "Official")).OfType<string>().ToArray();
+            var crops = (data["header_phones"] as Arr ?? []).Select(t => AccountNames.Row(t!.GetValue<string>(), "Official")).OfType<string>();
             var current = direct.Concat(crops).Distinct().ToArray();
             if (current.Length != 1) return Block("列表上方的当前账号未能唯一辨认");
             foreach (var text in header)
             {
-                var damaged = Regex.Match(StripBadge(Normalized(text)), prefix + @"([0-9]{4,5})\z");
+                var damaged = Regex.Match(StripBadge(AccountNames.Normalized(text)), prefix + @"([0-9]{4,5})\z");
                 if (damaged.Success && (current[0][..3] != damaged.Groups[1].Value ||
                     !damaged.Groups[2].Value.Contains(current[0][^4..], StringComparison.Ordinal)))
                     return Block("当前栏的可见数字与局部识别结果不一致");
@@ -204,7 +183,7 @@ internal static partial class Cli
             {
                 if (line?["words"] is not Arr {Count: > 0} words) continue;
                 string text = string.Concat(words.Select(word => Str(word, "text")));
-                if (Sensitive.IsMatch(text)) return Block("登录或验证提示，已停止", true);
+                if (AccountNames.Sensitive.IsMatch(text)) return Block("登录或验证提示，已停止", true);
                 labels.Add(new Label(text, Round(words.Average(w => Num(w, "x")) * 1280 / width),
                     Round(words.Average(w => Num(w, "y")) * 720 / height)));
             }
@@ -232,7 +211,7 @@ internal static partial class Cli
                 foreach (var (cx, cy) in Centers(trash).OrderBy(p => p.Y))
                 {
                     var names = labels.Where(t => t.X > 320 && t.X < cx - 10 && Math.Abs(t.Y - cy) <= 18)
-                        .Select(t => Row(t.Text, client, true)).OfType<string>().Distinct().ToArray();
+                        .Select(t => AccountNames.Row(t.Text, client, true)).OfType<string>().Distinct().ToArray();
                     if (names.Length != 1) return Block("历史列表有账号行无法唯一辨认，需查看本地截图");
                     rows.Add((cy, names[0]));
                 }
@@ -243,18 +222,18 @@ internal static partial class Cli
                 };
                 string[] current = client == "Bilibili" ? [] : labels.Where(t =>
                         t.X is > 365 and < 930 && t.Y > 240 && t.Y < Math.Min(top, 375))
-                    .Select(t => Row(t.Text, client)).OfType<string>().Distinct().ToArray();
+                    .Select(t => AccountNames.Row(t.Text, client)).OfType<string>().Distinct().ToArray();
                 if (current.Length > 1) return Block("列表之外有多个可能的当前登录名");
                 return new Observation { Signature = rows.ToArray(), Current = current, Scroll = true,
                     Bounds = Region(left, top, right, bottom) };
             }
             if (client != "Bilibili" && Unique("AccountManagerListAccount") && (Hits("AccountManagerOfficial").Length > 0 ||
-                labels.Any(t => t.X is > 340 and < 930 && t.Y is > 240 and < 370 && Row(t.Text, client) != null)))
+                labels.Any(t => t.X is > 340 and < 930 && t.Y is > 240 and < 370 && AccountNames.Row(t.Text, client) != null)))
                 return Tap("展开账号列表", Hits("AccountManagerListAccount"));
             if (client is "Official" or "Bilibili" && Unique("AccountManager")) return Tap("账号管理", Hits("AccountManager"));
             foreach (var (text, x, y) in labels)
             {
-                if (Manage.Contains(text) && x is > 690 and < 1010 && y is > 650 and < 714) return Tap(text, [x, y]);
+                if (AccountNames.Manage.Contains(text) && x is > 690 and < 1010 && y is > 650 and < 714) return Tap(text, [x, y]);
                 if (client == "Bilibili" && text == "上次登录" && x is > 311 and < 973 && y is > 167 and < 433 &&
                     labels.Any(t => t.Text == "登录记录")) return Tap("展开登录记录", [x, y]);
             }

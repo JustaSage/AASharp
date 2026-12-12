@@ -32,9 +32,23 @@ internal static partial class Cli
     }
     static void PrintLicenses()
     {
+        const string repository = "https://github.com/JustaSage/AASharp";
+        Console.WriteLine($"AA# {BuildVersion} | Windows single-file distribution | AGPL-3.0-only");
+        string revision = BuildVersion.Split('+').Last();
+        if (Regex.IsMatch(revision, @"\A[0-9a-f]{40}\z"))
+        {
+            Console.WriteLine($"Corresponding source: {repository}/archive/{revision}.zip");
+            Console.WriteLine($"Build instructions: {repository}/blob/{revision}/BUILDING.md");
+            Console.WriteLine($"License scope: {repository}/blob/{revision}/maa-arknights-assistant/references/licensing.md");
+            Console.WriteLine($"File inventory: {repository}/blob/{revision}/REUSE.toml");
+        }
+        else Console.WriteLine($"Project repository: {repository} (local build without commit metadata)");
         Console.WriteLine(ResourceText("licensing.md"));
         foreach (var name in typeof(Cli).Assembly.GetManifestResourceNames().Where(x=>x.StartsWith("notices/")).Order())
+        {
+            Console.WriteLine($"\n--- {name} ---");
             Console.WriteLine(ResourceText(name));
+        }
     }
 
     static Obj BundleInfo()
@@ -43,7 +57,9 @@ internal static partial class Cli
         var hash=Convert.ToHexStringLower(SHA256.HashData(bridge));
         var manuals=typeof(Cli).Assembly.GetManifestResourceNames().Count(n=>n.StartsWith("manual/"));
         Require(bridge.Length>0 && manuals>0 && ResourceText("AccountsVision.ps1").Length>0
-            && ResourceText("notices/MAA-AGPL-3.0.txt").Length>0 && ResourceText("notices/dotnet-LICENSE.txt").Length>0
+            && ResourceText("notices/CC0-1.0.txt").Length>0 && ResourceText("notices/MAA-AGPL-3.0.txt").Length>0
+            && ResourceText("notices/dotnet-LICENSE.txt").Length>0 && ResourceText("notices/dotnet-WindowsDesktop-LICENSE.txt").Length>0
+            && ResourceText("MaaAccountLayout.json").Length>0
             && ResourceText("notices/dotnet-THIRD-PARTY-NOTICES.txt").Length>0 && Docs("账号切换")["hits"] is Arr { Count:>0 },
             "AA# 内嵌资源自检失败");
         return new() { ["ok"]=true, ["version"]=BuildVersion, ["runtime"]="dotnet-single-file", ["fixture"]=FixtureBuild, ["actions"]=Actions.Length,

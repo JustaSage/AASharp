@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: CC0-1.0 OR AGPL-3.0-only
 """Exercise the published MCP client and the real startup hook in a mock MAA.
 
 py -3 -B tests/windows/check_maa_host.py dotnet.exe mock/MAA.dll MaaGuiBridge.dll aa#.exe

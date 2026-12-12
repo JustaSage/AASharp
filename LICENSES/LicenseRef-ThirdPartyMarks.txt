@@ -1,0 +1,11 @@
+Third-party brand marks in site/index.html
+
+The SVG symbols named git, win and mac depict the GitHub, Windows and Apple
+brands. No CC0 dedication or additional permission for those designs, or for
+third-party trademarks, is offered by AA# contributors. The upstream source
+and permission for these particular path drawings have not been established.
+Before reusing those symbols, obtain any permission required from the relevant
+rights holders, or omit them and use your own graphics.
+
+This marker records an exception. It does not change the terms of the original
+AA# markup or license the complete site under a third-party brand policy.

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: CC0-1.0 OR AGPL-3.0-only
 """Test handoffs with real process identities and a private file mailbox.
 
 py -3 -B tests/windows/check_hosted_flow.py dotnet.exe

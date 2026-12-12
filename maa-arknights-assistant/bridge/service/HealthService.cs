@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: CC0-1.0 OR AGPL-3.0-only
 using System.Security.Principal;
 using System.ServiceProcess;
 

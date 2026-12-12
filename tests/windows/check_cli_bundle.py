@@ -36,6 +36,16 @@ def check(executable):
         assert info["version"] in run("--version").decode()
         licenses = run("--licenses")
         assert b"GNU AFFERO GENERAL PUBLIC LICENSE" in licenses and b"Microsoft" in licenses
+        assert b"Windows single-file distribution | AGPL-3.0-only" in licenses
+        for name in ("CC0-1.0.txt", "MAA-AGPL-3.0.txt", "SimpleLauncher.txt", "dotnet-LICENSE.txt",
+                     "dotnet-WindowsDesktop-LICENSE.txt", "dotnet-THIRD-PARTY-NOTICES.txt"):
+            assert licenses.count(f"--- notices/{name} ---".encode()) == 1, name
+        revision = info["version"].split("+")[-1]
+        if len(revision) == 40:
+            assert f"https://github.com/JustaSage/AASharp/archive/{revision}.zip".encode() in licenses
+            assert f"/blob/{revision}/BUILDING.md".encode() in licenses
+            assert f"/blob/{revision}/maa-arknights-assistant/references/licensing.md".encode() in licenses
+            assert f"/blob/{revision}/REUSE.toml".encode() in licenses
         query = json.dumps({"query": "应用保活"}, ensure_ascii=False).encode()
         docs = json.loads(run("--json", "docs", "-", data=query))
         assert "触控增强" in docs["hits"][0]["section"]

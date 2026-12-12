@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../maa-arknights-assistant/cli/Accounts*.cs" Link="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../maa-arknights-assistant/cli/MaaAccountLayout.json" LogicalName="MaaAccountLayout.json" />
     <EmbeddedResource Include="../../maa-arknights-assistant/cli/AccountsVision.ps1" LogicalName="AccountsVision.ps1" />
   </ItemGroup>
 </Project>

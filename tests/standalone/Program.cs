@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: CC0-1.0
+using System;
+using System.Linq;
+using AASharp;
+
+// Built from three files using the base class library alone. No launcher or task table.
+static void Check(bool ok)
+{
+    if (!ok) throw new InvalidOperationException("Standalone source check failed.");
+}
+
+Check(AccountNames.Validate([" １２３****４５６７ "], "Official").Single()=="123****4567");
+Check(AccountNames.Selectors(["alpha***@example.org","beta***@example.org"],"txwy")
+    .SequenceEqual(["alpha","beta"]));
+try
+{
+    AccountNames.Validate(["abc","xabc"],"Bilibili");
+    throw new Exception("Ambiguous login should have been rejected.");
+}
+catch (InvalidOperationException) { }
+
+var title=WindowLabels.FormatTitle("Custom - MAA (Test) - v1.0 (已注入)");
+Check(title=="MAA with AA# - Custom (Test) - v1.0" && WindowLabels.FormatTitle(title)==title);
+Check(WindowLabels.FormatTray("Test (已注入)")=="Test with AA#");
+Check(WindowLabels.FormatTray("Test with AA#")=="Test with AA#");
+
+var watch=new ResourceWatch();
+var start=DateTimeOffset.UnixEpoch;
+var pending=new ResourceView(start,"GitHub",true,false,true);
+Check(!watch.Observe(pending,start,true));
+Check(!watch.Observe(pending,start.AddSeconds(4),false));
+Check(watch.Observe(pending,start.AddSeconds(5),true));
+watch.Finished(start.AddSeconds(6));
+Check(!watch.Observe(pending with {Pending=false,Version=start.AddDays(1)},start.AddSeconds(7),true));
+Check(watch.Report()?["state"]?.GetValue<string>()=="applied");
+Check(typeof(AccountNames).Assembly.GetManifestResourceNames().Length==0);
+Console.WriteLine("CC0 sources work without MAA, game data, Windows UI, network access or bridge binaries.");

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: CC0-1.0 OR AGPL-3.0-only
 // Offline doubles. These tests cannot launch an emulator, write to a real bridge or start a game task.
 global using System.Text;
 global using System.Text.Json;

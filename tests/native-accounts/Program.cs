@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: CC0-1.0 OR AGPL-3.0-only
 // No player screenshots, live serials, or account data. Optional Windows OCR uses a generated frame.
 using System.Drawing.Imaging;
 namespace AASharp;
@@ -129,8 +129,51 @@ internal static partial class Cli
         }
         finally { dir.Delete(true); }
     }
+    // The digest is from the preview.9 Windows implementation. Hash names,
+    // relative paths and regions so the tests don't redistribute a second map.
+    static void CheckTemplateMap()
+    {
+        const string expected="62fafafc708f4317501d4b125f6a4f28fc8d5ed39c3c1aefa47f353e699e75d6";
+        var specs=JsonNode.Parse(ResourceText("MaaAccountLayout.json"))!["templates"]!.AsArray();
+        var transcript=new StringBuilder();
+        var dir=Directory.CreateTempSubdirectory("AA-Layout-");
+        try
+        {
+            foreach (string client in new[]{"Official","txwy","YoStarKR","Bilibili"})
+            foreach (string layout in new[]{"root","flat"})
+            foreach (string mode in new[]{"none","standard","both","regional","partial"})
+            {
+                string folder=Path.Combine(dir.FullName,client,layout,mode);
+                string root=layout=="root" ? Path.Combine(folder,"resource") : folder;
+                Directory.CreateDirectory(Path.Combine(root,"template"));
+                for(int i=0;i<specs.Count;i++)
+                foreach (string side in new[]{"standard","regional"})
+                {
+                    if (mode!=side && mode is not ("both" or "partial")) continue;
+                    if (mode=="partial" && (i+(side=="regional"?1:0))%3==0) continue;
+                    string sub=side=="standard" ? root : Path.Combine(root,"global",client,"resource");
+                    string file=Path.GetFullPath(Path.Combine(sub,"template",Str(specs[i],"file")));
+                    Check(file.StartsWith(sub+Path.DirectorySeparatorChar,StringComparison.Ordinal),"fixture file");
+                    Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                    File.WriteAllBytes(file,[]);
+                }
+                transcript.Append($"{client}/{layout}/{mode}\n");
+                foreach (var entry in JsonNode.Parse(AccountReader.Templates(folder,client))!.AsArray().OfType<Obj>())
+                {
+                    string path=Path.GetRelativePath(root,Str(entry,"file")).Replace('\\','/');
+                    string roi=string.Join(",",entry["roi"]!.AsArray().Select(n=>n!.GetValue<int>()));
+                    transcript.Append($"{Str(entry,"name")}|{path}|{roi}\n");
+                }
+            }
+            var digest=System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(transcript.ToString()));
+            Check(Convert.ToHexStringLower(digest)==expected,"template selection changed");
+        }
+        finally { dir.Delete(true); }
+    }
+
     static void Main(string[] args)
     {
+        CheckTemplateMap();
         Check(Selectors(new Arr(A,B),"Official").SequenceEqual([A,B]),"official");
         Check(Selectors(new Arr("ab****01@gmail.com","ab****02@gmail.com"),"txwy").SequenceEqual(["01@gmail.com","02@gmail.com"]),"mail");
         Reject(()=>Selectors(new Arr(A,A),"Official"));

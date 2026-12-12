@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: CC0-1.0 OR AGPL-3.0-only
 using System.Xml;
 using System.Xml.Linq;
 
@@ -38,7 +38,7 @@ internal static partial class Cli
                 text = (text.Length > 0 ? text : Attr(n, "content-desc")).Trim();
                 if (text.Length > 0)
                 {
-                    if (Sensitive.IsMatch(text)) return Block("出现验证或账号操作提示", true);
+                    if (AccountNames.Sensitive.IsMatch(text)) return Block("出现验证或账号操作提示", true);
                     nodes.Add((n, key, text, box));
                 }
                 if (ListField.IsMatch(key) || ListField.IsMatch(type) || Attr(n, "scrollable") == "true")
@@ -46,13 +46,13 @@ internal static partial class Cli
             }
             foreach (var (container, key, bounds) in containers)
             {
-                if (!ListField.IsMatch(key) && !nodes.Any(n => Headings.Contains(n.Text) || Manage.Contains(n.Text))) continue;
+                if (!ListField.IsMatch(key) && !nodes.Any(n => AccountNames.Headings.Contains(n.Text) || AccountNames.Manage.Contains(n.Text))) continue;
                 var descendants = container.DescendantsAndSelf().ToHashSet();
                 List<(int Y, string Name)> names = [];
                 foreach (var (n, id, text, rect) in nodes.Where(n => descendants.Contains(n.Node)))
                 {
                     bool account = AccountField.IsMatch(id);
-                    if (Row(text, client, account) is string name) names.Add((rect.T, name));
+                    if (AccountNames.Row(text, client, account) is string name) names.Add((rect.T, name));
                     else if (account || client != "Bilibili" && Regex.IsMatch(text, @"\*{2,}|@|…|\.\.\."))
                         return Block("有账号行被截断或无法识别");
                 }
@@ -61,12 +61,12 @@ internal static partial class Cli
                     .Any(row => !nodes.Any(n => AccountField.IsMatch(n.Key) && n.Node.AncestorsAndSelf().Contains(row))))
                     return Block("B 服部分列表项没有可验证的登录名");
                 var current = nodes.Where(n => !descendants.Contains(n.Node) && n.Bounds.B <= bounds.T)
-                    .Select(n => Row(n.Text, client, AccountField.IsMatch(n.Key))).OfType<string>().Distinct().ToArray();
+                    .Select(n => AccountNames.Row(n.Text, client, AccountField.IsMatch(n.Key))).OfType<string>().Distinct().ToArray();
                 if (current.Length > 1) return Block("账号列表之外有多个登录名，无法核对当前账号");
                 return new Observation { Source = "uiautomator", Signature = names.OrderBy(pair => pair.Y).ToArray(),
                     Current = current, Bounds = bounds, Scroll = Attr(container, "scrollable") != "false" };
             }
-            var options = nodes.Where(n => (Manage.Contains(n.Text) || Expand.Contains(n.Text)) &&
+            var options = nodes.Where(n => (AccountNames.Manage.Contains(n.Text) || AccountNames.Expand.Contains(n.Text)) &&
                 Attr(n.Node, "enabled") != "false" && Attr(n.Node, "clickable") == "true").ToArray();
             return options.Length == 1 ? new Observation { Source = "uiautomator", Step = options[0].Text,
                 Bounds = options[0].Bounds } : null;

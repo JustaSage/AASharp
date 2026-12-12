@@ -1,7 +1,8 @@
+# SPDX-License-Identifier: CC0-1.0 OR AGPL-3.0-only
 """Discover saved mobile logins on one explicitly selected MAA emulator.
 
 Never selects an account or reads auth files.  Only MAA's own StartUp switches
-accounts. Geometry follows v6.23.3 resource/tasks/tasks.json and regional diffs.
+accounts. Template data is in cli/MaaAccountLayout.json (MAA v6.23.3).
 """
 import base64
 import json
@@ -337,49 +338,25 @@ def _templates(maa_dir, client):
     directory = Path(maa_dir)
     choices = [directory / "resource", directory]
     root = next((d for d in choices if (d / "template").is_dir()), choices[0])
-    base = root / "template/WakeUp/AccountManager"
-    regional = root / "global" / client / "resource/template/WakeUp/AccountManager"
+    base = root / "template"
+    regional = root / "global" / client / "resource/template"
+    # The same separately licensed MAA table is embedded by the Windows build.
+    layout = Path(__file__).resolve().parents[1] / "cli" / "MaaAccountLayout.json"
     result = []
-    specs = [("AccountManager", [693, 655, 310, 54]), ("AccountManagerOfficial", [570, 165, 140, 80]),
-             ("AccountManagerListAccount", {"txwy": [860, 240, 90, 90], "YoStarKR": [830, 280, 85, 65]}
-              .get(client, [770, 315, 85, 65])),
-             ("AccountManagerTrashButtonBili" if client == "Bilibili" else "AccountManagerTrashButton",
-              {"Bilibili": [770, 270, 50, 280], "txwy": [790, 370, 35, 150],
-               "YoStarKR": [810, 320, 105, 235]}.get(client, [790, 375, 50, 175]))]
-    for name, roi in specs:
-        for directory in (regional, base):
-            path = directory / (name + ".png")
+    for spec in json.loads(layout.read_text(encoding="utf-8"))["templates"]:
+        if "clients" in spec and client not in spec["clients"]:
+            continue
+        if spec.get("windowsOnly") and os.name != "nt":
+            continue
+        roi = spec.get("regions", {}).get(client, spec["roi"])
+        for directory in ((regional, base) if spec.get("regional") else (base,)):
+            path = directory / spec["file"]
             if path.is_file():
-                result.append({"name": name, "file": str(path.resolve()), "roi": roi})
-                if os.name=="nt" and client=="Official" and name=="AccountManagerTrashButton":
-                    result.append({"name":"OfficialTrashCandidate","file":str(path.resolve()),"roi":roi})
-                if os.name=="nt" and client=="Official" and name=="AccountManagerListAccount":
-                    result.append({"name":"OfficialCollapse","file":str(path.resolve()),"roi":roi})
+                entry = {"name": spec["name"], "file": str(path.resolve()), "roi": roi}
+                result.append(entry)
+                if os.name == "nt" and client == "Official" and "officialAlias" in spec:
+                    result.append(dict(entry, name=spec["officialAlias"]))
                 break
-    for wake in (regional.parent, base.parent):
-        start = wake / "GameStart.png"
-        if start.is_file():
-            result.append({"name": "GameStart", "file": str(start.resolve()), "roi": [550, 600, 200, 120]})
-            break
-    if client in ("Official", "Bilibili"):
-        for name, relative, roi in (
-            ("Settings", "WakeUp/AccountManager/Settings.png", [20, 15, 55, 50]),
-            ("MainUI", "UiTheme/SwitchTheme/SwitchTheme@ToggleSettingsMenu.png", [227, 327, 159, 152]),
-            ("MainUI2", "UiTheme/SwitchTheme/SwitchTheme@ToggleSettingsMenu-v2.png", [227, 327, 159, 152]),
-            ("BackToTitle", "WakeUp/AccountManager/AccountLogout.png", [40, 610, 66, 75]),
-            ("ReturnConfirm", "PopupConfirm.png", [630, 445, 650, 95])):
-            file = root / "template" / relative
-            if file.is_file():
-                result.append({"name": name, "file": str(file.resolve()), "roi": roi})
-    if os.name == "nt" and client == "Official":
-        # v6.23.3 UiTheme/QuickSwitch.json. Return is a landmark, never a tap.
-        for name, relative, roi in (
-            ("StageReturn", "ReturnButton/Return.png", [0, 0, 180, 80]),
-            ("StageMenu", "QuickSwitch/Menu.png", [197, 0, 144, 134]),
-            ("StageHome", "QuickSwitch/Home.png", [11, 206, 164, 149])):
-            file = root / "template" / relative
-            if file.is_file():
-                result.append({"name": name, "file": str(file.resolve()), "roi": roi})
     return result
 
 

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: CC0-1.0 OR AGPL-3.0-only
 # OpenDatabase(..., 0) is read-only. No install, SCM API or real service process.
 param([string]$Dotnet = 'dotnet', [ValidateSet('x64')][string]$Architecture='x64')
 $ErrorActionPreference='Stop'
@@ -16,6 +16,12 @@ function ReadRows([string]$table) {
             }) -join '|'
         }
     } finally { [void]$v.Close() }
+}
+$files=@(ReadRows 'File')
+foreach($notice in 'HealthReadme','RuntimeLicense','RuntimeNotices','ModuleLicense','ModuleCC0','WixLicense'){
+    if (@($files | Where-Object { $_.StartsWith("$notice|HealthNotices|") }).Count -ne 1) {
+        throw "Missing bundled notice $notice"
+    }
 }
 $install=@(ReadRows 'ServiceInstall')
 if ($install.Count -ne 1 -or !$install[0].StartsWith('AASharpHealth|AASharpHealth|AA# Health|16|2|32769|||NT AUTHORITY\LocalService|||HealthBinary|')) {throw 'Service scope, account or type mismatch'}

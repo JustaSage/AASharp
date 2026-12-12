@@ -12,6 +12,32 @@ Copy-Item -LiteralPath './dist/win-x64/aa#.exe' -Destination './dist/win-x64/AAS
 & './dist/win-x64/aa#.exe' help
 ```
 
+## 许可与独立复用
+
+从源码树运行下列命令。审核工具使用 Python 3.11 或更高版本的标准库。它只读检查显式路径、文件头、许可副本、键帽图来源和 MAA 适配边界。新增文件需先核对来源与权利，再填入 [REUSE.toml](REUSE.toml)。不按目录或文件类型自动授予许可。
+
+```powershell
+python -B tools/check_licenses.py
+python -B tools/check_licenses.py --json
+python -B tools/check_licenses.py --list-cc0
+python -B tools/check_licenses.py --export-sample AA-reuse.zip
+dotnet run --project tests/standalone -c Release
+```
+
+`--json` 包含每个路径及对应表达式，包括许可文件本身。`--list-cc0` 只列能整体选择 CC0 的文件。列表说明许可范围，单个文件仍可能依赖项目中的其他代码。示例 ZIP 只导出三份独立源码、测试项目、说明与许可，拒绝覆盖已有文件。解压到新目录后可直接执行上面的 `dotnet run`。另可用 [REUSE 工具](https://reuse.software/)运行 `reuse lint`。在无 Git 的源码压缩包中，先执行许可检查再生成产物。
+
+## 核对发行物
+
+在发布每个架构后、下一次构建之前运行以下检查。PowerShell 7.2 以上可直接检查两个架构的托管程序集，无需启动 MAA。单文件功能测试须在能执行该架构程序的系统运行。
+
+```powershell
+pwsh -NoProfile -File ./tests/windows/check_distribution.ps1 -Architecture x64
+python -B tests/windows/check_cli_bundle.py './dist/win-x64/aa#.exe'
+& './dist/win-x64/aa#.exe' --licenses
+```
+
+从 Git 归档构建时，在发布命令中传入 `-p:SourceRevisionId=<40 位提交号>`，使安装包指向正确的源码。带更新签名的本地打包脚本 [Publish-Windows.ps1](packaging/Publish-Windows.ps1) 会从指定仓库的 HEAD 生成两个安装包、签名清单、完整源码、两份许可正文、`SOURCE.txt` 和校验值。构建普通安装包无需签名密钥。[发行核对表](packaging/RELEASE.md)说明了附件、版本与源码的对应关系。[许可说明](maa-arknights-assistant/references/licensing.md)区分了单个源文件与合并程序。
+
 ## 测试
 
 Windows x64 和 ARM64 共用这份源码。ARM64 请把构建命令中的 `win-x64` 换成 `win-arm64`。其余平台暂不发布。开发时可在 Windows 运行以下检查。

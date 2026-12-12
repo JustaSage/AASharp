@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 using System.Collections;
 using System.Diagnostics;
 using System.Reflection;
@@ -5,16 +6,6 @@ using System.Text.Json;
 
 internal static partial class Gui
 {
-    // MAA launches its replacement at the end of Bootstrapper.OnExit, before
-    // the original process releases the exclusive bridge mailbox.
-    internal static async Task<FileStream> OpenMailbox(string path,bool handoff)
-    {
-        for (int n=0;;n++) {
-            try { return new FileStream(path,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None); }
-            catch (IOException) when (handoff && n<100) { await Task.Delay(100).ConfigureAwait(false); }
-        }
-    }
-
     static void RequireProfilePid(JsonElement req)
     {
         if (!req.TryGetProperty("pid",out var raw) || !raw.TryGetInt32(out var pid) || pid!=Environment.ProcessId)

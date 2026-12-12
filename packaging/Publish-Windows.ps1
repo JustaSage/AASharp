@@ -40,6 +40,7 @@ try {
         $stage = Join-Path $build "win-$arch"
         & $Dotnet publish $csproj -r "win-$arch" -c Release --self-contained true -o $stage "-p:SourceRevisionId=$rev" "-p:AASharpUpdateKey=$public" "-p:AASharpSequence=$Sequence"
         if ($LASTEXITCODE -ne 0) { throw "Publish failed for $arch" }
+        & (Join-Path $source 'tests/windows/check_distribution.ps1') -Architecture $arch -Dotnet $Dotnet
         $file = Join-Path $output "AASharp-Setup-win-$arch.exe"
         [IO.File]::Copy((Join-Path $stage 'aa#.exe'),$file,$false)
         $binary = Get-Item -LiteralPath $file
@@ -54,6 +55,7 @@ try {
         $envelope = [ordered]@{payload=[Convert]::ToBase64String($bytes);signature=[Convert]::ToBase64String($signature)}
         [IO.File]::WriteAllText((Join-Path $output "AASharp-win-$arch.json"),($envelope | ConvertTo-Json -Compress))
     }
+    & (Join-Path $source 'packaging/Write-ReleaseNotices.ps1') -Destination $output -Revision $rev
     $checksums = Get-ChildItem -LiteralPath $output -File | Sort-Object Name | ForEach-Object {
         (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $_.Name
     }

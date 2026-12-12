@@ -2,10 +2,11 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <DefineConstants Condition="'$(AASharpFixture)' == 'true'">$(DefineConstants);AASHARP_FIXTURE</DefineConstants>
+    <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>aa#</AssemblyName>
     <Product>AA#</Product>
-    <Version>0.3.0-preview.9</Version>
+    <Version>0.3.0-preview.10</Version>
     <UseWindowsForms>true</UseWindowsForms>
     <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
     <RootNamespace>AASharp</RootNamespace>
@@ -21,6 +22,7 @@
     <Deterministic>true</Deterministic>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="SPDX-License-Identifier" Value="AGPL-3.0-only" />
     <Using Remove="System.Windows.Forms;System.Drawing" />
     <AssemblyMetadata Include="AASharpUpdateKey" Value="$(AASharpUpdateKey)" Condition="'$(AASharpUpdateKey)' != ''" />
     <AssemblyMetadata Include="AASharpSequence" Value="$(AASharpSequence)" Condition="'$(AASharpSequence)' != ''" />
@@ -38,6 +40,9 @@
   </Target>
   <Target Name="EmbedRuntimeNotices" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveFrameworkReferences">
     <ItemGroup>
+      <EmbeddedResource Include="%(ResolvedRuntimePack.PackageDirectory)/LICENSE"
+                        Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.WindowsDesktop.App'"
+                        LogicalName="notices/dotnet-WindowsDesktop-LICENSE.txt" />
       <EmbeddedResource Include="%(ResolvedRuntimePack.PackageDirectory)/LICENSE.TXT"
                         Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'"
                         LogicalName="notices/dotnet-LICENSE.txt" />

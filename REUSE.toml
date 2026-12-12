@@ -1,0 +1,328 @@
+# SPDX-License-Identifier: CC0-1.0
+# Explicit paths only. A new source needs its own review before it is listed.
+version = 1
+
+# Project documentation, packaging, guides and developer tooling
+[[annotations]]
+path = [
+  ".gitattributes",
+  ".gitignore",
+  "BUILDING.md",
+  "INSTALL.md",
+  "README.md",
+  "ROADMAP.md",
+  "aa#",
+  "aa#.cmd",
+  "docs/licensing-audit.md",
+  "maa-arknights-assistant/SKILL.md",
+  "maa-arknights-assistant/agents/openai.yaml",
+  "maa-arknights-assistant/references/environment.md",
+  "maa-arknights-assistant/references/licensing.md",
+  "maa-arknights-assistant/references/manual/00-index.md",
+  "maa-arknights-assistant/references/manual/01-gui.md",
+  "maa-arknights-assistant/references/manual/02-emulator.md",
+  "maa-arknights-assistant/references/manual/03-accounts-daily.md",
+  "maa-arknights-assistant/references/manual/04-tasks.md",
+  "maa-arknights-assistant/references/manual/05-troubleshooting.md",
+  "maa-arknights-assistant/references/manual/06-schedule.md",
+  "maa-arknights-assistant/references/native-mcp.md",
+  "maa-arknights-assistant/references/setup.md",
+  "maa-arknights-assistant/references/tasks.md",
+  "packaging/Publish-Windows.ps1",
+  "packaging/RELEASE.md",
+  "packaging/Write-ReleaseNotices.ps1",
+  "packaging/install.ps1",
+  "tools/check_licenses.py",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "AA# contributors"
+SPDX-License-Identifier = "CC0-1.0"
+
+# Original command, automation and MCP sources
+[[annotations]]
+path = [
+  "maa-arknights-assistant/cli/AASharp.csproj",
+  "maa-arknights-assistant/cli/Bootstrap.cs",
+  "maa-arknights-assistant/cli/Bridge.cs",
+  "maa-arknights-assistant/cli/Desktop.cs",
+  "maa-arknights-assistant/cli/DesktopUi.cs",
+  "maa-arknights-assistant/cli/Devices.cs",
+  "maa-arknights-assistant/cli/Diagnostics.cs",
+  "maa-arknights-assistant/cli/DiagnosticsCapture.cs",
+  "maa-arknights-assistant/cli/DiagnosticsEvents.cs",
+  "maa-arknights-assistant/cli/DiagnosticsMonitor.cs",
+  "maa-arknights-assistant/cli/DiagnosticsProgress.cs",
+  "maa-arknights-assistant/cli/DiagnosticsUpdates.cs",
+  "maa-arknights-assistant/cli/EmulatorsMuMu.cs",
+  "maa-arknights-assistant/cli/EmulatorsWindows.cs",
+  "maa-arknights-assistant/cli/HealthMarker.cs",
+  "maa-arknights-assistant/cli/Human.cs",
+  "maa-arknights-assistant/cli/Installation.cs",
+  "maa-arknights-assistant/cli/InstallationLegacy.cs",
+  "maa-arknights-assistant/cli/InstallationStartup.cs",
+  "maa-arknights-assistant/cli/InstallationTerminal.cs",
+  "maa-arknights-assistant/cli/InstallationUninstall.cs",
+  "maa-arknights-assistant/cli/InstallationUpdates.cs",
+  "maa-arknights-assistant/cli/InstallationUpgrade.cs",
+  "maa-arknights-assistant/cli/InstallationWindows.cs",
+  "maa-arknights-assistant/cli/Knowledge.cs",
+  "maa-arknights-assistant/cli/Knowledge.json",
+  "maa-arknights-assistant/cli/Mcp.cs",
+  "maa-arknights-assistant/cli/McpTools.json",
+  "maa-arknights-assistant/cli/Program.cs",
+  "maa-arknights-assistant/cli/ProvisionGame.cs",
+  "maa-arknights-assistant/cli/ProvisionLocations.cs",
+  "maa-arknights-assistant/cli/ProvisionMaa.cs",
+  "maa-arknights-assistant/cli/ProvisionPrivateMaa.cs",
+  "maa-arknights-assistant/cli/Registration.cs",
+  "maa-arknights-assistant/cli/Schedule.cs",
+  "maa-arknights-assistant/cli/Settings.cs",
+  "maa-arknights-assistant/cli/Setup.cs",
+  "maa-arknights-assistant/cli/Workflow.cs",
+  "maa-arknights-assistant/cli/WorkflowHandoff.cs",
+  "maa-arknights-assistant/cli/WorkflowPlan.cs",
+  "maa-arknights-assistant/cli/WorkflowProcess.cs",
+  "maa-arknights-assistant/cli/WorkflowSwitch.cs",
+  "maa-arknights-assistant/scripts/environment_check.py",
+  "maa-arknights-assistant/scripts/knowledge.py",
+  "maa-arknights-assistant/scripts/maa_agent.py",
+  "maa-arknights-assistant/scripts/maa_app_path.py",
+  "maa-arknights-assistant/scripts/maa_capture.py",
+  "maa-arknights-assistant/scripts/maa_capture_targets.py",
+  "maa-arknights-assistant/scripts/maa_events.py",
+  "maa-arknights-assistant/scripts/maa_install_binding.py",
+  "maa-arknights-assistant/scripts/maa_install_cli.py",
+  "maa-arknights-assistant/scripts/maa_install_link.py",
+  "maa-arknights-assistant/scripts/maa_monitor.py",
+  "maa-arknights-assistant/scripts/maa_profiles.py",
+  "maa-arknights-assistant/scripts/maa_progress.py",
+  "maa-arknights-assistant/scripts/maa_runtime_entry.py",
+  "maa-arknights-assistant/scripts/maa_skill_update.py",
+  "maa-arknights-assistant/scripts/maa_switch.py",
+  "maa-arknights-assistant/scripts/maa_updates.py",
+  "maa-arknights-assistant/scripts/mcp_config.py",
+  "maa-arknights-assistant/scripts/mcp_server.py",
+  "maa-arknights-assistant/scripts/mumu_instances.py",
+  "maa-arknights-assistant/scripts/provision_maa.py",
+  "maa-arknights-assistant/scripts/verify_install.py",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "AA# contributors"
+SPDX-License-Identifier = "CC0-1.0"
+
+# Original account and emulator implementations. MAA data is listed separately.
+[[annotations]]
+path = [
+  "maa-arknights-assistant/cli/Accounts.cs",
+  "maa-arknights-assistant/cli/AccountsDevice.cs",
+  "maa-arknights-assistant/cli/AccountsNames.cs",
+  "maa-arknights-assistant/cli/AccountsScan.cs",
+  "maa-arknights-assistant/cli/AccountsVision.cs",
+  "maa-arknights-assistant/cli/AccountsVision.ps1",
+  "maa-arknights-assistant/cli/Emulators.cs",
+  "maa-arknights-assistant/scripts/accounts.py",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "AA# contributors"
+SPDX-License-Identifier = "CC0-1.0 OR AGPL-3.0-only"
+
+# AA# host lifecycle, presentation and build sources. Assembled DLL remains AGPL.
+[[annotations]]
+path = [
+  "maa-arknights-assistant/bridge/windows/GuideFlow.cs",
+  "maa-arknights-assistant/bridge/windows/HostPage.xaml",
+  "maa-arknights-assistant/bridge/windows/MaaGuiBridge.csproj",
+  "maa-arknights-assistant/bridge/windows/MaaHost.cs",
+  "maa-arknights-assistant/bridge/windows/PageController.cs",
+  "maa-arknights-assistant/bridge/windows/ResourcePanel.cs",
+  "maa-arknights-assistant/bridge/windows/ResourceWatch.cs",
+  "maa-arknights-assistant/bridge/windows/Start-MAA.cmd",
+  "maa-arknights-assistant/bridge/windows/StartupHook.cs",
+  "maa-arknights-assistant/bridge/windows/WindowLabels.cs",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "AA# contributors"
+SPDX-License-Identifier = "CC0-1.0 OR AGPL-3.0-only"
+
+# Optional Health monitor, distinct from the GUI bridge
+[[annotations]]
+path = [
+  "maa-arknights-assistant/bridge/service/AASharpHealth.csproj",
+  "maa-arknights-assistant/bridge/service/Health.wxs",
+  "maa-arknights-assistant/bridge/service/HealthService.cs",
+  "maa-arknights-assistant/bridge/service/Notice.rtf",
+  "maa-arknights-assistant/bridge/service/Observation.cs",
+  "maa-arknights-assistant/bridge/service/README.md",
+  "maa-arknights-assistant/bridge/service/build.ps1",
+  "maa-arknights-assistant/bridge/service/tests/Checks.cs",
+  "maa-arknights-assistant/bridge/service/tests/Checks.csproj",
+  "maa-arknights-assistant/bridge/service/tests/check.ps1",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "AA# contributors"
+SPDX-License-Identifier = "CC0-1.0 OR AGPL-3.0-only"
+
+# Original tests and reusable example
+[[annotations]]
+path = [
+  "tests/alerts_e2e.py",
+  "tests/check.yml.example",
+  "tests/native-diagnostics/NativeDiagnostics.csproj",
+  "tests/native-diagnostics/Program.cs",
+  "tests/standalone/Program.cs",
+  "tests/standalone/README.md",
+  "tests/standalone/Standalone.csproj",
+  "tests/test_aa_cli.py",
+  "tests/test_account_header.py",
+  "tests/test_account_vision.py",
+  "tests/test_capture_tools.py",
+  "tests/test_environment_check.py",
+  "tests/test_install_bridge.py",
+  "tests/test_knowledge.py",
+  "tests/test_licenses.py",
+  "tests/test_maa_app_path.py",
+  "tests/test_maa_capture.py",
+  "tests/test_maa_events.py",
+  "tests/test_maa_install_binding.py",
+  "tests/test_maa_install_link.py",
+  "tests/test_maa_monitor.py",
+  "tests/test_maa_progress.py",
+  "tests/test_maa_runtime_entry.py",
+  "tests/test_maa_skill_update.py",
+  "tests/test_maa_updates.py",
+  "tests/test_mcp_alerts.py",
+  "tests/test_mumu_instances.py",
+  "tests/test_profiles.py",
+  "tests/test_provision_maa.py",
+  "tests/test_switch_proof.py",
+  "tests/test_tools.py",
+  "tests/test_verify_install.py",
+  "tests/test_workflow.py",
+  "tests/windows/check_distribution.ps1",
+  "tests/windows/cli-flow/EmulatorCases.cs",
+  "tests/windows/gui/HostedQueue.cs",
+  "tests/windows/install-native/Fixture.cs",
+  "tests/windows/mumu-keepalive.md",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "AA# contributors"
+SPDX-License-Identifier = "CC0-1.0"
+
+# Original fixtures, stand-ins and contract checks, retaining the prior grant
+[[annotations]]
+path = [
+  "tests/native-accounts/Doubles.cs",
+  "tests/native-accounts/NativeAccounts.csproj",
+  "tests/native-accounts/Program.cs",
+  "tests/native-diagnostics/ResourceChecks.cs",
+  "tests/test_accounts.py",
+  "tests/windows/check.py",
+  "tests/windows/check_cli_bundle.py",
+  "tests/windows/check_cli_flow.py",
+  "tests/windows/check_cli_mcp.py",
+  "tests/windows/check_hosted_flow.py",
+  "tests/windows/check_maa_host.py",
+  "tests/windows/check_managed_startup.ps1",
+  "tests/windows/check_profiles.py",
+  "tests/windows/cli-flow/AAFlowFixture.csproj",
+  "tests/windows/cli-flow/Fixture.cs",
+  "tests/windows/cli-flow/HostHandoffFixture.cs",
+  "tests/windows/cli-flow/ScheduleCases.cs",
+  "tests/windows/framework/Application.cs",
+  "tests/windows/framework/PresentationFramework.csproj",
+  "tests/windows/gui/GuideChecks.cs",
+  "tests/windows/gui/MAA.csproj",
+  "tests/windows/gui/ProfileBootstrapper.cs",
+  "tests/windows/gui/Program.cs",
+  "tests/windows/install-native/InstallNative.csproj",
+  "tests/windows/upstream.py",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "AA# contributors"
+SPDX-License-Identifier = "CC0-1.0 OR AGPL-3.0-only"
+
+# Site code, generated AA# keycap and archived installation guides
+[[annotations]]
+path = [
+  "site/app.js",
+  "site/build.mjs",
+  "site/check-layout.py",
+  "site/favicon.svg",
+  "site/keycap.webp",
+  "site/style.css",
+  "site/versions/preview.5.md",
+  "site/versions/preview.6.md",
+  "site/versions/preview.6.ps1",
+  "site/versions/preview.7.md",
+  "site/versions/preview.7.ps1",
+  "site/versions/preview.8.md",
+  "site/versions/preview.8.ps1",
+  "site/worker.mjs",
+  "site/worker.test.mjs",
+  "site/wrangler.jsonc",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "AA# contributors"
+SPDX-License-Identifier = "CC0-1.0"
+
+# MAA-specific adapters. See references/licensing.md for the individual boundaries.
+[[annotations]]
+path = [
+  "maa-arknights-assistant/bridge/windows/Announcements.cs",
+  "maa-arknights-assistant/bridge/windows/Connection.cs",
+  "maa-arknights-assistant/bridge/windows/HostPage.cs",
+  "maa-arknights-assistant/bridge/windows/MaaGuiAdapter.cs",
+  "maa-arknights-assistant/bridge/windows/Onboarding.cs",
+  "maa-arknights-assistant/bridge/windows/Profiles.cs",
+  "maa-arknights-assistant/bridge/windows/ResourceUpdates.cs",
+  "maa-arknights-assistant/bridge/windows/Schedule.cs",
+  "maa-arknights-assistant/bridge/windows/StartupUpdates.cs",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "AA# contributors"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
+# Adapted MAA task definitions, separated from both implementations
+[[annotations]]
+path = [
+  "maa-arknights-assistant/cli/MaaAccountLayout.json",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = ["MaaAssistantArknights Contributors", "AA# contributors"]
+SPDX-License-Identifier = "AGPL-3.0-only"
+
+# Only the symbols git, win and mac are excepted. This is not an all-CC0 file.
+[[annotations]]
+path = [
+  "site/index.html",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = ["AA# contributors", "Third-party rights holders of GitHub, Windows and Apple marks"]
+SPDX-License-Identifier = "CC0-1.0 AND LicenseRef-ThirdPartyMarks"
+
+# Unchanged CC0 legal code. See https://creativecommons.org/policies/
+[[annotations]]
+path = [
+  "maa-arknights-assistant/references/notices/CC0-1.0.txt",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Creative Commons"
+SPDX-License-Identifier = "CC0-1.0"
+
+# Verbatim license document, not a dedication of the license text
+[[annotations]]
+path = [
+  "maa-arknights-assistant/references/notices/MAA-AGPL-3.0.txt",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2007 Free Software Foundation, Inc."
+SPDX-License-Identifier = "LicenseRef-FSF-Verbatim"
+
+# Historical distlib Simple Launcher attribution
+[[annotations]]
+path = [
+  "maa-arknights-assistant/references/notices/SimpleLauncher.txt",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2011-2022 Vinay Sajip"
+SPDX-License-Identifier = "BSD-2-Clause"

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: CC0-1.0 OR AGPL-3.0-only
 // MuMuManager info/control contract: https://mumu.163.com/help/20240807/40912_1170006.html
 using System.ComponentModel;
 using System.Security.Cryptography;

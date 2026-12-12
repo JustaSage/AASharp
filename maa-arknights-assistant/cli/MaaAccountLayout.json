@@ -1,0 +1,72 @@
+{
+  "license": "AGPL-3.0-only",
+  "upstream": "https://github.com/MaaAssistantArknights/MaaAssistantArknights/tree/v6.23.3/resource",
+  "sources": [
+    "tasks/tasks.json",
+    "tasks/UiTheme/QuickSwitch.json",
+    "tasks/UiTheme/SwitchTheme.json",
+    "global/txwy/resource/tasks/tasks.json",
+    "global/YoStarKR/resource/tasks/tasks.json"
+  ],
+  "templates": [
+    {
+      "name": "AccountManager", "file": "WakeUp/AccountManager/AccountManager.png",
+      "regional": true, "roi": [693, 655, 310, 54]
+    },
+    {
+      "name": "AccountManagerOfficial", "file": "WakeUp/AccountManager/AccountManagerOfficial.png",
+      "regional": true, "roi": [570, 165, 140, 80]
+    },
+    {
+      "name": "AccountManagerListAccount", "file": "WakeUp/AccountManager/AccountManagerListAccount.png",
+      "regional": true, "roi": [770, 315, 85, 65], "officialAlias": "OfficialCollapse",
+      "regions": { "txwy": [860, 240, 90, 90], "YoStarKR": [830, 280, 85, 65] }
+    },
+    {
+      "name": "AccountManagerTrashButton", "file": "WakeUp/AccountManager/AccountManagerTrashButton.png",
+      "regional": true, "roi": [790, 375, 50, 175], "officialAlias": "OfficialTrashCandidate",
+      "clients": ["Official", "txwy", "YoStarKR"],
+      "regions": { "txwy": [790, 370, 35, 150], "YoStarKR": [810, 320, 105, 235] }
+    },
+    {
+      "name": "AccountManagerTrashButtonBili", "file": "WakeUp/AccountManager/AccountManagerTrashButtonBili.png",
+      "regional": true, "roi": [770, 270, 50, 280], "clients": ["Bilibili"]
+    },
+    {
+      "name": "GameStart", "file": "WakeUp/GameStart.png",
+      "regional": true, "roi": [550, 600, 200, 120]
+    },
+    {
+      "name": "Settings", "file": "WakeUp/AccountManager/Settings.png",
+      "clients": ["Official", "Bilibili"], "roi": [20, 15, 55, 50]
+    },
+    {
+      "name": "MainUI", "file": "UiTheme/SwitchTheme/SwitchTheme@ToggleSettingsMenu.png",
+      "clients": ["Official", "Bilibili"], "roi": [227, 327, 159, 152]
+    },
+    {
+      "name": "MainUI2", "file": "UiTheme/SwitchTheme/SwitchTheme@ToggleSettingsMenu-v2.png",
+      "clients": ["Official", "Bilibili"], "roi": [227, 327, 159, 152]
+    },
+    {
+      "name": "BackToTitle", "file": "WakeUp/AccountManager/AccountLogout.png",
+      "clients": ["Official", "Bilibili"], "roi": [40, 610, 66, 75]
+    },
+    {
+      "name": "ReturnConfirm", "file": "PopupConfirm.png",
+      "clients": ["Official", "Bilibili"], "roi": [630, 445, 650, 95]
+    },
+    {
+      "name": "StageReturn", "file": "ReturnButton/Return.png",
+      "clients": ["Official"], "windowsOnly": true, "roi": [0, 0, 180, 80]
+    },
+    {
+      "name": "StageMenu", "file": "QuickSwitch/Menu.png",
+      "clients": ["Official"], "windowsOnly": true, "roi": [197, 0, 144, 134]
+    },
+    {
+      "name": "StageHome", "file": "QuickSwitch/Home.png",
+      "clients": ["Official"], "windowsOnly": true, "roi": [11, 206, 164, 149]
+    }
+  ]
+}

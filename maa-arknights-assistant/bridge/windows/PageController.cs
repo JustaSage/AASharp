@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: CC0-1.0 OR AGPL-3.0-only
+
+namespace AASharp;
+
+internal static partial class Cli
+{
+    static string pageMessage="";
+    static bool inspecting;
+
+    static async Task UpdatePage()
+    {
+        while (!Environment.HasShutdownStarted)
+        {
+            try
+            {
+                await CheckGuideProgress();
+                bool visible=(bool)await StartupHook.OnUi(()=>{
+                    WatchResources();
+                    BindAnnouncements();
+                    return Property(hostPage!,"IsVisible") is true;
+                });
+                if (visible)
+                {
+                    var job=Current();
+                    await StartupHook.OnUi(()=> { RenderPage(job); return true; });
+                }
+            }
+            catch (Exception) { /* A closing WPF dispatcher no longer accepts UI work. */ }
+            await Task.Delay(1000);
+        }
+    }
+    static void RenderTimers()
+    {
+        try
+        {
+            var local=DateTime.Now;
+            var plan=DescribeSchedule(Gui.ReadTimers(),local,"unchecked");
+            if (plan["next"] is not Obj next)
+            {
+                SetElement("NextTimer","Text","还没有启用定时任务");
+                SetElement("TimerNote","Text","可在 MAA 的「设置」中设定执行时间和唤醒方式。");
+                return;
+            }
+            string When(string field)
+            {
+                var date=DateTime.ParseExact(Str(next,field),ClockFormat,CultureInfo.InvariantCulture);
+                string day=date.Date==local.Date?"今天":date.Date>local.Date?"明天":"昨天";
+                return day+date.ToString(" HH:mm",CultureInfo.InvariantCulture);
+            }
+            SetElement("NextTimer","Text",$"{When("start_at")}  ·  {Str(next,"profile")}  ·  已启用 {Int(plan,"enabled_count")} 项");
+            var notes=new List<string> { Flag(plan,"wake_enabled") ? $"计划在{When("wake_at")} 唤醒" : "未开启定时唤醒，请保持 MAA 运行" };
+            if (next["switch_at"]!=null) notes.Add($"计划在{When("switch_at")} 切换配置");
+            if (plan["warnings"]!.AsArray().Any(w=>Str(w,"code") is "DUPLICATE_TIME" or "PROFILE_TIME_COLLISION"))
+                notes.Add("时间可能冲突，请检查定时设置");
+            if (Flag(plan,"forced")) notes.Add("强制定时可能中断当前任务");
+            SetElement("TimerNote","Text",string.Join("。",notes)+"。");
+        }
+        catch
+        {
+            SetElement("NextTimer","Text","暂时无法读取定时设置");
+            SetElement("TimerNote","Text","请在 MAA 的「设置」中查看。");
+        }
+    }
+    static void RenderPage(Obj job)
+    {
+        var state=Str(job,"state");
+        bool active=ActiveStates.Contains(state);
+        bool nativeBusy=!active && Gui.HasNativeTask;
+        string status=state switch {
+            "queued" or "preparing"=>"正在准备","scanning" or "syncing"=>"正在核对账号",
+            "switch"=>"正在切换账号","task" or "remaining" or "daily"=>"任务执行中",
+            "completed"=>"上次任务已完成","failed"=>"上次任务失败，请在主页核对日志",
+            "needs_attention"=>"需要确认上次执行结果","stopping"=>"正在停止","stopped"=>"已停止",_=>"空闲" };
+        if (active && Int(job,"total")>0) status+=$"  ·  {Int(job,"index")} / {Int(job,"total")}";
+        if (nativeBusy) status="MAA 正在执行任务，请在主页查看";
+        SetElement("Progress","Text",status);
+        RenderTimers();
+        SetElement("Stop","IsEnabled",active && state!="stopping");
+        SetElement("Health","Text",AllowMcp?"已在 MAA 中运行":"MCP 控制已关闭");
+        SetElement("Verify","IsEnabled",!active && !nativeBusy && !SettingUp && !inspecting);
+        SetElement("Setup","IsEnabled",!active && !nativeBusy && !SettingUp && !inspecting);
+        Obj? setup;
+        lock(OperationGate) setup=SetupStatus;
+        SetElement("Setup","Content",Str(setup,"next_action")=="resume"?"继续准备":"准备环境");
+        SetElement("Connection","Text",SettingUp?"正在准备，可切换到其他页面。":inspecting?"正在核对游戏画面…":
+            Str(setup,"state")=="verified"?"已确认游戏主界面。":"检查当前设备和游戏画面。");
+        SetElement("Message","Text",pageMessage!=""?pageMessage:Str(setup,"message"));
+    }
+
+    static async void PageClicked(object sender,EventArgs _)
+    {
+        try
+        {
+            var name=Property(sender,"Name") as string;
+            pageMessage="";
+            switch(name)
+            {
+                case "Access":
+                    SaveAccess(Property(sender,"IsChecked") is true);
+                    if (!AllowMcp) reviewTarget=null;
+                    pageMessage=AllowMcp?"已允许本机助手控制 MAA。":"已关闭新的控制请求，重启后仍生效。正在执行的任务不受影响。";
+                    break;
+                case "Website":
+                    using (Process.Start(new ProcessStartInfo("https://aasharp.io/"){UseShellExecute=true})) { }
+                    break;
+                case "ShowAnnouncements":
+                    await Gui.ShowAnnouncements();
+                    break;
+                case "RetryResources":
+                    WatchResources(retry:true);
+                    break;
+                case "Copy":
+                    var config=new Obj { ["mcpServers"]=new Obj { ["maa-gui"]=new Obj { ["command"]=Self, ["args"]=new Arr("mcp") } } };
+                    Type.GetType("System.Windows.Clipboard, PresentationCore",true)!.GetMethod("SetText",[typeof(string)])!
+                        .Invoke(null,[Json(config)]);
+                    pageMessage="已复制。在本机助手的 MCP 设置中导入即可。";
+                    break;
+                case "Stop":
+                    pageMessage=Flag(await Task.Run(()=>Invoke("stop",new())),"ok")?"已请求停止。":"停止请求未确认，请在主页检查。";
+                    break;
+                case "Verify":
+                    inspecting=true;
+                    RenderPage(Current());
+                    var result=await Task.Run(()=>Provision("verify",new(),connectForCheck:true));
+                    pageMessage=Flag(result,"ok")?"已确认游戏主界面，截图和连接正常。":Str(result,"message","请检查游戏连接。");
+                    break;
+                case "Setup":
+                    var box=Type.GetType("System.Windows.MessageBox, PresentationFramework",true)!;
+                    var buttons=Type.GetType("System.Windows.MessageBoxButton, PresentationFramework",true)!;
+                    if (box.GetMethod("Show",[typeof(string),typeof(string),buttons])!.Invoke(null,
+                        ["检查并补齐模拟器和游戏，可能需要下载文件。不会执行日常。是否继续？","AA#",Enum.Parse(buttons,"OKCancel")])?.ToString()=="OK")
+                        QueueSetup(new(){["resume"]=Str(SetupStatus,"next_action")=="resume"});
+                    break;
+            }
+        }
+        catch(Exception ex) { pageMessage="未能完成操作，请稍后再试。"; HostError("page",ex); }
+        finally {
+            if (ReferenceEquals(sender,Element("Verify"))) inspecting=false;
+            try { RenderPage(Current()); } catch(Exception) { }
+        }
+    }
+}

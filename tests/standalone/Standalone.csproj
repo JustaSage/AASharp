@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <NuGetAudit>false</NuGetAudit>
+    <PackageLicenseExpression>CC0-1.0</PackageLicenseExpression>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="../../maa-arknights-assistant/cli/AccountsNames.cs" />
+    <Compile Include="../../maa-arknights-assistant/bridge/windows/ResourceWatch.cs" />
+    <Compile Include="../../maa-arknights-assistant/bridge/windows/WindowLabels.cs" />
+  </ItemGroup>
+</Project>

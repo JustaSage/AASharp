@@ -1,26 +1,57 @@
-# AA# 的许可范围
+# AA# 许可与复用
 
-AA# 的权利人对下表列为 **CC0-1.0** 的独立原创代码和文字采用 [CC0 1.0 Universal](notices/CC0-1.0.txt)。你可以复制、修改、商用和再分发这些内容。仓库根目录的 `LICENSE` 是这份 CC0 全文。第三方作品、商标和专利权不在这项声明之内。
+**独立取用源码时看文件，下载 Windows 安装包时看合并程序。** AA# 的权利人对自己有权处分的原创部分采用 [CC0 1.0 Universal](notices/CC0-1.0.txt)。Windows 单文件程序和 MaaGuiBridge.dll 整体继续按 [GNU AGPL 第 3 版](notices/MAA-AGPL-3.0.txt)分发。第三方组件保留各自的条款。
 
-## 按文件查找
+## 如何选择
 
-下表中，`SKILL.md`、`agents/`、`scripts/`、`bridge/` 和 `references/` 均相对 `maa-arknights-assistant/`，也就是单独安装后的 Skill 目录。其余路径相对仓库根目录。具体文件的例外优先于同目录的通用条目。
+- 在[逐文件清单](../../REUSE.toml)里查路径。标为 `CC0-1.0` 的文件可按 CC0 复制、修改、商用和再分发。标为 `CC0-1.0 OR AGPL-3.0-only` 的文件可任选一项。此前已授予的许可继续有效。
+- AA# 对下述混合文件中可单独识别、由 AA# 权利人创作且有权单独授权的贡献也适用 CC0。这个声明不扩大上游授权。整份文件仍按清单所列条款处理。需要可直接提取的文件时，运行 `python tools/check_licenses.py --list-cc0`。
+- [独立示例](../../tests/standalone/README.md)包含账号显示名校验、资源更新判断和窗口文字格式化。它只用 .NET 基础类库，不需要 MAA、游戏数据或 Windows 桌面。
+- [CC0 正文第 2 至 4 节](https://creativecommons.org/publicdomain/zero/1.0/legalcode.en)规定了权利放弃、无法放弃时的许可和例外。声明只及于权利人拥有且可处分的权利，不授予商标或专利权，也不保证第三方权利状况。链接指向的材料各有许可。
 
-| 路径 | 适用范围 |
+## 文件范围
+
+下文的 `cli/`、`scripts/`、`bridge/`、`references/` 相对 `maa-arknights-assistant/`。其他路径相对仓库根目录。[审计记录](../../docs/licensing-audit.md)说明了来源、拆分依据和核验方法。
+
+| 可以按 CC0 取用的部分 | 范围 |
 | --- | --- |
-| `aa#`、`aa#.cmd`、`packaging/install.ps1`、`README.md`、`INSTALL.md`、`.gitignore`、`.gitattributes` | AA# 原创部分采用 CC0-1.0。 |
-| `scripts/*.py` | 命令行、MCP 服务、安装器和其他独立脚本采用 CC0-1.0，`accounts.py` 除外。 |
-| `cli/`、`tests/native-accounts/`、`tests/native-diagnostics/` | 独立原创部分采用 CC0-1.0。`cli/Accounts*.cs`、`cli/AccountsVision.ps1` 和对应的 `tests/native-accounts/` 适配代码采用 [AGPL 第 3 版](notices/MAA-AGPL-3.0.txt)。 |
-| `SKILL.md`、`agents/openai.yaml` 和该 Skill 的 `references/*.md`、`references/manual/*.md` | AA# 原创说明、操作示例和手册文字采用 CC0-1.0。链接指向的上游文档及引用的第三方材料保留其原有许可。 |
-| `tests/*.py`、`tests/check.yml.example`、`tests/windows/mumu-keepalive.md` | AA# 原创测试和实机记录采用 CC0-1.0。`tests/test_accounts.py` 随对应适配代码保留原许可。 |
-| `bridge/windows/`、`tests/windows/` 内的适配代码、构建脚本和测试 | AA# 对这些文件的贡献继续按 [AGPL 第 3 版](notices/MAA-AGPL-3.0.txt)提供。上游片段保留原权利声明。`tests/windows/mumu-keepalive.md` 除外。 |
-| `scripts/accounts.py`、`tests/test_accounts.py` | 这些文件保留原有的 AGPL 第 3 版授权。`accounts.py` 使用了 [MAA 任务表](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/resource/tasks/tasks.json)及地区服配置中的模板名和坐标。 |
-| `LICENSE`、`references/notices/` | 许可原文和第三方声明按各自条款保留。 |
+| 文档、安装与发布 | README、安装和构建说明、开发计划、Skill、Agent 配置、手册、入口脚本、打包脚本、检查工具、原创建议和示例 |
+| CLI、MCP 和历史 Python 工具 | 命令、模拟器管理、安装、任务、诊断和账号识别实现，另列的 MAA 任务数据除外 |
+| Windows 宿主 | `StartupHook.cs`、`MaaHost.cs`、`HostPage.xaml`、`PageController.cs`、`GuideFlow.cs`、`ResourcePanel.cs`、`ResourceWatch.cs`、`WindowLabels.cs`、项目文件和启动脚本 |
+| 独立观测组件与测试 | `bridge/service/` 的原创代码、安装描述与测试，`tests/` 中的测试源码、模拟宿主、实机记录和构建配置 |
+| 官网 | AA# 原创文字、标记、样式、脚本、图标、键帽图中可授权的权利、历史安装说明与脚本。下列三枚品牌图形除外 |
 
-## 本机构建和再分发
+### 完整文件仍按 AGPL-3.0-only 分发
 
-**Windows 单文件 CLI** 内含桥接 DLL 和账号适配代码，合并程序按 AGPL 第 3 版分发。运行 `aa# --licenses` 可查看许可和随 .NET 运行时包提供的第三方声明。[对应源码](https://github.com/JustaSage/AASharp)采用 `aa# --version` 中的提交号定位，构建方法见仓库 README。自行再分发时请保留许可及对应源码。官方 MAA、模拟器和游戏单独安装。
+[MAA v6.23.3 的包声明](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/LICENSE.spdx)为 `AGPL-3.0-only`。其中 `DataLicense` 针对 SPDX 文档数据。下列文件含上游适配数据，或直接依赖该版本的内部实现。对这些紧密适配的完整文件，项目保留原 AGPL 授权。
 
-旧版 Python 启动器包含来自本机 pip/distlib 的 [Simple Launcher（BSD-2-Clause）](notices/SimpleLauncher.txt)。单独分发旧版启动器时也须附上该声明。普通 shell 启动脚本和 C# 单文件版均不使用这个二进制组件。
+| 路径 | 范围和原因 |
+| --- | --- |
+| [cli/MaaAccountLayout.json](../cli/MaaAccountLayout.json) | MAA 登录、界面切换与地区服任务表的模板名、搜索区域和覆盖规则，经 AA# 选择、调整及补充。C# 和 Python 共用。模板图片随 MAA 提供。 |
+| [bridge/windows/Announcements.cs](../bridge/windows/Announcements.cs) | 公告视图模型、原生对话框的控件层级及双向绑定 |
+| [bridge/windows/Connection.cs](../bridge/windows/Connection.cs) | 连接设置、MuMu 增强模型及其属性写入和通知次序 |
+| [bridge/windows/HostPage.cs](../bridge/windows/HostPage.cs) | 主窗口页面列表、设置页位置及 Stylet 视图挂接 |
+| [bridge/windows/MaaGuiAdapter.cs](../bridge/windows/MaaGuiAdapter.cs) | MAA 窗口和托盘绑定、内部任务队列、配置字段、MaaCore 取图与回调 |
+| [bridge/windows/Onboarding.cs](../bridge/windows/Onboarding.cs) | MAA 协议、设置向导及完成状态的读写 |
+| [bridge/windows/Profiles.cs](../bridge/windows/Profiles.cs) | 官方 Profile、队列快照及切换后的重启交接 |
+| [bridge/windows/ResourceUpdates.cs](../bridge/windows/ResourceUpdates.cs) | 原生更新设置、资源下载和重载调用 |
+| [bridge/windows/Schedule.cs](../bridge/windows/Schedule.cs) | MAA 的定时槽位、配置与计划唤醒字段 |
+| [bridge/windows/StartupUpdates.cs](../bridge/windows/StartupUpdates.cs) | 启动检查时序、窗口事件与更新源内部状态 |
 
-本次变更保留此前已授予的 AGPL 权利。[旧版发布包](https://github.com/JustaSage/AASharp/releases/tag/v0.1.0-preview.1)及其标签仍保留发布时的许可和第三方声明。
+### 其余例外
+
+| 路径 | 应保留的权利与声明 |
+| --- | --- |
+| [site/index.html](../../site/index.html) | `CC0-1.0 AND LicenseRef-ThirdPartyMarks`。AA# 原创页面部分可用 CC0。内联 SVG 符号 `git`、`win`、`mac` 涉及 GitHub、Windows 和 Apple 标志，图形来源和再许可权限未核实。复用页面时请去掉、替换或另行确认授权。[范围说明](../../LICENSES/LicenseRef-ThirdPartyMarks.txt) |
+| [references/notices/SimpleLauncher.txt](notices/SimpleLauncher.txt)、[BSD-2-Clause.txt](../../LICENSES/BSD-2-Clause.txt) | 保留 Vinay Sajip 的版权与 BSD 两条款。历史 Python 启动器使用 pip/distlib 的 Simple Launcher。C# 单文件版不含该启动器代码，随附声明用于历史版本。 |
+| [references/notices/MAA-AGPL-3.0.txt](notices/MAA-AGPL-3.0.txt)、[AGPL-3.0-only.txt](../../LICENSES/AGPL-3.0-only.txt) | FSF 许可正文按原文复制。其文档复制条款见 [LicenseRef-FSF-Verbatim](../../LICENSES/LicenseRef-FSF-Verbatim.txt)。 |
+| [LICENSE](../../LICENSE)、[CC0-1.0.txt](../../LICENSES/CC0-1.0.txt)、[references/notices/CC0-1.0.txt](notices/CC0-1.0.txt) | 保留 Creative Commons 的 [CC0 法律文本](https://creativecommons.org/policies/)。根目录的文本只用于上述 CC0 范围。 |
+
+## 发行物与对应源码
+
+[桥接项目](../bridge/windows/MaaGuiBridge.csproj)同时编译 Windows 适配层和除 `DesktopUi.cs`、`Mcp.cs` 外的 CLI 源码，并嵌入账号任务数据。[单文件项目](../cli/AASharp.csproj)编译 CLI，还把桥接 DLL、任务数据、OCR 脚本、手册和声明嵌入程序。项目引用中的 `ReferenceOutputAssembly="false"` 不会取消显式资源嵌入。启动钩子、反射调用或进程边界本身都不能证明许可独立。
+
+- `aa#.exe`、同一程序的安装包及 `MaaGuiBridge.dll` 的合并作品按 AGPL-3.0-only 分发。组合了受限适配层或任务表的测试程序也要保留相应许可。单个项目文件的许可只描述其源码。
+- 运行 `aa# --version` 获取版本和提交号，`aa# --licenses` 查看随包声明。发布时向接收者同时提供该提交的完整[对应源码与构建说明](../../BUILDING.md)、许可及修改记录。修改后通过网络提供远程交互时还需核对 [AGPL 第 13 节](https://spdx.org/licenses/AGPL-3.0-only.html)。[发行核对表](../../packaging/RELEASE.md)
+- 随包的 [.NET 运行时](https://github.com/dotnet/core/blob/main/license-information.md)、Windows Desktop 及其第三方组件保留各自的许可。可选 [AA# Health MSI](../bridge/service/README.md#许可) 单独构建，保留 .NET、ServiceController、EventLog 和 WiX 的声明，MSI 整体不作 CC0 声明。
+- 安装时另行取得的 [MAA](https://github.com/MaaAssistantArknights/MaaAssistantArknights/tree/v6.23.3)、MAA 资源和依赖、模拟器及游戏受各自的许可和使用条款约束。历史标签和已发布的二进制文件以各自版本的源码、许可及声明为准。
