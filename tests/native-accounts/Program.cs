@@ -26,6 +26,36 @@ internal static partial class Cli
         ["header_phones"]=new Arr(A), ["row_phones"]=new Arr(new Obj {["y"]=421,["text"]=A})
     };
     static AccountReader.Observation Visual(Obj data) => AccountReader.VisualPage(data,"Official",1280,720);
+    static void TestMergedRecentBadge()
+    {
+        static Obj Crop(int width, string name=A, bool recent=true, int y=421) =>
+            new() { ["y"]=y, ["text"]=name, ["width"]=width, ["recent"]=recent };
+        var dialog=Dialog();
+        dialog["lines"]![0]=Line("123““10010",558,345);
+        dialog["lines"]![1]=Line("123““10010",560,408);
+        dialog["row_phones"]=new Arr(Crop(122),Crop(124),Crop(132),Crop(122,B,false,513));
+        var page=Visual(dialog);
+        Check(page.Rows.SequenceEqual([A,B]) && page.Current.SequenceEqual([A]) && page.NeedsHistoryMatch,
+            "a trailing glyph on the recent row must be verified against actual history");
+        foreach(var bad in new Arr[] {
+            new(), new(Crop(122)), new(Crop(122),Crop(122)), new(Crop(122),Crop(132)),
+            new(Crop(122,recent:false),Crop(124,recent:false)), new(Crop(122),Crop(124,y:419)),
+            new(Crop(122),Crop(124),Crop(132,B)), new(Crop(122,B),Crop(124,B)),
+            new(Crop(122,"124****1001"),Crop(124,"124****1001"))
+        })
+        {
+            dialog["row_phones"]=bad;
+            Check(Visual(dialog).Blocked!="","unproven badge, misplaced or inconsistent crop");
+        }
+        dialog["row_phones"]=new Arr(Crop(122),Crop(124));
+        dialog["lines"]![1]=Line("123““01001",560,408);
+        Check(Visual(dialog).Blocked!="","leading digit cannot be treated as a trailing badge");
+        dialog["lines"]![1]=Line("123****10010",560,408);
+        dialog["lines"]![3]=Line(A,550,503);
+        var duplicate=Visual(dialog);
+        Check(duplicate.Rows.SequenceEqual([A,A]),"both physical history rows survive recognition");
+        Reject(()=>AccountReader.ScanList("Official",()=>duplicate,(_,_)=>{},false,_=>{}));
+    }
     static AccountReader.Observation Native(params string[] names)
     {
         string p=AccountPackages["Official"];
@@ -128,6 +158,7 @@ internal static partial class Cli
         Check(Visual(damaged).Rows.SequenceEqual([A,B]),"independent crop");
         damaged["row_phones"]![0]!["text"]=B;
         Check(Visual(damaged).Blocked!="","crop mismatch");
+        TestMergedRecentBadge();
         var login=Dialog();
         login["lines"]!.AsArray().Add(Line("请输入密码",534,90));
         Check(Visual(login).Sensitive,"sensitive screen");

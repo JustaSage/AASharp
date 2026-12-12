@@ -10,12 +10,14 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Collections.Generic;
 public static class MAAImage {
-    static byte[] Gray(Bitmap src,int w,int h) {
+    static byte[] frame;
+    static byte[] Gray(Bitmap src,int w,int h,bool capture=false) {
         using(Bitmap b=new Bitmap(w,h,PixelFormat.Format24bppRgb)) {
             using(Graphics g=Graphics.FromImage(b)) {g.DrawImage(src,0,0,w,h);}
             var data=b.LockBits(new Rectangle(0,0,w,h),ImageLockMode.ReadOnly,PixelFormat.Format24bppRgb);
             var raw=new byte[data.Stride*h]; Marshal.Copy(data.Scan0,raw,0,raw.Length);
             int stride=data.Stride; b.UnlockBits(data);
+            if(capture) frame=raw;
             byte[] result=new byte[w*h];
             for(int y=0;y<h;y++)for(int x=0;x<w;x++) {
                 int j=y*stride+3*x;
@@ -26,7 +28,21 @@ public static class MAAImage {
     }
     static byte[] screen;
     public static void Init(string file) {
-        using(var b=new Bitmap(file)) {screen=Gray(b,1280,720);}
+        using(var b=new Bitmap(file)) {screen=Gray(b,1280,720,true);}
+    }
+    // Check both halves of the green SDK badge immediately after the phone.
+    // The normalized 24-bit frame has a 1280*3 byte stride, without padding.
+    public static bool RecentBadge(int cy) {
+        int left=0,right=0;
+        for(int y=Math.Max(375,cy-32);y<=Math.Min(550,cy-6);y++)
+            for(int x=619;x<=663;x++) {
+                int j=(1280*y+x)*3;
+                int b=frame[j],g=frame[j+1],r=frame[j+2];
+                if(g>=155 && g-r>=70 && b-r>=40 && g-b>=10) {
+                    if(x<641) left++; else right++;
+                }
+            }
+        return left>=260 && right>=260;
     }
     public static int[] Find(string path,int left,int top,int width,int height,double threshold,bool flip) {
         using(var b=new Bitmap(path)) {
@@ -160,9 +176,10 @@ try {
     $icons=$resp.hits.OfficialTrashCandidate
     for ($i=1;$i -lt $icons.Count;$i+=2) {
       $cy=$icons[$i]
+      $recent=[MAAImage]::RecentBadge($cy)
       foreach($width in @(122,124,132)) {
         $name=Read-Login 494 ($cy-30) $width 35
-        if ($name) { $resp.row_phones+=@(@{y=$cy;text=$name}) }
+        if ($name) { $resp.row_phones+=@(@{y=$cy;text=$name;width=$width;recent=$recent}) }
       }
     }
   }

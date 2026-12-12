@@ -135,22 +135,35 @@ internal static partial class Cli
             foreach (var (text, _, y) in history)
             {
                 string? value = Row(StripBadge(text), "Official");
-                var damaged = Regex.Match(StripBadge(Normalized(text)), prefix + @"([0-9]{4})\z");
+                var damaged = Regex.Match(StripBadge(Normalized(text)), prefix + @"([0-9]{4,5})\z");
                 if (value == null && !damaged.Success)
                 {
                     if (Regex.IsMatch(text, @"[*＊✱]{2,}|…|\.{3}")) return mismatch;
                     continue;
                 }
-                var reads = (data["row_phones"] as Arr ?? []).Where(r => Math.Abs(Int(r, "y") - y) <= 18)
-                    .Select(r => Row(Str(r, "text"), "Official")).OfType<string>().Distinct().ToArray();
+                var cropsForRow = (data["row_phones"] as Arr ?? []).Where(r => Math.Abs(Int(r, "y") - y) <= 18).ToArray();
+                var reads = cropsForRow.Select(r => Row(Str(r, "text"), "Official")).OfType<string>().Distinct().ToArray();
                 if (value != null)
                 {
                     if (reads.Any(read => read != value)) return mismatch;
                 }
                 else
                 {
+                    // Windows OCR may join the green 最近 badge to the final digit.
+                    // Use only exact masks from two different crops ending before the
+                    // badge. Never derive an account by truncating the full line.
+                    string suffix = damaged.Groups[2].Value;
+                    if (suffix.Length == 5)
+                    {
+                        var anchors = icons.Where(i => Math.Abs(i.Y - y) <= 18).ToArray();
+                        if (anchors.Length != 1 || reads.Length != 1 ||
+                            cropsForRow.Where(r => Int(r, "y") == anchors[0].Y && Flag(r, "recent") &&
+                                Row(Str(r, "text"), "Official") == reads[0])
+                            .Select(r => Int(r, "width")).Where(w => w is 122 or 124).Distinct().Count() != 2)
+                            return Block("账号行末尾多出一位，未能通过「最近」标记和两次独立识别核对");
+                    }
                     if (reads.Length != 1 || reads[0][..3] != damaged.Groups[1].Value ||
-                        reads[0][^4..] != damaged.Groups[2].Value) return mismatch;
+                        reads[0][^4..] != suffix[..4]) return mismatch;
                     value = reads[0];
                 }
                 phones.Add((value, y));
