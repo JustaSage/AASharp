@@ -75,6 +75,31 @@ function Assert-FixturePreference([bool] $Expected) {
     $settings = (Get-Content -LiteralPath $gui -Raw | ConvertFrom-Json).AnnouncementInfo
     if ($settings.DoNotShow -ne $Expected -or $settings.DoNotShowAgain -ne $false) { throw 'Wrong announcement setting.' }
 }
+function Assert-NestedPowerShell {
+    # A Windows PowerShell subprocess can keep extra copies of an outer
+    # harness's handles. Test real EOF while the app remains open.
+    $shell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell/v1.0/powershell.exe'
+    $start = [Diagnostics.ProcessStartInfo]::new($shell)
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.Environment['AA_TEST_APP'] = $exe
+    foreach ($arg in '-NoProfile','-NonInteractive','-Command','$reply = & $env:AA_TEST_APP bootstrap --install-only --json; $reply') {
+        $start.ArgumentList.Add($arg)
+    }
+    $child = [Diagnostics.Process]::Start($start)
+    try {
+        $stdout = $child.StandardOutput.ReadToEndAsync()
+        $stderr = $child.StandardError.ReadToEndAsync()
+        if (!$child.WaitForExit(60000) -or !$stdout.Wait(5000) -or !$stderr.Wait(5000)) {
+            throw 'MAA retained an outer harness pipe.'
+        }
+        $receipt = $stdout.Result | ConvertFrom-Json
+        if ($child.ExitCode -or $stderr.Result -or $receipt.code -ne 'INSTALLED' -or !$receipt.tab_ready -or
+            !(Invoke-FixtureCli desktop-status --json).auto_load) { throw 'Invalid PowerShell launch receipt.' }
+    } finally { $child.Dispose() }
+}
 try {
     $env:MAA_BRIDGE_DIR = $TestDir
     $exe = $FixtureExe
@@ -92,6 +117,9 @@ try {
     Start-Sleep -Seconds 1
     Stop-FixtureHost
     Assert-FixturePreference $true
+
+    Assert-NestedPowerShell
+    Stop-FixtureHost
 
     $hostId = Start-FixtureHost $false
     Start-Sleep -Seconds 4

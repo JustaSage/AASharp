@@ -14,11 +14,15 @@ AA# 负责启动 MAA、选择设备、识别游戏画面和执行任务。只调
 ```powershell
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [Text.UTF8Encoding]::new($false)
-$root = Join-Path $env:LOCALAPPDATA 'Programs\AASharp'
+$root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\AASharp'
 $app = Get-Content -LiteralPath "$root\current.json" -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($app.sha256 -notmatch '^[a-f0-9]{64}$') { throw 'Invalid AA# installation' }
 $exe = Join-Path $root "versions\$($app.sha256)\aa#.exe"
-if ($app.path -ne $exe -or (Get-FileHash -LiteralPath $exe).Hash -ne $app.sha256) { throw 'Check AA# installation' }
+if ($app.path -ne $exe) { throw 'Invalid AA# path' }
+$sha = [Security.Cryptography.SHA256]::Create()
+try { $hash = [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($exe))).Replace('-', '') }
+finally { $sha.Dispose() }
+if ($hash -ne $app.sha256) { throw 'Invalid AA# installation' }
 '{}' | & $exe call maa_desktop_status -
 ```
 

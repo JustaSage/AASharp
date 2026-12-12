@@ -262,19 +262,27 @@ internal static partial class Cli
             else Require(PackageRuntime(folder,folder).Digest=="","请通过当前的 AA# 安装程序恢复连接");
         }
 #endif
-        foreach (string name in new[]{"MAA_GUI_BRIDGE","MAA_BRIDGE_DIR","MAA_OLD_HOOKS","AASHARP_HOST_EXE","AASHARP_HOST_SHA256"})
-            psi.Environment.Remove(name);
+        string[] oldLaunchVariables=[
+            "MAA_GUI_BRIDGE","MAA_OLD_HOOKS","AASHARP_HOST_EXE","AASHARP_HOST_SHA256",
+            "MAA_SKILL_APP_PATH","MAA_PROFILE_RESTART","AASHARP_CONTROL_DISABLED","AASHARP_PROFILE_HANDOFF",
 #if !AASHARP_FIXTURE
-        psi.Environment.Remove("MAA_GUI_EXE");
-#else
-        psi.Environment["MAA_BRIDGE_DIR"]=Dir;
+            "MAA_BRIDGE_DIR","MAA_GUI_EXE",
 #endif
-        psi.Environment.Remove("MAA_SKILL_APP_PATH");
-        psi.Environment.Remove("MAA_PROFILE_RESTART");
-        psi.Environment.Remove("AASHARP_CONTROL_DISABLED");
-        psi.Environment.Remove("AASHARP_PROFILE_HANDOFF");
-        if (!autoLoad)
+        ];
+        if (autoLoad)
         {
+            // A registered MAA starts just like a double-click. Windows PowerShell
+            // can inherit additional copies of an outer caller's pipes, beyond
+            // stdin/out/err. Leave all those handles with the caller.
+            // Only discard legacy launch hints in this CLI process.
+            foreach (var name in oldLaunchVariables)
+                if (Environment.GetEnvironmentVariable(name)!=null)
+                    Environment.SetEnvironmentVariable(name,null,EnvironmentVariableTarget.Process);
+            psi.UseShellExecute=true;
+        }
+        else
+        {
+            foreach (var name in oldLaunchVariables) psi.Environment.Remove(name);
             string hooks=Environment.GetEnvironmentVariable("DOTNET_STARTUP_HOOKS") ?? "";
             psi.Environment["MAA_GUI_BRIDGE"]="1";
             psi.Environment["MAA_BRIDGE_DIR"]=Dir;

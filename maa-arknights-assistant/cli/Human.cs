@@ -164,7 +164,7 @@ internal static partial class Cli
             "install"=>"AA# installed. Open it from the Start menu.",
             "desktop-status" when r["setup"] is Obj setup=>Human("setup",setup),
             "desktop-status"=>Flag(r,"authorized")?"MAA is hosting AA#. MCP control is on.":"MAA is hosting AA#. MCP control is off.",
-            "inventory"=>$"AA# {BuildVersion.Split('+')[0]} | Private MAA: {StateName(Str(r["maa"],"state"))}\n"+Instances(r["emulators"]),
+            "inventory"=>$"AA# {BuildVersion.Split('+')[0]} | MAA: {StateName(Str(r["maa"],"state"))}\n"+Instances(r["emulators"]),
             "emulators"=>Instances(r),
             "connect"=>"Emulator connected. No tasks started.",
             "setup" or "verify" when Str(r,"state")=="preparing"=>"Setting up MAA. Run aa# desktop-status to check progress.",
