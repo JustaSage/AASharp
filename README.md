@@ -2,15 +2,23 @@
 
 用一句话安排《明日方舟》日常。AI 助手通过本机 MCP 把任务交给 MAA。提交成功后可以关闭聊天，让 MAA 和模拟器继续运行。你可以随时在 MAA 的「AA#」页查看进度或停止任务。
 
-[官网](https://aasharp.io/) · [Windows 安装包与校验值](https://github.com/JustaSage/AASharp/releases/tag/v0.3.0-preview.5) · [安装指南](https://init.aasharp.io/windows/preview.5) · [常见问题](https://aasharp.io/#faq)
+[官网](https://aasharp.io/) · [Windows 安装包与校验值](https://github.com/JustaSage/AASharp/releases/tag/v0.3.0-preview.6) · [安装指南](https://init.aasharp.io) · [常见问题](https://aasharp.io/#faq)
 
 ## 快速安装
 
-Windows **0.3.0-preview.5** 提供 x64 和 ARM64 安装包，适配官方 MAA v6.23.3。使用支持本机工具的助手时，把下面这句话发给它。豆包桌面版请选择「工作任务 → 本地电脑」。
+当前仅支持 Windows。**0.3.0-preview.6** 提供 x64 和 ARM64 安装包，适配官方 MAA v6.23.3。使用支持本机工具的助手时，把下面这句话发给它。豆包桌面版请选择「工作任务 → 本地电脑」。
 
-> 请按照 `https://init.aasharp.io/windows/preview.5` 的说明安装 AA#
+> 请按照 `https://init.aasharp.io` 的说明安装 AA#
 
-手动安装可选 [Intel / AMD x64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.5/AASharp-Setup-win-x64.exe) 或 [Windows ARM64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.5/AASharp-Setup-win-arm64.exe)。按[校验文件](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.5/SHA256SUMS.txt)核对 SHA-256 后双击安装。安装界面支持中文和英文。按提示下载所需依赖（MAA），等待 MAA 打开。运行时和桥接已打包，安装时请跳过开发工具检查和源码构建。
+也可以直接在 **Windows PowerShell 5.1 或 PowerShell 7** 粘贴以下命令。使用当前用户权限，脚本会选架构、校验安装包，再交给 AA# 准备和验证环境。首次可能需要几分钟。
+
+```powershell
+& ([scriptblock]::Create((Invoke-RestMethod 'https://init.aasharp.io/install.ps1')))
+```
+
+[查看脚本](https://init.aasharp.io/install.ps1) · [安装进度与返回结果](INSTALL.md)。仅安装并打开 MAA 可在末尾加 `-InstallOnly`，只下载校验可加 `-Check`。升级也可使用同一条命令。遇到登录或授权请按提示处理。
+
+手动安装可选 [Intel / AMD x64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.6/AASharp-Setup-win-x64.exe) 或 [Windows ARM64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.6/AASharp-Setup-win-arm64.exe)。按[校验文件](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.6/SHA256SUMS.txt)核对 SHA-256 后双击安装。安装界面支持中文和英文。按提示下载所需依赖（MAA），等待 MAA 打开。运行时和桥接已打包，安装时请跳过开发工具检查和源码构建。
 
 1. 安装器会为已检测到的豆包桌面版添加 AA# 技能，保留自定义说明。支持原生 MCP 的助手也可以从 MAA「设置」右边的「AA#」页复制接入配置，导入后重连。
 2. 让助手准备环境，或自己点击「准备环境」。AA# 连接模拟器并核对截图和触控。处理协议后会完成首次向导，回到「一键长草」。
@@ -20,12 +28,18 @@ Windows **0.3.0-preview.5** 提供 x64 和 ARM64 安装包，适配官方 MAA v6
 
 **已有 MAA 的用户**可以继续使用原来的模拟器和游戏登录记录。AA# 不改动或导入原有 MAA 的配置、账号方案和定时任务。请避免两份 MAA 同时操作同一个模拟器。
 
-**macOS** 需在 Apple Silicon、macOS 14 或更高版本上按[原生版说明](maa-arknights-assistant/references/setup.md#macos-原生版)单独构建。本次 Release 仅提供 Windows 安装包。
+## 打开 MAA 和定时执行
+
+开始菜单的 **AA#** 和 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe` 都能打开带第五个标签页的 MAA。直接打开 MAA 会遵循其「启动后自动运行」设置。通过 AA# 打开会跳过这次自动运行。MCP 开关重启后仍然生效。
+
+- **定时**。MAA 在托盘时继续工作。完全退出后，要在 MAA 中启用「定时唤醒」才能让 Windows 尝试提前 5 分钟打开它。用户需要保持登录。电源策略和硬件也会影响唤醒。用 `aa# schedule` 或 `maa_schedule` 检查下一次时间、配置冲突和 Windows 登记。[查看细节](maa-arknights-assistant/references/manual/06-schedule.md)
+- **公告**。勾选「不再显示」后，更新公告也不会在启动时弹出。需要查看或恢复自动显示时，打开 AA# 页。此设置不影响用户协议。
 
 ## 玩家可以怎么说
 
 | 指令 | 执行方式 |
 | --- | --- |
+| 下次定时是几点？退出 MAA 还能启动吗？ | 只读检查原生定时和 Windows 唤醒任务，不新增计划。 |
 | 先看看今天会跑哪些任务，别开始 | 预览任务清单和资源设置，不启动作战。 |
 | 清一下日常 | 按当前配置的勾选顺序执行，本轮不切号。 |
 | 按「主号」「小号」两份配置依次清日常 | 依次加载两份官方 Profile，各自唤醒成功后执行该号的任务。 |
@@ -38,7 +52,7 @@ Windows **0.3.0-preview.5** 提供 x64 和 ARM64 安装包，适配官方 MAA v6
 ### 多账号怎么选
 
 - **每个账号各用一份配置**。在 MAA 里为每个账号建立一份 [官方 Profile](maa-arknights-assistant/references/manual/03-accounts-daily.md#按官方-profile-轮换)，固定设备连接，勾选「开始唤醒」，开启账号切换并填写能唯一匹配的登录名。告诉助手配置全名和执行顺序即可，无需扫描登录列表。切换时 MAA 会重启并接续任务。全部完成后恢复起始配置，游戏仍停在最后一个账号。
-- **所有账号共用一套任务**。Windows 会按实际名单逐号唤醒，执行已勾选的作战、基建、公招、商店、领奖，跳过集成战略和仓库识别。也可只运行其中一项。官服、B 服、繁中和韩服支持这条切号路径。无法区分的历史登录名、缺失的记录或未核实的切号结果会阻止后续执行。PlayCover 和 Windows 原生游戏客户端不使用这条路径。
+- **所有账号共用一套任务**。Windows 会按实际名单逐号唤醒，执行已勾选的作战、基建、公招、商店、领奖，跳过集成战略和仓库识别。也可只运行其中一项。官服、B 服、繁中和韩服支持这条切号路径。无法区分的历史登录名、缺失的记录或未核实的切号结果会阻止后续执行。Windows 原生游戏客户端不使用这条路径。
 
 Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日常，实测两个官服账号依次唤醒、作战、公招检查、信用和领奖。保护仓库时会跳过可能消耗库存交付订单的基建。官方 Profile 轮换已通过模拟宿主测试。建议先预览计划。遇到登录验证，请本人处理并核对上次任务结果。
 
@@ -67,7 +81,7 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 Windows 安装包内含 C# CLI、MCP、MAA 内嵌页面、任务执行模块和识别资源。MAA 就绪后启动器退出。MCP 通过标准输入输出接入，客户端通过本机命名管道与 MAA 宿主通信，部分桥接操作使用本机文件。不监听网络端口。请勿共享桥接目录、截图、配置或原始日志。
 
 - [安装与验收](INSTALL.md) · [环境要求](maa-arknights-assistant/references/environment.md) · [MAA 手册](maa-arknights-assistant/references/manual/00-index.md) · [MuMu 保活回归记录](tests/windows/mumu-keepalive.md)
-- [Windows 入口](maa-arknights-assistant/cli/Program.cs) · [原生 MCP](maa-arknights-assistant/cli/Mcp.cs) · [MAA 宿主](maa-arknights-assistant/bridge/windows/MaaHost.cs) · [Swift 桥接](maa-arknights-assistant/bridge/macos/MaaGUIBridge.swift)
+- [Windows 入口](maa-arknights-assistant/cli/Program.cs) · [原生 MCP](maa-arknights-assistant/cli/Mcp.cs) · [MAA 宿主](maa-arknights-assistant/bridge/windows/MaaHost.cs)
 - [开发者构建、测试与历史版本维护](BUILDING.md)
 
 ## 关于

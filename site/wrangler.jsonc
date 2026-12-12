@@ -1,0 +1,15 @@
+{
+  "name": "aasharp-site",
+  "main": ".build/worker.mjs",
+  "compatibility_date": "2026-12-06",
+  "build": { "command": "node build.mjs" },
+  "observability": {
+    "enabled": true,
+    "traces": { "enabled": true }
+  },
+  "routes": [
+    { "pattern": "aasharp.io", "custom_domain": true },
+    { "pattern": "init.aasharp.io", "custom_domain": true },
+    { "pattern": "www.aasharp.io", "custom_domain": true }
+  ]
+}
