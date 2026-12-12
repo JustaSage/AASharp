@@ -118,6 +118,10 @@ def check(exe, root):
                 assert fields.pop("preserve_inventory") == {"type":"boolean"}
                 assert native == contract(spec)
                 assert "Award" in tools[name]["inputSchema"]["properties"]["task"]["description"]
+            elif name == "maa_updates":
+                assert {**tools[name], "description": spec["description"]} == spec
+                assert "resource_update" in tools[name]["description"]
+                assert tools[name]["annotations"]["readOnlyHint"]
             else:
                 assert tools[name] == spec
         assert set(tools) == set(legacy.TOOLS) | {"maa_" + name for name in

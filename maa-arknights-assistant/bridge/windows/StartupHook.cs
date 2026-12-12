@@ -33,6 +33,11 @@ public static class StartupHook
         explicitLaunch=Environment.GetEnvironmentVariable("MAA_GUI_BRIDGE")=="1";
         if (!explicitLaunch)
         {
+            // In the installed runtime configuration MAA's libloader has
+            // already run. Bind before the application starts loading views.
+            // Environment-based launches still defer to WaitForGui below.
+            try { PrepareInstalledHost(); }
+            catch (Exception) { /* If dependencies are not ready, retry after WPF initialization. */ }
             _=WaitForGui();
             return;
         }
@@ -50,6 +55,15 @@ public static class StartupHook
         HandoffToken=Consume("AASHARP_PROFILE_HANDOFF");
         _ = WaitForGui();
     }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static void PrepareInstalledHost()
+    {
+        if (AASharp.Cli.ManagedLaunch() is not { } launch) return;
+        (managedRoot,hostExe,hostHash)=launch;
+        profileRestart=true;
+        AASharp.Cli.BindStartupUpdates();
+    }
+
     static bool mailboxAccepted;
     static async Task WaitForGui()
     {
@@ -61,12 +75,12 @@ public static class StartupHook
                 foreach (var a in AppDomain.CurrentDomain.GetAssemblies()) {
                     if (a.GetName().Name!="PresentationFramework") continue;
                     if (a.GetType("System.Windows.Application")?.GetProperty("Current")?.GetValue(null)==null) break;
-                    if (AASharp.Cli.ManagedLaunch() is { } launch)
+                    if (!Managed && AASharp.Cli.ManagedLaunch() is { } launch)
                     {
                         (managedRoot,hostExe,hostHash)=launch;
                         if (!explicitLaunch) profileRestart=true; // allow a closing predecessor to release its lock
                     }
-                    else if (!explicitLaunch) return;
+                    else if (!Managed && !explicitLaunch) return;
                     await Serve();
                     return;
                 }
@@ -94,6 +108,7 @@ public static class StartupHook
         if (hosted && (hostExe==null || hostHash==null)) return;
         if (!AASharp.Cli.AcceptMailbox(Root,hosted)) return;
         mailboxAccepted=true;
+        if (Managed && !AASharp.Cli.StartupBound) _=OnUi(AASharp.Cli.BindStartupUpdates);
         Directory.CreateDirectory(Root);
         using var mutex = await Gui.OpenMailbox(Path.Combine(Root, "windows.lock"),profileRestart);
         _ = AttachLabelsWhenReady();
@@ -293,7 +308,7 @@ internal static partial class Gui
     internal static bool CloseIfStillIdle(CloseRequest req) {
         if (req.Pid != Environment.ProcessId ||
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()/1000.0 >= req.Expires ||
-            !Idle || busy || !ReferenceEquals(MainWindow(),req.Window)) return false;
+            !Idle || busy || AASharp.Cli.ApplyingResources || !ReferenceEquals(MainWindow(),req.Window)) return false;
         Call(req.Window,"Close");
         return true;
     }
@@ -568,6 +583,7 @@ internal static partial class Gui
 
         string dir = AppContext.BaseDirectory;
         return new { ok=true, platform="windows", pid=Environment.ProcessId, idle=Idle && !busy,
+            resource_update=AASharp.Cli.ResourceReport(),
             injected_label=InjectionLabel.Status(),
             profile=Get(Get(Factory,"Root"),"Current"), client=Client, connection=Pc ? "PC":"adb",
             adb=string.IsNullOrWhiteSpace(adb) ? "" : Path.GetFullPath(adb,dir), address=Get(Connect,"Address"), maa_dir=dir,
@@ -745,6 +761,8 @@ internal static partial class Gui
             return new {ok=true};
         }
         if (!Idle || busy) throw new Exception("GUI 正忙，不能覆盖当前操作");
+        if (action is "shutdown" or "switch_profile" && AASharp.Cli.ApplyingResources)
+            throw new Exception("MAA 正在更新游戏资源，请在加载完成后再关闭或切换配置");
         if (action=="bind_connection") return BindConnection(req);
         if (action=="switch_profile") return PrepareProfileSwitch(req);
         if (action=="capture_connect") return CaptureConnect(req);

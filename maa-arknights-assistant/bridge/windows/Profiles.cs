@@ -110,7 +110,7 @@ internal static partial class Gui
     {
         // Publish the acknowledgement first. Recheck after it on the GUI
         // thread. The caller verifies the new process's actual profile.
-        if (ActiveProfile!=req.From || !HasProfile(req.Target) || busy || !Idle || Get(State,"Idle") is not true ||
+        if (ActiveProfile!=req.From || !HasProfile(req.Target) || busy || !Idle || AASharp.Cli.ApplyingResources || Get(State,"Idle") is not true ||
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()/1000.0>=req.Expires) return false;
         try {
             if (Call(Factory,"SwitchConfig",req.Target) is not true) return false;

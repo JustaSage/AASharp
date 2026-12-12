@@ -149,10 +149,9 @@ internal static partial class Cli
     static Obj CheckUpdates(Obj gui)
     {
         var result = new Obj { ["program"] = "unknown", ["resources"] = "unknown" };
-        if (DiagnosticFolder(gui) is not string folder) return result;
         try
         {
-            Obj state = UpdateScan(Path.Combine(folder, "gui.log"));
+            Obj state = DiagnosticFolder(gui) is string folder ? UpdateScan(Path.Combine(folder, "gui.log")) : new();
             double now = Now();
             foreach (var key in new[] { "program", "resources" })
             {
@@ -163,6 +162,18 @@ internal static partial class Cli
             }
         }
         catch (Exception e) when (DiagnosticReadError(e)) { }
+        // Prefer the live host's acknowledgement to an earlier "new version"
+        // message. The GUI log does not reliably record a successful reload.
+        if (gui["resource_update"] is Obj live)
+        {
+            string? state=Str(live,"state") switch
+            {
+                "updating" or "loading"=>"in_progress",
+                "pending"=>"available", "applied"=>"applied",
+                "retry" or "unverified"=>"failed", _=>null
+            };
+            if (state!=null) result["resources"]=state;
+        }
         return result;
     }
 }

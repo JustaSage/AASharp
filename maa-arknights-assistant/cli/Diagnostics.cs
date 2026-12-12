@@ -137,6 +137,8 @@ internal static partial class Cli
         {
             gui = new Obj { ["platform"] = "windows", ["maa_dir"] = Path.GetDirectoryName(shared) };
         }
-        return new Obj { ["ok"] = true, ["updates"] = CheckUpdates(gui) };
+        var result=new Obj { ["ok"] = true, ["updates"] = CheckUpdates(gui) };
+        if (gui["resource_update"] is Obj live) result["resource_update"]=live.DeepClone();
+        return result;
     }
 }

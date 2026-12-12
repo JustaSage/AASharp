@@ -67,6 +67,7 @@ internal static partial class Cli
 
         GuiLine(version);
         GuiLine("[INF][ResourceUpdater] <2> New version found: 2026-01-02+03:04:05.006, PRIVATE");
+        VerifyResources(gui);
         var result = CheckUpdates(gui);
         Assert(Str(result, "program") == "available" && Str(result, "resources") == "available", "update states " + result);
         GuiLine("[INF][PendingUpdateApplier] <2> Delegating pending update apply to external updater: PRIVATE");

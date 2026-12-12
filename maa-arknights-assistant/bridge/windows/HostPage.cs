@@ -66,6 +66,22 @@ internal static partial class Cli
                 </StackPanel>
               </Grid>
               <TextBlock x:Name="Message" TextWrapping="Wrap" Margin="4,2,4,6" Opacity=".85"/>
+              <StackPanel x:Name="GameResources" Visibility="Collapsed">
+                <Border Height="1" Background="#348096AD"/>
+                <Grid Margin="4,14,4,14">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <TextBlock Text="游戏资源" FontSize="16" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="ResourceStatus" Margin="0,7,0,0" Opacity=".8" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="MirrorNotice" Margin="0,5,0,0" Opacity=".75" Visibility="Collapsed" TextWrapping="Wrap"/>
+                  </StackPanel>
+                  <Button x:Name="RetryResources" Grid.Column="1" Content="立即重试" Visibility="Collapsed"
+                          MinWidth="104" Height="32" VerticalAlignment="Center"/>
+                </Grid>
+              </StackPanel>
               <Border Height="1" Background="#348096AD"/>
               <Grid x:Name="Announcements" Margin="4,14,4,14" Visibility="Collapsed">
                 <CheckBox x:Name="HideAnnouncements" VerticalAlignment="Center" Content="启动时不再显示公告"
@@ -104,7 +120,7 @@ internal static partial class Cli
         stylet.GetType("Stylet.IViewAware",true)!.GetMethod("AttachView")!.Invoke(screen,[hostPage]);
         SetElement("Access","IsChecked",AllowMcp);
         SetElement("Version","Text","v"+BuildVersion.Split('+')[0]);
-        foreach(var button in new[]{"Copy","Access","Stop","Verify","Setup","Website","ShowAnnouncements"})
+        foreach(var button in new[]{"Copy","Access","Stop","Verify","Setup","Website","ShowAnnouncements","RetryResources"})
         {
             object target=Element(button);
             var click=target.GetType().GetEvent("Click")!;
@@ -113,6 +129,7 @@ internal static partial class Cli
         }
         items.Insert(4,screen);
         hostScreen=screen;
+        WatchResources();
         BindAnnouncements();
         _=UpdatePage();
         return true;
@@ -126,6 +143,7 @@ internal static partial class Cli
             {
                 await CheckGuideProgress();
                 bool visible=(bool)await StartupHook.OnUi(()=>{
+                    WatchResources();
                     BindAnnouncements();
                     return Property(hostPage!,"IsVisible") is true;
                 });
@@ -215,6 +233,9 @@ internal static partial class Cli
                     break;
                 case "ShowAnnouncements":
                     await Gui.ShowAnnouncements();
+                    break;
+                case "RetryResources":
+                    WatchResources(retry:true);
                     break;
                 case "Copy":
                     var config=new Obj { ["mcpServers"]=new Obj { ["maa-gui"]=new Obj { ["command"]=Self, ["args"]=new Arr("mcp") } } };

@@ -29,6 +29,10 @@ python -B tests/windows/check_hosted_flow.py (Get-Command dotnet).Source
 
 在可交互的 Windows 桌面，用 PowerShell 7 运行 `./tests/windows/check_managed_startup.ps1 -FixtureExe <测试版路径> -MaaZip <官方完整包路径>`，验证直接启动、唤醒参数、公告隐藏及恢复。测试需要联网读取 MAA 公告。它使用新的临时安装目录，结束后显示目录位置，便于查看日志。
 
+选择资源版本早于当前线上版本的 MAA 官方完整包，加上 `-CheckResourceUpdate` 可做联网回归。测试会核对 MAA 只检查和下载一次、加载后的时间与磁盘一致、重启不重复下载。最后只在测试目录切换到 Mirror 酱，验证没有 CDK 时不创建启动警告，且原生的程序和资源检查各执行一次。启动条件、空闲判断、凭据状态变化和重试间隔可用 `dotnet run --project tests/native-diagnostics -c Release` 离线测试。
+
+MAA 6.23.3 的加载顺序为 `libloader`、AA#、WPF 主窗口。只有选择了 Mirror 酱、未保存 CDK、开启启动检查和自动下载时，AA# 才在启动提示判断期间临时将视图模型中的更新源设为 GitHub。MAA 开始检查时同步恢复原值，不调用配置写入接口。升级 MAA 时要复核此事件顺序、更新源和完整性修复流程。
+
 ## 历史安装维护
 
 - [旧版 Python 部署与更新说明](https://github.com/JustaSage/AASharp/blob/2160fe3f88ed34e944dbb21a1faa9a4d34012605/README.md#skill-和-maa-的更新)仅供维护历史安装时参考。

@@ -5,6 +5,7 @@
 param(
     [Parameter(Mandatory)][string] $FixtureExe,
     [Parameter(Mandatory)][string] $MaaZip,
+    [switch] $CheckResourceUpdate,
     [string] $TestDir = (Join-Path ([IO.Path]::GetTempPath()) ('AA# WPF ' + [Guid]::NewGuid().ToString('N')))
 )
 $ErrorActionPreference = 'Stop'
@@ -32,8 +33,79 @@ function Stop-FixtureHost {
     if (!$status.ok) { return }
     $target = Get-Process -Id $status.pid
     if ($target.Path -ne $maa) { throw 'Refusing to close a different host.' }
+    $deadline = [DateTime]::UtcNow.AddMinutes(3)
+    while ((Invoke-FixtureCli call maa_updates).resource_update.state -in 'updating','loading','pending') {
+        if ([DateTime]::UtcNow -gt $deadline) { throw 'Resource update is still active.' }
+        Start-Sleep -Seconds 1
+    }
     $null = Invoke-FixtureCli shutdown (ConvertTo-Json -Compress @{pid=$target.Id}) --json
     if (!$target.WaitForExit(15000)) { throw 'Test MAA did not exit.' }
+}
+function Assert-ResourceUpdate([switch] $AfterRestart) {
+    # The optional live regression requires a stock ZIP older than the published resources.
+    $zip = [IO.Compression.ZipFile]::OpenRead($MaaZip)
+    try {
+        $reader = [IO.StreamReader]::new($zip.GetEntry('resource/version.json').Open())
+        try { $baseline = ($reader.ReadToEnd() | ConvertFrom-Json).last_updated } finally { $reader.Dispose() }
+    } finally { $zip.Dispose() }
+    $deadline = [DateTime]::UtcNow.AddMinutes(3)
+    do {
+        $live = (Invoke-FixtureCli call maa_updates).resource_update
+        $log = Get-Content -LiteralPath (Join-Path $root 'MAA/debug/gui.log')
+        $start = ($log | Select-String 'MaaAssistantArknights GUI started' | Select-Object -Last 1).LineNumber
+        $recent = $log | Select-Object -Skip $start
+        $checks = ($recent | Select-String '/api/resources/MaaResource/latest').Count
+        $downloads = ($recent | Select-String 'Start to download file.*MaaResourceGithub.zip').Count
+        if ($AfterRestart -and $checks -ge 1 -and $live.state -eq 'watching') { break }
+        if (!$AfterRestart -and $live.state -eq 'applied') { break }
+        if ([DateTime]::UtcNow -gt $deadline) { throw "Pending live update from $baseline. State $($live.state)." }
+        Start-Sleep -Seconds 2
+    } while ($true)
+    $disk = (Get-Content -LiteralPath (Join-Path $root 'MAA/resource/version.json') -Raw | ConvertFrom-Json).last_updated
+    # ConvertFrom-Json already materializes an ISO timestamp as a UTC DateTime.
+    $utc = ([DateTimeOffset]$live.version_utc).UtcDateTime.ToString('yyyy-MM-dd HH:mm:ss.fff')
+    if ($live.enabled -ne $true -or $live.source -ne 'GitHub' -or $utc -ne $disk -or $disk -le $baseline -or $checks -ne 1) {
+        throw "Update did not match the running host. Start $baseline, disk $disk, running $utc, checks $checks."
+    }
+    if ($AfterRestart) {
+        if ($downloads -ne 0) { throw 'Duplicate download on restart.' }
+    } elseif ($downloads -ne 1 -or $live.download_source -ne 'GitHub') { throw 'Unexpected download or channel.' }
+    Write-Host "Resources $baseline -> $utc UTC. Checks $checks, downloads $downloads, state $($live.state)."
+}
+function Assert-MirrorNotice {
+    # The caller just stopped a fresh, credential-free MAA under TestDir.
+    if (!(Invoke-FixtureCli --bundle-info).fixture -or (Get-Process -Name MAA -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -eq $maa })) { throw 'Expected a stopped fixture.' }
+    $file = Get-Item -LiteralPath $gui
+    if ($file.LinkType -or !$file.FullName.StartsWith($TestDir+'\',[StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Unexpected fixture settings path.'
+    }
+    $settings = [IO.File]::ReadAllText($gui)
+    if (($settings | ConvertFrom-Json).Update.UpdateSource -ne 'GitHub') { throw 'Expected the default source.' }
+    $settings = $settings -replace '"UpdateSource":\s*"GitHub"','"UpdateSource": "MirrorChyan"'
+    $settings = $settings -replace '"MinimizeOnStartup":\s*false','"MinimizeOnStartup": true'
+    $settings = $settings -replace '"MinimizeToTray":\s*false','"MinimizeToTray": true'
+    [IO.File]::WriteAllText($gui,$settings,[Text.UTF8Encoding]::new($false))
+    $null = Start-FixtureHost $true
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    do {
+        $live = (Invoke-FixtureCli call maa_updates).resource_update
+        $log = Get-Content -LiteralPath (Join-Path $root 'MAA/debug/gui.log')
+        $start = ($log | Select-String 'MaaAssistantArknights GUI started' | Select-Object -Last 1).LineNumber
+        $recent = $log | Select-Object -Skip $start
+        if ($recent | Select-String 'MessageBox #\d+ shown') { throw 'Unexpected dialog during the startup check.' }
+        if ($live.program_notice -eq 'mirror_requires_cdk' -and $live.source -eq 'MirrorChyan' -and
+            ($recent | Select-String '/api/resources/MAA/latest').Count -eq 1 -and
+            ($recent | Select-String '/api/resources/MaaResource/latest').Count -eq 1) {
+            if ((Get-Content -LiteralPath $gui -Raw | ConvertFrom-Json).Update.UpdateSource -ne 'MirrorChyan') {
+                throw 'Saved update source changed.'
+            }
+            Write-Host 'No CDK dialog. Native program and resource checks ran once each with MirrorChyan still selected.'
+            return
+        }
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw 'MAA startup is still blocked by the MirrorChyan warning.'
 }
 function Start-FixtureHost([bool] $Wake) {
     $options = @{FilePath=$maa; WorkingDirectory=(Split-Path -LiteralPath $maa); PassThru=$true; WindowStyle='Hidden'}
@@ -115,6 +187,7 @@ try {
     if (!$check.Current.IsEnabled -or $check.GetCurrentPattern($toggle).Current.ToggleState -ne 'Off') { throw 'Unexpected default.' }
     $check.GetCurrentPattern($toggle).Toggle()
     Start-Sleep -Seconds 1
+    if ($CheckResourceUpdate) { Assert-ResourceUpdate }
     Stop-FixtureHost
     Assert-FixturePreference $true
 
@@ -123,6 +196,7 @@ try {
 
     $hostId = Start-FixtureHost $false
     Start-Sleep -Seconds 4
+    if ($CheckResourceUpdate) { Assert-ResourceUpdate -AfterRestart }
     if (Find-FixtureControl $hostId AASharpHideAnnouncements 0) { throw 'Hidden announcement reopened.' }
     $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
     $label = [System.Windows.Automation.PropertyCondition]::new($element::NameProperty,'AA#')
@@ -148,6 +222,12 @@ try {
     $hostId = Start-FixtureHost $true
     $check = Find-FixtureControl $hostId AASharpHideAnnouncements
     if ($check.GetCurrentPattern($toggle).Current.ToggleState -ne 'Off') { throw 'Restored dialog is still checked.' }
+    if ($CheckResourceUpdate) {
+        $check.GetCurrentPattern($toggle).Toggle()
+        Start-Sleep -Seconds 1
+        Stop-FixtureHost
+        Assert-MirrorNotice
+    }
     'Direct launch, scheduled-wake arguments, persistent announcement suppression and manual view passed.'
 } finally {
     try {

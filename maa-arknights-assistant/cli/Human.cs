@@ -13,6 +13,7 @@ internal static partial class Cli
           aa# verify          Check the game screen
           aa# desktop-status  Check setup progress
           aa# schedule        See MAA timers, wake times and conflicts
+          aa# updates         See MAA and game resource update status
           aa# plan            Preview the current task list
           aa# status          Check connection and progress
           aa# start           Run the current MAA task list
@@ -41,7 +42,8 @@ internal static partial class Cli
         "needs_attention"=>"Action needed", "waiting_for_user"=>"Waiting for you", "scanning"=>"Checking accounts",
         "task"=>"Running task", "switch"=>"Switching accounts", "daily" or "remaining"=>"Running daily tasks",
         "stopping"=>"Stopping", "syncing"=>"Syncing accounts", "installed"=>"Installed", "verified"=>"Verified",
-        "missing"=>"Missing", "registered"=>"Registered", "found"=>"Found", _=>"Unknown" };
+        "missing"=>"Missing", "registered"=>"Registered", "found"=>"Found", "available"=>"Update available",
+        "in_progress"=>"Updating", "applied"=>"Updated", _=>"Unknown" };
 
     static string HumanFailure(string action, Obj r)
     {
@@ -179,11 +181,39 @@ internal static partial class Cli
             "settings"=>TaskSummary(r["gui"] ?? r),
             "accounts"=>$"Accounts verified: {(r["accounts"] as Arr)?.Count ?? Int(r,"count")}.",
             "wait_event"=>$"Progress updates: {(r["events"] as Arr)?.Count ?? 0}.",
+            "updates"=>UpdateSummary(r),
             "capture_test"=>$"Capture verified: {Int(r,"width")} x {Int(r,"height")}.",
             "self-update" when Str(r,"state")=="available"=>"An update is available.",
             "self-update" when Str(r,"state")=="current"=>"AA# is up to date.",
             _=>"Done."
         };
+    }
+
+    static string UpdateSummary(Obj result)
+    {
+        var updates=result["updates"];
+        var live=result["resource_update"];
+        string progress=Str(live,"state") switch
+        {
+            "disabled"=>"Automatic downloads are off in MAA settings.",
+            "watching"=>"Automatic downloads are on.",
+            "pending"=>"Waiting for MAA to be idle.",
+            "updating"=>"Updating with MAA.",
+            "loading"=>"Downloaded. Waiting for MAA to load the update.",
+            "applied"=>"Updated and loaded.",
+            "retry" when DateTimeOffset.TryParse(Str(live,"retry_at"),out var next)=>
+                $"Update incomplete. Retrying at {next.ToLocalTime():HH:mm}.",
+            "unverified"=>"Reload unconfirmed. Check MAA update settings.",
+            _=>StateName(Str(updates,"resources","unknown"))
+        };
+        string version=DateTimeOffset.TryParse(Str(live,"version_utc"),out var stamp)
+            ? $" ({stamp.ToLocalTime():yyyy-MM-dd HH:mm})" : "";
+        string route=Str(live,"download_source") is "GitHub" or "MirrorChyan"
+            ? $" via {Str(live,"download_source")}" : "";
+        string program=Str(live,"program_notice")=="mirror_requires_cdk"
+            ? "MirrorChyan needs a CDK for app updates. GitHub is also available in Update Settings."
+            : StateName(Str(updates,"program","unknown"));
+        return $"MAA: {program}\nGame resources{version}{route}: {progress}";
     }
 
     static string PlanWarnings(Obj plan)
