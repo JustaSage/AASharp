@@ -72,7 +72,7 @@ internal static partial class Cli
     {
         using var lease = Lock();
         var window=local ?? Reviews;
-        if (window==PageReviews && !ProtectedRequest(p)) return ExpiredPlan();
+        if (window==PageReviews && !PageRequest(p)) return ExpiredPlan();
         var last=Current();
         string planId=Str(p,"plan_id");
         ReviewedPlan? stamp=null;
@@ -143,6 +143,7 @@ internal static partial class Cli
             if (stamp.Roster!="") job["roster_pin"]=stamp.Roster;
             job["plan_submission"]=SubmissionMark(planId);
             if ((window==Reviews && !AllowMcp) || !ReferenceEquals(window.Take(planId),stamp)) return ExpiredPlan();
+            if (stamp.Revision!=QueueRevision) return InterveningRun();
         }
         else if (p.ContainsKey("expected_accounts"))
             job["roster_pin"] = RosterPin(p["expected_accounts"], Str(gui, "client"));

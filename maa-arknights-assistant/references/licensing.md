@@ -33,7 +33,7 @@
 | [bridge/windows/Announcements.cs](../bridge/windows/Announcements.cs) | 公告视图模型、原生对话框的控件层级及双向绑定 |
 | [bridge/windows/Connection.cs](../bridge/windows/Connection.cs) | 连接设置、MuMu 增强模型及其属性写入和通知次序 |
 | [bridge/windows/HostPage.cs](../bridge/windows/HostPage.cs) | 主窗口页面列表、设置页位置及 Stylet 视图挂接 |
-| [bridge/windows/MaaGuiAdapter.cs](../bridge/windows/MaaGuiAdapter.cs) | MAA 窗口和托盘绑定、内部任务队列、配置字段、MaaCore 取图与回调 |
+| [bridge/windows/MaaGuiAdapter.cs](../bridge/windows/MaaGuiAdapter.cs) | MAA 窗口和托盘绑定、内部任务队列、[运行状态事件](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/src/MaaWpfGui/States/RunningState.cs#L460-L465)、配置字段、MaaCore 取图与回调 |
 | [bridge/windows/Onboarding.cs](../bridge/windows/Onboarding.cs) | MAA 协议、设置向导及完成状态的读写 |
 | [bridge/windows/Profiles.cs](../bridge/windows/Profiles.cs) | 官方 Profile、队列快照及切换后的重启交接 |
 | [bridge/windows/ResourceUpdates.cs](../bridge/windows/ResourceUpdates.cs) | 原生更新设置、资源下载和重载调用 |

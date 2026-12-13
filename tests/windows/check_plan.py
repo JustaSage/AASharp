@@ -272,6 +272,7 @@ class PlanBox(Mailbox):
         assert self.clickable(plan,clean["id"]) == plan["remaining_request"]
         assert self.clickable(plan,stopped["id"]) is None
         print("Confirmed profile prefix, fresh approval, stale/partial rejection and protected tail passed.")
+        return clean["id"]
 
     def clickable(self, plan, source):
         proc = subprocess.run([str(self.exe), "--test-review", source], input=json.dumps(plan),
@@ -394,7 +395,7 @@ class PlanBox(Mailbox):
                 host.stdin.flush()
                 host.wait(timeout=8)
 
-    def protected_page(self):
+    def protected_page(self,tail=None):
         self.requests.clear()
         self.mode,self.profile="review-one","默认"
         old=(self.root/"workflow.json").read_bytes()
@@ -421,6 +422,20 @@ class PlanBox(Mailbox):
                     assert page("submit",selected)["code"]=="PLAN_SUBMITTED"
                     return [r for r in self.requests if r["action"]=="start"]
 
+                if tail is not None:
+                    self.mode="protected"
+                    expected=dict(remaining_from=tail)
+                    stale=page("preview",expected)["selection"]
+                    assert stale["profiles"]==PROFILES[1:] and stale["preserve_inventory"]
+                    assert page("intervene",{})["ok"]
+                    assert page("submit",stale)["code"]=="PLAN_CHANGED" and not self.requests
+                    assert old==(self.root/"workflow.json").read_bytes()
+                    tail_runs=complete(page("preview",expected)["selection"])
+                    assert [r["mode"] for r in tail_runs]==["switch","remaining"]
+                    assert all(r["expected_profile"]==PROFILES[1] for r in tail_runs)
+                    old=(self.root/"workflow.json").read_bytes()
+                    self.requests.clear()
+                    self.mode="review-one"
                 for request in (dict(scope="current"),dict(scope="profiles",preserve_inventory=True),
                                 dict(ROTATE,preserve_inventory=True)):
                     assert page("preview",request)["selection"] is None
@@ -435,6 +450,9 @@ class PlanBox(Mailbox):
                 assert page("submit",selected)["code"]=="PLAN_CHANGED"
                 assert not self.requests and old==(self.root/"workflow.json").read_bytes()
                 self.mode="review-one"
+                selected=page("preview",current)["selection"]
+                assert page("intervene",{})["ok"]
+                assert page("submit",selected)["code"]=="PLAN_CHANGED"
                 selected=page("preview",current)["selection"]
                 assert not page("submit",dict(selected,allow=["stone"]))["ok"]
                 assert not page("submit",selected)["ok"]
@@ -477,9 +495,9 @@ def check(dotnet):
             box.review_cases()
             box.mcp_cases()
             box.protected_cases()
-            box.remaining_cases()
+            tail=box.remaining_cases()
+            box.protected_page(tail)
             box.reviewed_runs()
-            box.protected_page()
             assert not box.error
         finally:
             box.quit.set()

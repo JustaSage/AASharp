@@ -16,9 +16,17 @@ internal static partial class Cli
             {
                 case "preview":
                     var plan=PreviewOnHost(input,PageReviews);
-                    result=new Obj { ["selection"]=ProtectedSelection(plan) };
+                    var selection=ProtectedSelection(plan);
+                    if (input.ContainsKey("remaining_from"))
+                    {
+                        string source=Str(input,"remaining_from");
+                        selection=RemainingReview.FromPlan(plan,source)?.Take(source,true);
+                        if (selection!=null) selection["plan_id"]=Str(plan["start_request"],"plan_id");
+                    }
+                    result=new Obj { ["selection"]=selection };
                     break;
-                case "submit": result=SubmitProtected(input); break;
+                case "submit": result=SubmitPageSelection(input); break;
+                case "intervene": RecordQueueStart(); result=new Obj {["ok"]=true}; break;
                 case "wrong_channel": result=Submit(input); break;
                 default: return 2;
             }

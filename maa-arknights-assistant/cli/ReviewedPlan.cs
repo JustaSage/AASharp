@@ -5,11 +5,20 @@ internal static partial class Cli
 {
     // Only the authorized desktop host keeps these fingerprints. No saved
     // requests, login names, client connections or permissions are retained.
-    sealed record ReviewedPlan(string LastRun,string Selection,string Target,string Roster,int Expected);
+    static long nativeRevision;
+    internal static void RecordQueueStart() => Interlocked.Increment(ref nativeRevision);
+    static long QueueRevision => Interlocked.Read(ref nativeRevision);
+    sealed record ReviewedPlan(string LastRun,string Selection,string Target,string Roster,int Expected)
+    {
+        public long Revision { get; init; }=QueueRevision;
+    }
     static readonly ReviewWindow<ReviewedPlan> Reviews = new(TimeSpan.FromMinutes(15),64);
     // The local page and remote clients cannot consume one another's previews.
     static readonly ReviewWindow<ReviewedPlan> PageReviews = new(TimeSpan.FromMinutes(15),1);
-    sealed record ReviewContext(string LastRun,ReviewWindow<ReviewedPlan> Window);
+    sealed record ReviewContext(string LastRun,ReviewWindow<ReviewedPlan> Window)
+    {
+        public long Revision { get; }=QueueRevision;
+    }
 
     static Obj StartFields(Obj request)
     {
@@ -33,11 +42,12 @@ internal static partial class Cli
     {
         if (before==null || (before.Window==Reviews && !AllowMcp) || !Flag(result,"ok") || result["review"] is not Obj review ||
             Str(review,"state") is not ("ready" or "needs_approval" or "scan_pending") ||
-            Flag(review,"all_saved_profiles") || before.LastRun!=Str(Current(),"id")) return result;
+            Flag(review,"all_saved_profiles")) return result;
+        if (before.LastRun!=Str(Current(),"id") || before.Revision!=QueueRevision) return InterveningRun();
         var fields=StartFields(request);
         var expected=request["expected_accounts"] as Arr;
         var stamp=new ReviewedPlan(before.LastRun,Pin(CanonicalPlan(fields)!),PlanTarget(gui,result,pins),
-            expected==null ? "" : RosterPin(expected,Str(gui,"client")),expected?.Count ?? 0);
+            expected==null ? "" : RosterPin(expected,Str(gui,"client")),expected?.Count ?? 0) { Revision=before.Revision };
         fields["plan_id"]=before.Window.Add(stamp);
         result["start_request"]=fields;
         return result;
@@ -67,11 +77,15 @@ internal static partial class Cli
         return Str(summary,"state")==expected && Str(row,"state")==expected ? selected.DeepClone().AsObject() : null;
     }
 
-    static Obj SubmitProtected(Obj request)
+    static bool PageRequest(Obj request) => ProtectedRequest(request) ||
+        (Str(request,"scope")=="profiles" && RunId(Str(request,"remaining_from")) &&
+         RunId(Str(request,"plan_id")) && !request.ContainsKey("allow") && request["profiles"] is Arr {Count:>0});
+
+    static Obj SubmitPageSelection(Obj request)
     {
         try
         {
-            if (!ProtectedRequest(request)) return ExpiredPlan();
+            if (!PageRequest(request)) return ExpiredPlan();
             ReconcileWorker();
             return Submit(request,PageReviews);
         }
@@ -81,6 +95,9 @@ internal static partial class Cli
 
     static Obj ExpiredPlan() => Problem("PLAN_EXPIRED",
         "预览已失效。请先查 maa_status，确认没有提交过再重新预览。","plan","check_run");
+
+    static Obj InterveningRun() => Problem("PLAN_CHANGED",
+        "预览后 MAA 已开始过其他任务。请核对执行结果并重新预览，未重复提交。","plan","check_run");
 
     static Obj ChangedPlan(string id,ReviewWindow<ReviewedPlan> window)
     {
@@ -104,6 +121,11 @@ internal static partial class Cli
         }
         stamp=window.Read(id);
         if (stamp==null) return ExpiredPlan();
+        if (stamp.Revision!=QueueRevision)
+        {
+            window.Take(id);
+            return InterveningRun();
+        }
         if (stamp.LastRun!=Str(job,"id")) return ChangedPlan(id,window);
         if (stamp.Selection!=Pin(CanonicalPlan(StartFields(input))!))
             return Problem("PLAN_ARGUMENTS","请原样使用 maa_plan 返回的 start_request，只另加本次获准的 allow。若要更改计划，请重新预览。",

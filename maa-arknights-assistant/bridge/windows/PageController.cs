@@ -8,6 +8,7 @@ internal static partial class Cli
     static string previewRun="";
     static string displayedStopId="";
     static RemainingReview? reviewedTail;
+    static string reviewedTailId="";
     static Obj? reviewedProtected;
     static int previewGeneration;
     static bool startingReviewed;
@@ -91,13 +92,15 @@ internal static partial class Cli
         SetElement("RunDetails","Text",detail);
         SetVisibility(Element("RunDetails"),detail!="");
         previewRun=Flag(report,"can_preview_remaining") && !nativeBusy ? Str(job,"id") : "";
-        if (reviewedTail!=null && (reviewedTail.Source!=previewRun || SettingUp || inspecting))
+        if (reviewedTail!=null && (reviewedTail.Source!=previewRun || SettingUp || inspecting ||
+            PageReviews.Read(reviewedTailId)?.Revision!=QueueRevision))
         {
             ClearPreviewActions();
             SetElement("PreviewTime","Text","现场已变化，请重新预览。");
         }
         if (reviewedProtected!=null && (active || nativeBusy || SettingUp || inspecting ||
-            PageReviews.Read(Str(reviewedProtected,"plan_id"))?.LastRun!=Str(job,"id")))
+            PageReviews.Read(Str(reviewedProtected,"plan_id")) is not {} cached ||
+            cached.LastRun!=Str(job,"id") || cached.Revision!=QueueRevision))
         {
             ClearPreviewActions();
             SetElement("PreviewTime","Text","预览已过期或当前任务已变化，请重新预览。");
@@ -128,6 +131,8 @@ internal static partial class Cli
     {
         reviewedTail?.Cancel();
         reviewedTail=null;
+        if (reviewedTailId!="") PageReviews.Take(reviewedTailId);
+        reviewedTailId="";
         if (reviewedProtected!=null) PageReviews.Take(Str(reviewedProtected,"plan_id"));
         reviewedProtected=null;
         SetElement("ConfirmProtected","IsChecked",false);
@@ -150,6 +155,7 @@ internal static partial class Cli
 
     static void ConfirmRemainingChanged(object sender) =>
         SetElement("StartRemaining","IsEnabled",reviewedTail?.Source==previewRun &&
+            PageReviews.Read(reviewedTailId)?.Revision==QueueRevision &&
             Property(sender,"IsChecked") is true && !startingReviewed && !SettingUp && !inspecting);
 
     static void BindPreviewChoices()
@@ -184,7 +190,8 @@ internal static partial class Cli
     static bool CanStartProtected() => reviewedProtected!=null && !startingReviewed && !SettingUp && !inspecting &&
         Property(Element("ConfirmProtected"),"IsChecked") is true &&
         Property(Element("PreviewProtected"),"IsChecked") is true &&
-        SelectedScope()==Str(reviewedProtected,"scope") && PageReviews.Read(Str(reviewedProtected,"plan_id"))!=null;
+        SelectedScope()==Str(reviewedProtected,"scope") &&
+        PageReviews.Read(Str(reviewedProtected,"plan_id"))?.Revision==QueueRevision;
 
     static void ConfirmProtectedChanged(object? sender,EventArgs _) =>
         SetElement("StartProtected","IsEnabled",CanStartProtected());
@@ -200,11 +207,19 @@ internal static partial class Cli
         if (startingReviewed || (protect ? reviewedProtected==null : reviewedTail==null)) return;
         var selected=protect ? (CanStartProtected() ? reviewedProtected : null) :
             reviewedTail!.Take(previewRun,Property(Element("ConfirmRemaining"),"IsChecked") is true);
-        if (protect && selected!=null) reviewedProtected=null;
+        if (selected!=null)
+        {
+            if (protect) reviewedProtected=null;
+            else
+            {
+                selected["plan_id"]=reviewedTailId;
+                reviewedTailId="";
+            }
+        }
         ClearPreviewActions();
         if (selected==null || SettingUp || inspecting || Gui.HasNativeTask || Property(hostPage!,"IsVisible") is not true)
         {
-            if (protect && selected!=null) PageReviews.Take(Str(selected,"plan_id"));
+            if (selected!=null) PageReviews.Take(Str(selected,"plan_id"));
             SetElement("PreviewTime","Text","当前无法开始，请重新预览。");
             return;
         }
@@ -214,7 +229,7 @@ internal static partial class Cli
         {
             SetElement("PreviewTime","Text",protect?"正在复核本次保护设置和任务…":"正在复核配置和上次回执…");
             // Always enter the same locked, single-submission path as MCP.
-            var result=await Task.Run(()=>protect ? SubmitProtected(selected) : Invoke("start",selected));
+            var result=await Task.Run(()=>SubmitPageSelection(selected));
             if (Flag(result,"ok"))
             {
                 SetVisibility(Element("PreviewBody"),false);
@@ -247,7 +262,7 @@ internal static partial class Cli
             SetElement("PreviewTime","Text","正在读取 MAA 队列…");
             SetElement("PreviewResult","Text","");
             // The bridge needs a free dispatcher to read the current snapshots.
-            bool local=remainingFrom==null && scope!="profiles" && Flag(request,"preserve_inventory");
+            bool local=remainingFrom!=null || (scope!="profiles" && Flag(request,"preserve_inventory"));
             var result=await Task.Run(()=>{
                 try { return local ? PreviewOnHost(request,PageReviews) : Invoke("plan",request); }
                 catch (Exception ex) { return Failure(ex); }
@@ -277,10 +292,13 @@ internal static partial class Cli
                 SetElement("PreviewHint","Text",Flag(review,"preserve_inventory")
                     ? "沿用上次任务设置，已开启保护仓库。" : "沿用上次任务设置，未开启保护仓库。");
                 bool identified=review["items"] is Arr rows && rows.All(row=>IsPrintable(Str(row,"profile")));
-                if (identified && remainingFrom==previewRun && !SettingUp && !inspecting && !Gui.HasNativeTask &&
+                string tailId=Str(result["start_request"],"plan_id");
+                if (identified && PageReviews.Read(tailId)?.Revision==QueueRevision &&
+                    remainingFrom==previewRun && !SettingUp && !inspecting && !Gui.HasNativeTask &&
                     Property(hostPage!,"IsVisible") is true && RemainingReview.FromPlan(result,remainingFrom) is {} pending)
                 {
                     reviewedTail=pending;
+                    reviewedTailId=tailId;
                     SetElement("StartRemaining","Content",$"继续 {pending.Count} 份配置");
                     SetVisibility(Element("RemainingActions"),true);
                 }

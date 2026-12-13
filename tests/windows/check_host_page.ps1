@@ -89,6 +89,11 @@ if ($FixtureBridge) {
         $cli.GetField('hostPage',$flags).SetValue($null,$view)
         $cli.GetField('previewRun',$flags).SetValue($null,'test')
         $cli.GetField('reviewedTail',$flags).SetValue($null,$pending)
+        $cache = $cli.GetField('PageReviews',$flags).GetValue($null)
+        $stampType = $cli.GetNestedType('ReviewedPlan',[Reflection.BindingFlags]::NonPublic)
+        $stamp = [Activator]::CreateInstance($stampType,[object[]]@('','choice','snapshot','',0))
+        $prior = $cache.Add($stamp)
+        $cli.GetField('reviewedTailId',$flags).SetValue($null,$prior)
         $confirm = Get-PageControl ConfirmRemaining
         $button = Get-PageControl StartRemaining
         $changed = $cli.GetMethod('ConfirmRemainingChanged',$flags)
@@ -106,9 +111,7 @@ if ($FixtureBridge) {
             throw 'A reviewed action survived navigation.'
         }
         $cli.GetMethod('BindPreviewChoices',$flags).Invoke($null,@())
-        $cache = $cli.GetField('PageReviews',$flags).GetValue($null)
-        $stampType = $cli.GetNestedType('ReviewedPlan',[Reflection.BindingFlags]::NonPublic)
-        $stamp = [Activator]::CreateInstance($stampType,[object[]]@('','choice','snapshot','',0))
+        if ($cache.Read($prior)) { throw 'The remaining-profile preview survived navigation.' }
         $scope = Get-PageControl PreviewScope
         $protect = Get-PageControl PreviewProtected
         $confirm = Get-PageControl ConfirmProtected

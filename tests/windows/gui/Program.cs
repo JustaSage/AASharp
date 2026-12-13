@@ -200,10 +200,30 @@ namespace MaaWpfGui.ViewModels.UI {
 namespace MaaWpfGui.States {
  public class RunningState {
     public static RunningState Instance {get;}=new();
-    public bool Idle {get;set;}=true;
-    public void SetIdle(bool value,string caller)=>Idle=value;
+    public record Sample(bool Idle,string Owner);
+    public sealed class Change(Sample before,Sample after) : EventArgs {
+       public Sample OldState {get;}=before;
+       public Sample NewState {get;}=after;
+    }
+    public event EventHandler<Change> StateChanged;
+    Sample snapshot=new(true,"None");
+    public bool Idle {get=>snapshot.Idle;set=>Move(value,value?"None":"TaskQueue");}
+    void Move(bool idle,string owner){
+        var old=snapshot;
+        snapshot=new(idle,owner);
+        StateChanged?.Invoke(this,new Change(old,snapshot));
+    }
+    public void SetIdle(bool value,string caller)=>Move(value,"None");
     public bool CanInterrupt(){
         var folder=Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR")!;
+        // Finish an entire native queue before the next status snapshot.
+        foreach (var marker in new[]{"mock-native-cycle","mock-connection-cycle"}) {
+           string path=Path.Combine(folder,marker);
+           if (!File.Exists(path)) continue;
+           File.Delete(path);
+           Move(false,marker=="mock-native-cycle"?"TaskQueue":"None");
+           Move(true,"None");
+        }
         if (File.Exists(Path.Combine(folder,"mock-busy"))) return false;
         var control=Path.Combine(folder,"mock-busy-after-ack");
         if (File.Exists(control) && File.Exists(Path.Combine(folder,"response-"+File.ReadAllText(control)+".json"))) {

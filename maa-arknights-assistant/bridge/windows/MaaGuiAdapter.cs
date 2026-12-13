@@ -370,8 +370,57 @@ internal static partial class Gui
             }).ConfigureAwait(false);
         } finally { await StartupHook.OnUi(()=>{ testingCapture=false; busy=false; return true; }); }
     }
+    // MAA can finish an entire native queue between two idle snapshots.
+    // Listen once on the dispatcher. A temporary connection reservation
+    // also sets Idle=false, but it does not acquire a run owner.
+    static bool watchAttempted;
+    static volatile bool watchingNativeRuns;
+    static bool WatchNativeRuns()
+    {
+        if (watchAttempted) return watchingNativeRuns;
+        var state=State;
+        watchAttempted=true;
+        try
+        {
+            var change=state.GetType().GetEvent("StateChanged");
+            if (change?.EventHandlerType is not Type handler ||
+                handler.GetMethod("Invoke")?.GetParameters() is not {Length:2} args) return false;
+            var payload=args[1].ParameterType;
+            var snapshot=payload.GetProperty("NewState")?.PropertyType;
+            if (snapshot==null || payload.GetProperty("OldState")?.PropertyType!=snapshot ||
+                snapshot.GetProperty("Idle")?.PropertyType!=typeof(bool) || snapshot.GetProperty("Owner")==null)
+                return false;
+            var method=typeof(Gui).GetMethod(nameof(NativeStateChanged),BindingFlags.Static|BindingFlags.NonPublic)!;
+            change.AddEventHandler(state,Delegate.CreateDelegate(handler,method));
+            watchingNativeRuns=true;
+        }
+        catch (Exception) { watchingNativeRuns=false; }
+        return watchingNativeRuns;
+    }
+
+    static void NativeStateChanged(object? sender,EventArgs args)
+    {
+        if (!watchingNativeRuns) return;
+        try
+        {
+            var current=Get(args,"NewState");
+            if (Get(current,"Idle") is not false) return;
+            var owner=Get(current,"Owner");
+            if (owner.ToString()=="None") return;
+            var previous=Get(args,"OldState");
+            if (Get(previous,"Idle") is true || !Equals(Get(previous,"Owner"),owner))
+                AASharp.Cli.RecordQueueStart();
+        }
+        catch (Exception)
+        {
+            watchingNativeRuns=false;
+            AASharp.Cli.RecordQueueStart();
+        }
+    }
+
     static object Snapshot()
     {
+        bool tracking=WatchNativeRuns();
         var rows = ((IEnumerable)Get(Queue,"TaskItemViewModels")).Cast<object>().ToArray();
         var tasks = Items(Current).Select((item,index) => {
             string kind = Kind(item);
@@ -386,6 +435,7 @@ internal static partial class Gui
 
         string dir = AppContext.BaseDirectory;
         return new { ok=true, platform="windows", pid=Environment.ProcessId, idle=Idle && !busy,
+            native_run_tracking=tracking,
             resource_update=AASharp.Cli.ResourceReport(),
             injected_label=InjectionLabel.Status(),
             profile=Get(Get(Factory,"Root"),"Current"), client=Client, connection=Pc ? "PC":"adb",

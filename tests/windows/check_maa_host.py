@@ -174,18 +174,29 @@ def check(dotnet, mock, hook, exe, root):
             assert not any(name in json.dumps(timers) for name in ["original", "alternate", "never-export-this"])
             preview = mcp.call("plan", scope="profiles")
             assert preview["ok"] and preview["review"]["approval_count"] == 2, preview
+            assert preview["review"]["native_run_tracking"]
             assert preview["missing_allow"] == ["medicine", "stone"]
             assert "never-export-this" not in json.dumps(preview) and "start_request" not in preview
             request = dict(scope="profiles", profiles=["test", "夜班 / B"])
             assert mcp.call("start", **request)["code"] == "PLAN_REQUIRED"
             guarded=mcp.call("plan", **request)["start_request"]
             assert mcp.call("start", **guarded)["code"] == "RESOURCE_APPROVAL"
+            native=ipc/"mock-native-cycle"
+            native.touch()
+            idle=mcp.call("status")
+            assert idle["gui"]["idle"] and not native.exists() and idle["activity"]["state"]=="idle"
+            stale=mcp.call("start",**guarded)
+            assert stale.get("code")=="PLAN_CHANGED",stale.get("code")
+            assert not (ipc/"workflow.json").exists()
+            print("A native queue finishing between two idle samples invalidated the earlier preview",flush=True)
             safe = mcp.call("plan", preserve_inventory=True, **request)
             assert safe["review"]["state"] == "ready"
             assert all(row["skipped"] == ["DepotMaintain"] for row in safe["review"]["items"])
             assert not (ipc / "workflow.json").exists() and not (ipc / "mock-runs.jsonl").exists()
             print("MCP reported depot refills from two real bridge snapshots and blocked an unapproved submission")
             one=mcp.call("plan", scope="current", task="Award")["start_request"]
+            (ipc/"mock-connection-cycle").touch()
+            assert mcp.call("status")["gui"]["idle"] and not (ipc/"mock-connection-cycle").exists()
         # The preview belongs to the WPF host, even if the first client ended.
         with MCP(exe, ipc, env) as mcp:
             key = submit(mcp, **one)

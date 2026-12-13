@@ -118,6 +118,14 @@
 - **复用**　[RunProgress.Observe](maa-arknights-assistant/cli/RunProgress.cs) 及[独立示例](tests/standalone/Program.cs)按 CC0 提供。接入 AA# 的映射见 [RunReport.cs](maa-arknights-assistant/cli/RunReport.cs)，不依赖猜测原生任务的启动来源。
 - **下一步**　继续核对人工介入或定时执行后的交接体验，尤其是客户端重连时对历史与当前任务的解释。
 
+### 第 15 轮 · 发现两次查询之间跑完的 MAA 队列
+
+- **问题**　用户核对计划时，定时或手动作业可能已经执行完毕。两次查询都显示空闲，设置和 AA# 的任务编号也未变化，旧预览仍能进入授权检查。
+- **改进**　接入 MAA 6.23.3 的[运行状态事件](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/src/MaaWpfGui/States/RunningState.cs#L287-L332)。在进程内记录队列开始次数。MCP、页面保护运行及接续剩余配置都复核预览后的变化。接入情况见 `review.native_run_tracking`。
+- **验证**　[模拟 WPF 宿主](tests/windows/check_maa_host.py)在两次空闲查询之间完成一轮模拟任务，旧请求返回 `PLAN_CHANGED`。单独连接检查不使预览失效。[模拟任务](tests/windows/check_plan.py)还检查保护运行及中断接续。官方程序仅检查能否订阅事件、预览和取消，不运行日常。
+- **复用**　[ReviewedPlan.cs](maa-arknights-assistant/cli/ReviewedPlan.cs) 的检查逻辑和增补的测试按 CC0 提供或可选 CC0。直接绑定 MAA 内部事件的 [MaaGuiAdapter.cs](maa-arknights-assistant/bridge/windows/MaaGuiAdapter.cs) 按原有 AGPL-3.0-only 分发。
+- **下一步**　结合实际使用反馈检查已完成任务的摘要，继续区分能验证的完成情况与未知消耗。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

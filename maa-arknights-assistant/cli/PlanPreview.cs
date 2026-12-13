@@ -84,6 +84,7 @@ internal static partial class Cli
         }
         var summary=new Obj {
             ["state"]=busy || blocked>0 ? "blocked" : approval>0 ? "needs_approval" : scope=="all" ? "scan_pending" : "ready",
+            ["native_run_tracking"]=Flag(gui,"native_run_tracking"),
             ["busy"]=busy, ["blocked_count"]=blocked, ["approval_count"]=approval,
             ["preserve_inventory"]=Flag(request,"preserve_inventory"), ["items"]=items
         };
