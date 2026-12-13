@@ -69,6 +69,10 @@ if (!$schema.ok -or $schema.tool.name -cne 'maa_start' -or $schema.arguments_fro
     $schema.tool.inputSchema.required -cnotcontains 'plan_id' -or $schema.examples) {
     throw 'The installed guide could not read the live MCP schema offline.'
 }
+$checked = Invoke-GuideCase "'maa_catalog' '{`"tool`":`"maa_status`",`"arguments`":{`"view`":`"brief`"}}'"
+if (!$checked.ok -or !$checked.valid -or $checked.submitted -ne $false -or $checked.checked -ne 'inputSchema') {
+    throw 'Validating an input offline must never submit it.'
+}
 $recent = Invoke-GuideCase "'maa_status' '{`"view`":`"recent`"}'"
 if (!$recent.ok -or $recent.view -ne 'recent' -or $recent.confirmed -ne 0 -or
     $recent.aa_confirmed -ne 0 -or $recent.timer_confirmed -ne 0) {

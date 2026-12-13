@@ -518,6 +518,14 @@
 - **复用**　第 19 个独立模块 [ToolArguments.cs](maa-arknights-assistant/cli/ToolArguments.cs) 及[用例](tests/standalone/README.md)采用 CC0，依赖 .NET 基础库。只检查已支持的参数格式。合并程序及 MAA 适配层保留原有许可。
 - **下一步**　让宿主在不联系 MAA 的情况下，把拟调用的参数与同一套工具定义对照。
 
+### 第 65 轮 · 接入新宿主时可以只检查参数
+
+- **问题**　客户端刚接入时，测试格式不应该真的触发安装、停止任务或提交一份日常。
+- **改进**　`maa_catalog` 同时收到 `tool` 和 `arguments` 时只核对本版的 `inputSchema`。成功和失败都返回 `submitted=false`。不接触执行逻辑，不回显参数，不替代玩家确认或实际预览。
+- **验证**　[独立客户端](tests/windows/check_cli_mcp.py)在未启动 MAA 的目录里检查七种模拟请求。九组格式错误与实际调用前的检查一致，没有工作流、请求文件或取消标记。安装后的[技能模板](tests/windows/check_skill_client.ps1)也覆盖此入口。
+- **复用**　[Mcp.cs](maa-arknights-assistant/cli/Mcp.cs) 与 [McpTools.json](maa-arknights-assistant/cli/McpTools.json) 可按 CC0 复用。独立检查可直接使用 [ToolArguments.cs](maa-arknights-assistant/cli/ToolArguments.cs)。桥接和合并程序继续按 AGPL 分发。
+- **下一步**　用隔离安装和用户授权的实际客户端反馈检查接续轮换与参数提示，优先解决仍需玩家手工解释的步骤。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

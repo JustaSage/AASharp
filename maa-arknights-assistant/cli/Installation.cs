@@ -119,6 +119,7 @@ internal static partial class Cli
             if (text == Guide.Value) return "matched";
             return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text))) switch
             {
+                "b888e0d9c789f629122242a4992f6c28d04880c838dbd9c299485965757419fc" or // 97a9d4f
                 "4d41a1dc58a8d54ca6d6799b58c5e0659b0442b0e816392e97ef537b10db3fe4" or // f07f0ba
                 "1db6022991099a61019f9cb1daafd52ff5b609e0767ea13a51974c232c9376a8" or // cda64d2
                 "9ed84dedb491cc4f2d52f4094ca0ac147821be66da31e3dcb1ae4862af8ebdd8" or // 7049b9f

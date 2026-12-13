@@ -6,8 +6,6 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 
 宿主没有完整显示工具参数时，开发版 preview.10 可直接用 `maa_catalog {}` 读 `mcp_tools`，再传 `{"tool":"maa_plan"}` 查询本版定义。`tool.inputSchema` 与 `tools/list` 一致，`examples` 是参数示例，查询不执行示例或打开 MAA。`maa_start`、`maa_stop` 返回 `arguments_from`，需使用指定来源的真实回执。未知名称返回 `UNKNOWN_TOOL` 和可选工具列表。
 
-工具参数不符合已公布的格式时，`INVALID_ARGUMENT` 和 `submitted=false` 表示这次调用未交给目标工具。`argument_error.path` 是字段位置，数组下标从 0 开始。例如 `$.profiles[1]` 是第二个配置名。`rule` 说明违反的限制，`expected` 给出可选值、类型或边界。无法识别的字段只列允许的字段名。把 `lookup` 作为 `maa_catalog` 的参数即可查看本版定义。格式检查不能代替预览、授权或回执核对。
-
 安装器会为已检测到的豆包添加技能。宿主缺少原生连接器且已获准运行本机 PowerShell 时，按[技能里的完整调用模板](../SKILL.md#没有原生-mcp-连接器时)操作。模板默认查询 `maa_desktop_status`，预览全部账号时只将末行替换为 `} 'maa_plan' '{"scope":"all"}'`。`aa# call` 使用同一套 MCP 工具，输出 JSON，不向宿主注册服务。遇到权限拒绝时停止。
 
 开发版模板为本机进程的启动预留 30 秒，启动完成后才向标准输入写入 JSON。这段时间不包括工具执行或游戏任务。失败时按阶段给玩家说明情况。
@@ -95,6 +93,20 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 更新或回退后，旧的 MCP 进程可能还在运行，第三方宿主也可能保留原命令。支持检查的客户端会在调用时返回 `MCP_CLIENT_CHANGED` 和 `refresh_mcp`。从当前 MAA 的「AA#」页复制配置，替换宿主中的 `maa-gui` 项并重新连接。AA# 不会替你改写其他应用的设置。尚在使用 preview.9 或更早的入口时，旧客户端没有这项提示，升级后请主动重新导入。
 
 若 `maa_desktop_status.readiness.code` 为 `BRIDGE_UPDATE_REQUIRED`，请等待任务完成，退出 MAA 并从 AA# 重开。恢复连接后先查 `maa_status`，确认上一条任务是否提交过。
+
+## 只检查参数格式
+
+接入新宿主时，可用 `maa_catalog` 检查一份准备发送的参数，无需启动 MAA。向它传入下面的对象即可。
+
+```json
+{"tool":"maa_status","arguments":{"view":"brief"}}
+```
+
+返回 `checked=inputSchema`、`valid=true` 和 `submitted=false` 时，表示格式符合工具定义。AA# 没有执行 `maa_status`。若只要看定义和示例，省略 `arguments`。无需在每次调用前检查。
+
+如果把 `brief` 写成不支持的值，`argument_error.path` 会指出 `$.view`，`rule=enum` 表示要从 `expected` 给出的范围中选择。`$.profiles[1]` 表示第二个配置名，数组下标从 0 开始。无法识别的字段只列允许的名称。`INVALID_ARGUMENT` 和 `submitted=false` 表示本次请求未交给目标工具，按 `lookup` 查询定义即可。
+
+这里只检查类型、必填字段、数组、枚举、编号格式和数值范围等已声明的限制。它不检查实际配置、参数间的业务约束、资源权限、预览有效期或用户同意。`valid=true` 不能代替授权或运行前的预览。若此前已经提交过任务，仍须核对那次提交的状态。
 
 ## 只查任务进度
 

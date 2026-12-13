@@ -12,6 +12,7 @@ AA# 负责启动 MAA、选择设备、识别游戏画面和执行任务。只调
 仅支持 Windows x64 和 ARM64，其他系统说明暂不支持并停止。未安装时按 https://init.aasharp.io 的当前说明安装。已有安装也可按同一说明继续。无需 Git、Python、.NET SDK 或用户另装 MAA。
 
 - 优先调用宿主的 `maa_*` 工具。看不到参数时用 `maa_catalog {"tool":"maa_plan"}` 查询本版定义，换成需要的工具全名即可。忘记工具名时用 `maa_catalog {}`。不要猜参数。仅在没有原生连接器时参阅末尾的本机模板。
+- 需要核对格式时用 `maa_catalog {"tool":"maa_status","arguments":{"view":"brief"}}` 这类只读检查，按需要替换工具名和参数。`valid=true` 只说明符合本版格式，未执行、未核对授权或设备。`INVALID_ARGUMENT` 且 `submitted=false` 时看 `argument_error`，可用 `lookup` 查定义。
 - 收到 `MCP_CLIENT_CHANGED`，请玩家在 MAA 的「AA#」页重新复制配置、替换 `maa-gui` 并重连。先查 `maa_status`，勿重复原请求。
 - `PERMISSION_DENIED` 或 `next_action=review_host_policy` 时说明被拒绝的 `stage` 并停止，不重装、不换通道。权限恢复后只读核对。`installed=true` 只确认已安装，`installed=null` 表示未知。
 

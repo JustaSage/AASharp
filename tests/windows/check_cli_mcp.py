@@ -166,6 +166,7 @@ def check(exe, root):
             elif name == "maa_catalog":
                 native=contract(tools[name])
                 assert native["inputSchema"]["properties"].pop("tool")=={"type":"string"}
+                assert native["inputSchema"]["properties"].pop("arguments")=={"type":"object"}
                 assert native==contract(spec)
                 assert "mcp_tools" in tools[name]["description"]
             elif name == "maa_wait_event":
@@ -222,6 +223,27 @@ def check(exe, root):
         assert not (root/"workflow.json").exists() and not (root/"bootstrap-v1.json").exists()
         assert not list(root.glob("request-*.json"))
         print("Local catalog matched all tool schemas. No target invoked, no fake approvals or plan IDs.")
+        def check_shape(name,args):
+            reply=once("call","maa_catalog","-",payload=json.dumps(dict(tool=name,arguments=args)).encode())
+            assert reply["checked"]=="inputSchema" and reply["submitted"] is False and reply["tool_name"]==name
+            assert reply["ok"]==reply["valid"] and "private" not in json.dumps(reply)
+            assert "arguments" not in reply and "start_request" not in reply and "plan_id" not in reply.get("message","")
+            return reply
+        for name,params in (
+                ("maa_plan",dict(scope="profiles",profiles=["private-A","private-B"])),
+                ("maa_start",dict(plan_id="private-not-a-real-plan")),
+                ("maa_setup",dict(account="private-label")),
+                ("maa_confirm_agreement",dict(accept=True)),
+                ("maa_configure",dict(changes={"private-setting":True})),
+                ("maa_stop",{}),("maa_shutdown",dict(pid=1))):
+            assert check_shape(name,params)["valid"]
+        missing=once("call","maa_catalog","-",payload=b'{"arguments":{"accept":true}}')
+        assert missing["code"]=="TOOL_REQUIRED" and not missing["submitted"]
+        c.call(812,"catalog",tool="maa_status",arguments=dict(view="brief"))
+        assert c.receive(812)["result"]["structuredContent"]["valid"]
+        assert not (root/"workflow.json").exists() and not (root/"bootstrap-v1.json").exists()
+        assert not list(root.glob("request-*.json")) and not list(root.glob("cancel-*"))
+        print("Catalog validation never dispatched a tool or checked the state of a real plan.")
         for target,values,path,rule in (
                 ("maa_plan",dict(allow=["medicine","private-value"]),"$.allow[1]","enum"),
                 ("maa_plan",dict(profiles=["private-value","private-value"]),"$.profiles[1]","uniqueItems"),
@@ -236,6 +258,8 @@ def check(exe, root):
             assert invalid["code"]=="INVALID_ARGUMENT" and invalid["submitted"] is False and invalid["retryable"] is False, target
             assert invalid["lookup"]==dict(tool=target) and "private" not in json.dumps(invalid)
             assert invalid["argument_error"]["path"]==path and invalid["argument_error"]["rule"]==rule
+            shape=check_shape(target,values)
+            assert not shape["valid"] and shape["argument_error"]==invalid["argument_error"]
             if target=="maa_status":
                 assert invalid["argument_error"]["expected"]==tools[target]["inputSchema"]["properties"]["view"]["enum"]
         assert not (root/"workflow.json").exists() and not list(root.glob("request-*.json"))

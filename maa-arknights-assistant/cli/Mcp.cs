@@ -36,6 +36,12 @@ internal static partial class Cli
             Arr Names() => new(tools.OfType<Obj>().Select(row=>row["name"]!.DeepClone()).ToArray());
             if (!args.ContainsKey("tool"))
             {
+                if (args.ContainsKey("arguments"))
+                {
+                    var missing=Problem("TOOL_REQUIRED","检查参数时请用 tool 指定 MCP 工具全名。","catalog");
+                    missing["submitted"]=false;
+                    return missing;
+                }
                 var list=Catalog(); // Keep fields used by earlier desktop clients.
                 list["version"]=BuildVersion;
                 list["mcp_tools"]=Names();
@@ -50,6 +56,20 @@ internal static partial class Cli
                 error["mcp_tools"]=Names();
                 error["submitted"]=false;
                 return error;
+            }
+            if (args["arguments"] is Obj candidate)
+            {
+                // Check only the public input shape. No runtime preparation,
+                // lookup of a plan/receipt, generated approvals or forwarding.
+                var error=ArgumentProblem(descriptor,candidate);
+                var answer=error ?? new Obj { ["ok"]=true,
+                    ["message"]="参数格式符合本版定义。未执行工具，未核对当前配置、预览或授权。" };
+                answer["version"]=BuildVersion;
+                answer["tool_name"]=name;
+                answer["checked"]="inputSchema";
+                answer["valid"]=error==null;
+                answer["submitted"]=false;
+                return answer;
             }
             var result=new Obj { ["ok"]=true,["version"]=BuildVersion,["tool"]=descriptor.DeepClone() };
             Arr? examples=name switch {
