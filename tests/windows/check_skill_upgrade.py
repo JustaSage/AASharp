@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -105,6 +106,12 @@ def check(old, new):
         workbuddy.write_bytes(old_bytes)
         assert upgrade()["updated"] == 3
         assert all(file.read_bytes() == current for file in files)
+        pwsh = shutil.which("pwsh")
+        if not pwsh:
+            raise RuntimeError("PowerShell 7 is needed for the installed guide test")
+        subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-File",
+                        str(Path(__file__).resolve().with_name("check_skill_client.ps1")),
+                        "-FixtureGuide", str(doubao)], cwd=root, env=env, check=True, timeout=120)
         new_edit = current + b"custom text after upgrade"
         doubao.write_bytes(new_edit)
         report = rollback()

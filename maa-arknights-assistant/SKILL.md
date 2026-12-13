@@ -13,24 +13,34 @@ AA# 负责启动 MAA、选择设备、识别游戏画面和执行任务。只调
 
 收到 `PERMISSION_DENIED` 或 `next_action=review_host_policy` 时，按 `stage` 告知玩家在哪一步被拒绝并停止。`installed=true` 只确认 AA# 已安装，`installed=null` 代表未知。不要重装或换通道。玩家处理权限后先只读核对进度。
 
-优先使用当前宿主提供的 `maa_*` 工具。Windows 已安装 AA#，但宿主没有原生 MCP 连接器时，可在已获准的本机 PowerShell 中通过 AA# 自带的 MCP 客户端调用同名工具。直接使用下面的模板，每次只替换最后一行的工具名和 JSON 参数。无需手写 JSON-RPC。此方式不代表宿主已注册连接器。权限被拒绝后停止，不切换通道重试。
+优先使用当前宿主提供的 `maa_*` 工具。Windows 已安装 AA#，但宿主没有原生 MCP 连接器时，可在已获准的本机 PowerShell 中通过 AA# 自带的 MCP 客户端调用同名工具。整段使用下面的模板，只替换最后一行的工具名和 JSON 参数，保留行首的 `}`。JSON 文本内若有英文单引号，写成两个连续的英文单引号。无需手写 JSON-RPC。此方式不代表宿主已注册连接器。权限被拒绝后停止，不切换通道重试。
 
 ```powershell
-$ErrorActionPreference = 'Stop'
-$OutputEncoding = [Text.UTF8Encoding]::new($false)
-$root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\AASharp'
-$app = Get-Content -LiteralPath "$root\current.json" -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($app.sha256 -notmatch '^[a-f0-9]{64}$') { throw 'Invalid AA# installation' }
-$exe = Join-Path $root "versions\$($app.sha256)\aa#.exe"
-if ($app.path -ne $exe) { throw 'Invalid AA# path' }
-$sha = [Security.Cryptography.SHA256]::Create()
-try { $hash = [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($exe))).Replace('-', '') }
-finally { $sha.Dispose() }
-if ($hash -ne $app.sha256) { throw 'Invalid AA# installation' }
-'{}' | & $exe call maa_desktop_status -
+& {
+    param([string]$Tool, [string]$Payload)
+    $ErrorActionPreference = 'Stop'
+    $PSNativeCommandUseErrorActionPreference = $false
+    $OutputEncoding = [Text.UTF8Encoding]::new($false)
+    $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\AASharp'
+    $app = Get-Content -LiteralPath "$root\current.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($app.sha256 -isnot [string] -or $app.sha256 -notmatch '\A[a-f0-9]{64}\z') { throw 'Invalid AA# installation' }
+    $exe = Join-Path $root "versions\$($app.sha256)\aa#.exe"
+    if ($app.path -isnot [string] -or $app.path -ne $exe) { throw 'Invalid AA# path' }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [IO.File]::OpenRead($exe)
+        try { $hash = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') }
+        finally { $stream.Dispose() }
+    } finally { $sha.Dispose() }
+    if ($hash -ne $app.sha256) { throw 'Invalid AA# installation' }
+    $Payload | & $exe call $Tool -
+} 'maa_desktop_status' '{}'
+```
+
+工具返回失败时也要读取 JSON 里的 `code` 和 `next_action`，不要直接重复提交。
+
 - preview.10 起优先看 `maa_desktop_status.readiness`。`ok=true` 仅表示宿主在线，`ready=true` 且 `code=VERIFIED` 对应上次通过验收。`PREPARING` 时等待，`RECEIPT_UNKNOWN` 时先核对现场。需要重新核对当前游戏画面时用 `maa_verify`。
 - `skill_sync` 描述刚才同步的说明，`guide_health` 只反映当前登记的说明文件。`review` 时保留用户修改，按当前 MCP 工具定义核对参数。缺少说明不等于游戏未安装，不要因此重装或重复启动任务。
-```
 
 仅支持 Windows x64 和 ARM64。其他系统直接说明暂不支持并停止。未安装时只按 https://init.aasharp.io 的当前说明运行安装命令，已有安装也可以用同一条命令继续。无需 Git、Python、.NET SDK 或用户另装 MAA。
 

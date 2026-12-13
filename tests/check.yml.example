@@ -19,6 +19,7 @@ jobs:
       - name: Check installer timeouts and uncertain receipts without installing
         shell: pwsh
         run: |
+          ./tests/windows/check_skill_client.ps1
           ./tests/windows/check_bootstrap_process.ps1
           python -B tests/windows/check_bootstrap_eof.py
       - uses: actions/setup-dotnet@v4

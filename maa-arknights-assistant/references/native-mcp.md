@@ -4,7 +4,9 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 
 从开始菜单打开 AA# 或双击上述 MAA.exe。在 MAA「设置」右侧的 **AA#** 页检查「允许本机助手通过 MCP 控制 MAA」，关闭后重启 MAA 也会保留选择。点击「复制接入配置」，按宿主格式导入。模型通过 MCP 使用工具，无需查找程序路径、指定安装包或运行 shell 命令。
 
-在 Windows 上，安装器会为已检测到的豆包添加技能。缺少原生连接器时，可用 `aa# call maa_setup` 和 `aa# call maa_desktop_status` 通过相同的 MCP 工具接口准备环境，无需手写 JSON-RPC。这种用法不向宿主注册服务。带参数时可用 `'{"scope":"all"}' | & $exe call maa_plan -`，输出始终为 JSON。`maa_plan` 不会扫描账号。双号日常在 `maa_start` 后扫描并逐号唤醒，可用 `expected_accounts` 限定名单。`preserve_inventory=true` 会跳过可能消耗库存交付订单的基建任务。提交后用 `maa_status {}` 核对 `workflow.id` 和每个序号的 `receipts`，不要向 `maa_status` 传入 ID。
+安装器会为已检测到的豆包添加技能。宿主缺少原生连接器且已获准运行本机 PowerShell 时，按[技能里的完整调用模板](../SKILL.md#连接)操作。模板默认查询 `maa_desktop_status`，预览全部账号时只将末行替换为 `} 'maa_plan' '{"scope":"all"}'`。`aa# call` 使用同一套 MCP 工具，输出 JSON，不向宿主注册服务。遇到权限拒绝时停止。
+
+`maa_plan` 不会扫描账号。双号日常在 `maa_start` 后扫描并逐号唤醒，可用 `expected_accounts` 限定名单。`preserve_inventory=true` 会跳过可能消耗库存交付订单的基建任务。提交后用 `maa_status {}` 核对 `workflow.id` 和每个序号的 `receipts`，不要向 `maa_status` 传入 ID。
 
 开发版 preview.10 的 `maa_start` 要求提供本次预览的编号。确认后直接把 `maa_plan` 返回的 `start_request` 作为参数，另加本次明确获准的 `allow`。两次调用可以来自不同客户端，需连接同一 MAA 宿主。缺少编号、设置变化、重复提交及回执不明的处理见[按确认过的计划启动](tasks.md#按确认过的计划启动)。
 
