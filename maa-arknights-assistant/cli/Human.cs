@@ -90,7 +90,7 @@ internal static partial class Cli
             "MUMU_DOWNLOAD_FAILED" or "MUMU_SIGNATURE_INVALID"=>"Could not verify the MuMu installer. Check the official download.",
             "MUMU_PLATFORM_UNVERIFIED"=>"Install a compatible emulator for this Windows device first.",
             "GAME_DOWNLOAD_FAILED"=>"Could not download Arknights. Check the official download and retry.",
-            "MAA_GUIDE_UNVERIFIED" or "VERIFICATION_INCOMPLETE"=>"Check the AA# tab and the Arknights home screen.",
+            "MAA_GUIDE_UNVERIFIED"=>"Check the AA# tab and the Arknights home screen.",
             "SETUP_INTERRUPTED"=>"Run the installation command again to continue.",
             "MAA_INSTALL_BUSY"=>"AA# is already setting up MAA. Wait for setup to finish.",
             "MAA_INVALID_PACKAGE"=>"The MAA package could not be verified. Use the original supported ZIP.",
@@ -102,6 +102,8 @@ internal static partial class Cli
             "BUSY"=>"A task is in progress. Run aa# status to check it.",
             "MCP_DISABLED"=>"Enable local MCP control in AA#.",
             "DESKTOP_REQUIRED"=>"Open AA# from the Start menu.",
+            "RECEIPT_UNKNOWN" when action is "bootstrap" or "desktop-status" or "setup"=>
+                "Setup may still be running. Check aa# desktop-status. Do not submit it again.",
             "RECEIPT_UNKNOWN"=>"The request may have been accepted. Check aa# status before retrying.",
             "TIMEOUT" or "COMMAND_TIMEOUT"=>"Timed out. Check status before trying again.",
             "CANCELLED"=>"Cancelled.",
@@ -120,7 +122,10 @@ internal static partial class Cli
             "CAPTURE_NOT_CONNECTED" or "ADB_UNVERIFIED"=>"MAA is disconnected from the emulator. Check the device in AA#.",
             "MUMU_CAPTURE_UNVERIFIED"=>"Check MuMu capture settings in MAA.",
             "SCREEN_UNVERIFIED"=>"Open the Arknights home screen and try again.",
-            "BRIDGE_UPDATE_REQUIRED"=>"Exit MAA when idle.",
+            "BRIDGE_UPDATE_REQUIRED"=>"Exit MAA when idle, then reopen it with aa#.",
+            "BRIDGE_INCOMPLETE" when Str(r,"next_action")=="check_status"=>"Wait for the AA# tab to load, then check aa# desktop-status.",
+            "VERIFICATION_INCOMPLETE"=>"Check the AA# tab and the game home screen, then run aa# verify.",
+            "MAA_AGREEMENT_DECLINED"=>"Setup stopped. Review the MAA agreement in the app to continue.",
             "BRIDGE_INCOMPLETE" or "VERSION_CONFLICT"=>"Reopen MAA from the installed AA# app.",
             "MAA_NOT_REGISTERED" or "MAA_MISSING" or "NO_CHECKPOINT"=>"Run aa# setup to get started.",
             "GUI_BUSY" or "BINARY_BUSY"=>"MAA is busy. Wait for it to finish.",
@@ -167,6 +172,13 @@ internal static partial class Cli
 
     static string Human(string action,Obj r)
     {
+        if (action=="desktop-status" && r["readiness"] is Obj check)
+        {
+            if (Flag(check,"ready")) return "MAA is open. The last check confirmed the Arknights home screen.";
+            if (Str(check,"state")=="preparing") return "Setup in progress. Check aa# desktop-status later.";
+            if (Str(check,"code")=="INSTALLED") return "AA# is open in MAA. Run aa# setup to check the game.";
+            return HumanFailure(action,check);
+        }
         if (action=="plan" && r["review"] is Obj) return ReviewText(r,false);
         if (action=="status" && !Flag(r,"ok") && r["workflow"]?["progress"] is Obj progress)
             return HumanFailure(action,r)+"\n"+ProgressText(progress,false);

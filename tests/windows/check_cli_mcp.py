@@ -150,6 +150,10 @@ def check(exe, root):
             assert proc.returncode == (0 if value.get("ok", True) else 1), value
             return value
         assert once("call", "maa_catalog")["ok"]
+        offline = once("call", "maa_desktop_status")
+        assert offline["code"] == "DESKTOP_REQUIRED" and not offline["readiness"]["ready"]
+        assert offline["readiness"]["next_action"] == "open_desktop"
+        assert not (root / "bootstrap-v1.json").exists()
         assert once("call", "maa_docs", "-", payload='{"query":"应用保活"}'.encode())["hits"]
         assert not once("call", "maa_start", '{"scope":"everything"}')["ok"]
         assert not once("call", "maa_setup", '{"account":true}')["ok"]

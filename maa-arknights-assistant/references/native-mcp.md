@@ -38,3 +38,18 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 从 Python 版 `mcp_server.py` 或旧版命令迁移时，先备份宿主配置，再替换同一个 `maa-gui` 条目，只保留一套同名工具。保留其他 MCP 服务和原有 MAA 文件。
 
 `maa_schedule {}` 读取原生定时，不会更改计划。检查自动加载时，用 `maa_desktop_status {}` 确认 `host=MAA`、`private_maa=true`、`auto_load=true`、`tab_ready=true` 和 `authorized=true`。
+
+## 查看安装进度
+
+开发版 preview.10 在 `maa_desktop_status` 中增加 `readiness`，直接运行 `aa# desktop-status` 会显示对应的英文摘要。查询不会启动 MAA、触发环境准备或运行日常。若调用宿主尚未就绪，旧接口仍可能返回 `ok=false`，请同时检查 `readiness.next_action`。
+
+| 结果 | 下一步 |
+| --- | --- |
+| `PREPARING` | 只查进度。首次安装期间，MAA 还没有打开也可能处于这个阶段。 |
+| `RECEIPT_UNKNOWN` | 上次请求可能已被接受，先看 MAA。不要重复提交。 |
+| `DESKTOP_REQUIRED` | 打开已安装的 AA#。关闭 MAA 后不沿用上次的成功结果。 |
+| `INSTALLED` | AA# 已加载，尚未验收游戏环境。按需使用 `maa_setup`。 |
+| `MCP_DISABLED` | 请用户在 AA# 页检查本机控制授权。 |
+| `VERIFIED` 且 `ready=true` | 当前宿主上次验收通过。`verified_at` 是 UTC Unix 毫秒时间戳。要确认现在的游戏画面，另行使用 `maa_verify`。 |
+
+顶层 `ok` 描述能否联系宿主。`readiness` 汇总该版本安装脚本的回执和当前宿主的进度。若单独进行的最后一次验收失败，该失败优先于同一请求早先的成功。收到新请求的结果后会更新显示。状态查询不会替玩家接受协议。

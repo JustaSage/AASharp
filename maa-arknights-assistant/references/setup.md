@@ -10,6 +10,8 @@
 - `RECEIPT_UNKNOWN` 表示没有拿到可靠的安装、升级或环境准备回执。原请求可能还在运行。先查看 Windows 提示，再用 `-Status -Json` 核对。不要自动重复提交。安装状态未知时 `installed` 为 `null`，只读查询也可能暂时看不到新版本。
 - `PERMISSION_DENIED` 表示当前用户或宿主不允许操作。停止并告知用户。
 
+支持 MCP 的助手可直接查询 `maa_desktop_status` 的[安装进度](native-mcp.md#查看安装进度)。普通用户在终端使用 `aa# desktop-status`。关闭 MAA 后请从开始菜单重新打开 AA#，不必因没有活动窗口而重装。
+
 ## Windows 桌面版
 
 Windows AA# 使用独立的官方 MAA 安装。按[Windows 安装指南](../../INSTALL.md)核对本次版本，从开始菜单启动 **AA#**，再按[原生 MCP 接入说明](native-mcp.md)连接宿主。运行安装包、CLI 和 MCP 都不需要 Python，也无需手工构建或更换 DLL。

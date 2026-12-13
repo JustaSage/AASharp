@@ -24,7 +24,14 @@ internal static partial class Cli
     static volatile bool AllowMcp=false;
     static Action? ShowDesktop=null;
     static readonly object OperationGate=new();
-    static Obj? SetupStatus;
+    static long setupChangedAt;
+    static Obj? setupStatus;
+    // All writers run under OperationGate, including first-run guide events.
+    static Obj? SetupStatus
+    {
+        get => setupStatus;
+        set { setupStatus=value; setupChangedAt=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); }
+    }
     static bool SettingUp => Str(SetupStatus,"state")=="preparing";
 
     static void RunOwnedJob(string id) => _=Task.Run(() => {
@@ -99,9 +106,34 @@ internal static partial class Cli
                     "screen","capture","account_count","wake","mode","client","provider","index","live_bridge"})
                     if (SetupStatus.ContainsKey(k)) brief[k]=SetupStatus[k]?.DeepClone();
                 result["setup"]=brief;
+                result["setup_changed_at"]=setupChangedAt;
             }
         }
         return result;
+    }
+
+    static Obj ObserveDesktop(Obj args)
+    {
+        var status=DesktopRequest("desktop-status",args);
+#if MAA_HOST
+        return status;
+#else
+        return DesktopReadiness(status);
+#endif
+    }
+
+    static void RecordVerification(Obj? before,Obj result)
+    {
+        lock(OperationGate)
+        {
+            // An explicit check can supersede an older observation, never a
+            // newer setup or an agreement waiting for the user's decision.
+            if (!ReferenceEquals(before,SetupStatus) || SettingUp ||
+                Str(before,"code") is "MAA_AGREEMENT_REQUIRED" or "MAA_AGREEMENT_DECLINED") return;
+            var latest=result.DeepClone().AsObject();
+            latest["id"]=Guid.NewGuid().ToString("N");
+            SetupStatus=latest;
+        }
     }
 
     static Obj InvokeModel(string action,Obj p)
@@ -126,7 +158,8 @@ internal static partial class Cli
     {
         if (action is "setup" or "start" or "connect" or "repair" or "configure" or "accounts" or "plan" or "profiles")
             return CallHost(action,p,true);
-        if (action is "desktop-status" or "verify" or "confirm_agreement") return DesktopRequest(action,p);
+        if (action=="desktop-status") return ObserveDesktop(p);
+        if (action is "verify" or "confirm_agreement") return DesktopRequest(action,p);
         // These operations observe the MAA instance that owns the job. The MCP
         // client must not need write access to the host's file mailbox for a read.
         if (action is "settings" or "schedule" or "status" or "doctor" or "diagnose" or "updates" or
@@ -210,7 +243,17 @@ internal static partial class Cli
             case "settings": case "schedule": case "doctor": case "diagnose": case "updates": return Invoke(action,p);
             case "capture": case "capture_test": case "screenshot": break;
             case "setup": SetupOptions(p); return QueueSetup(p);
-            case "verify": Options(p,"host"); break;
+            case "verify":
+                Options(p,"host");
+                Obj? before;
+                lock(OperationGate)
+                {
+                    if (SettingUp) return Problem("BUSY","正在准备环境，请稍后查询状态。");
+                    before=SetupStatus;
+                }
+                var verified=Invoke(action,p);
+                RecordVerification(before,verified);
+                return verified;
             case "connect": Options(p,"client","index"); break;
             case "start": case "configure": case "accounts": case "repair": case "plan": case "profiles": case "stop": break;
             default: return Problem("UNKNOWN_ACTION","不支持此操作");

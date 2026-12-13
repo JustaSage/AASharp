@@ -38,6 +38,14 @@
 - **复用**　[RunProgress.cs](maa-arknights-assistant/cli/RunProgress.cs) 只处理顺序批次、操作和回执，独立按 CC0 提供，见[无依赖示例](tests/standalone/README.md)。工作流映射和 MAA 操作分别保留在 `RunReport.cs` 与 `RemainingProfiles.cs` 中。
 - **下一步**　减少模型在读取安装及执行状态时需要猜测的信息，尤其是进程启动受阻、宿主重启及旧版客户端混用。
 
+### 第 5 轮 · 分清宿主在线和验收通过
+
+- **问题**　旧失败回执没有请求 ID 时，即使后来已在 MAA 内通过验收，脚本也可能一直要求安装 MuMu。MAA 正常关闭后，旧提示还可能建议重装。
+- **改进**　安装脚本和 `maa_desktop_status.readiness` 共同判断结果。用请求 ID 和更新时间核对顺序，保留同一请求最后一次验收的失败。关闭宿主后不沿用过去的成功记录。`aa# desktop-status` 显示下一步，见[进度说明](maa-arknights-assistant/references/native-mcp.md#查看安装进度)。
+- **验证**　[安装进度用例](tests/windows/cli-flow/BootstrapCases.cs)在旧逻辑上复现了 `VERIFIED` 被 `MUMU_SETUP_REQUIRED` 覆盖。修复后通过，另覆盖启动期间查询、旧 ID、版本混用、未授权、迟到的回执和无有效画面。没有启动游戏或重装用户的 AA#。
+- **复用**　[Bootstrap.cs](maa-arknights-assistant/cli/Bootstrap.cs) 中的 `ResolveBootstrap` 和本轮测试为 CC0。它们使用 AA# 的 JSON 约定和公共辅助函数，需配合 CLI 源码。宿主适配与合并发行物的许可不变。
+- **下一步**　让普通用户在 AA# 里直接核对并继续剩余配置，不用复制 JSON 或重开助手对话。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

@@ -34,8 +34,9 @@ internal static partial class Cli
     static Obj Preparing(string stage)=>new() { ["ok"]=true,["code"]="PREPARING",["state"]="preparing",
         ["stage"]=stage,["next_action"]="check_status" };
 
-    static Obj BootstrapStatus()
+    static Obj BootstrapStatus(Obj? desktop=null)
     {
+        if (Str(desktop,"code")=="PERMISSION_DENIED") return SetupBrief(desktop!);
         var saved=ReadObject(BootstrapRecord,32768);
         // The host can still be displaying the previous receipt while a new
         // installation is preparing MAA or performing the final verification.
@@ -44,16 +45,72 @@ internal static partial class Cli
             current.Dispose();
             return SetupBrief(Preparing(Str(saved,"stage","maa")));
         }
-        var status=DesktopRequest("desktop-status",new());
-        var live=Flag(status,"ok") && Str(status,"version")==BuildVersion ? status["setup"] as Obj : null;
-        if (live!=null && Str(live,"state")=="preparing") return SetupBrief(live,status);
-        if (saved!=null && Str(saved,"version")==BuildVersion && !Flag(saved,"ok") &&
-            (live==null || Str(saved,"id")=="" || Str(saved,"id")==Str(live,"id")))
-            return SetupBrief(saved,status);
+        return ResolveBootstrap(saved,desktop ?? DesktopRequest("desktop-status",new()));
+    }
+
+    static Obj ResolveBootstrap(Obj? saved,Obj status)
+    {
+        if (Str(saved,"version")!=BuildVersion) saved=null;
+        bool online=Flag(status,"ok");
+        if (!online && Str(status,"code")!="DESKTOP_REQUIRED") return SetupBrief(status);
+        if (online)
+        {
+            if (Str(status,"version")!=BuildVersion || Str(status,"host")!="MAA" ||
+                !Flag(status,"private_maa") || !Flag(status,"auto_load"))
+                return SetupBrief(Problem("BRIDGE_UPDATE_REQUIRED","请等 MAA 空闲后退出，再从 AA# 打开。","desktop","open_desktop",true),status);
+            if (!Flag(status,"tab_ready"))
+                return SetupBrief(Problem("BRIDGE_INCOMPLETE","请等待 MAA 加载 AA# 标签页。","desktop","check_status"),status);
+            if (!Flag(status,"authorized"))
+                return SetupBrief(Problem("MCP_DISABLED","请在 AA# 标签页查看本机控制授权。","desktop","enable_mcp",true),status);
+        }
+        var live=online ? status["setup"] as Obj : null;
+        if (Str(live,"state")=="preparing") return SetupBrief(live!,status);
+
+        // A new operation can start directly in MAA, without going through
+        // this bootstrapper. An older id-less failure must not mask its result.
+        // A failed *final* check of the same ticket still wins over the
+        // original setup success. Never treat a cached success as live proof.
+        if (saved!=null && (!Flag(saved,"ok") || Str(saved,"state")=="preparing"))
+        {
+            bool pending=Str(saved,"state")=="preparing";
+            bool same=Str(saved,"id")!="" && Str(saved,"id")==Str(live,"id");
+            bool newer=Num(status,"setup_changed_at")>Num(saved,"recorded_at");
+            bool final=same && !pending && Str(saved,"code")!="RECEIPT_UNKNOWN";
+            if (live==null || final || (!newer && !(same && pending)))
+            {
+                if (!pending) return SetupBrief(saved,status);
+                return SetupBrief(Problem("RECEIPT_UNKNOWN","上次准备结果尚未确认，请查看 MAA，不要重复提交。","setup","check_status"),status);
+            }
+        }
         if (live!=null) return SetupBrief(live,status);
-        if (Flag(status,"ok") && Str(status,"version")==BuildVersion && Flag(status,"tab_ready") && Flag(status,"auto_load"))
-            return SetupBrief(new Obj { ["ok"]=true,["code"]="INSTALLED",["state"]="installed",["next_action"]="setup" },status);
-        return SetupBrief(Problem("SETUP_INTERRUPTED","当前没有正在准备的 AA#。请重新运行安装命令。","install","resume",true));
+        if (!online) return SetupBrief(status);
+        return SetupBrief(new Obj { ["ok"]=true,["code"]="INSTALLED",["state"]="installed",["next_action"]="setup" },status);
+    }
+
+    static Obj DesktopReadiness(Obj status)
+    {
+        Obj brief;
+        try { brief=BootstrapStatus(status); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or JsonException)
+        {
+            brief=Failure(ex);
+        }
+        var summary=new Obj { ["ready"]=Flag(brief,"ready") };
+        foreach (string key in new[]{"state","code","stage","next_action","requires_user"})
+            if (brief[key]!=null) summary[key]=brief[key]!.DeepClone();
+        if (Flag(brief,"ready") && status["setup_changed_at"]!=null)
+            summary["verified_at"]=status["setup_changed_at"]!.DeepClone();
+        status["readiness"]=summary;
+        if (Str(status,"code")=="DESKTOP_REQUIRED" && Str(summary,"next_action")=="check_status")
+        {
+            // The installer can already be running before the first desktop
+            // connection. Do not give clients contradictory instructions.
+            status["next_action"]="check_status";
+            status["requires_user"]=false;
+            status["message"]=Str(summary,"state")=="preparing"
+                ? "正在准备 MAA，请稍后再查询进度。" : "准备结果尚未确认，请先核对状态。";
+        }
+        return status;
     }
 
     static Obj Bootstrap(string option,string? zip=null)
@@ -69,7 +126,9 @@ internal static partial class Cli
         Obj Save(Obj result,Obj? host=null)
         {
             var brief=SetupBrief(result,host);
-            Atomic(BootstrapRecord,brief);
+            var record=brief.DeepClone().AsObject();
+            record["recorded_at"]=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            Atomic(BootstrapRecord,record);
             return brief;
         }
         try
@@ -114,15 +173,21 @@ internal static partial class Cli
             var result=desktop["setup"] is Obj pending && Str(pending,"state")=="preparing"
                 ? pending : DesktopRequest("setup",input);
             if (option=="--queue" || Str(result,"state")!="preparing") return Save(result,desktop);
-            Save(Preparing("setup"),desktop);
             string ticket=Str(result,"id");
+            var waiting=Preparing("setup");
+            waiting["id"]=ticket;
+            Save(waiting,desktop);
             var clock=Stopwatch.StartNew();
             do
             {
                 Thread.Sleep(1000);
                 desktop=DesktopRequest("desktop-status",new());
                 if (Int(desktop,"pid")!=pid || desktop["setup"] is not Obj next || Str(next,"id")!=ticket)
-                    return Save(Problem("RECEIPT_UNKNOWN","请核对正在执行的安装步骤，未重复提交。","setup","check_status"));
+                {
+                    var lost=Problem("RECEIPT_UNKNOWN","请核对正在执行的安装步骤，未重复提交。","setup","check_status");
+                    lost["id"]=ticket;
+                    return Save(lost);
+                }
                 result=next;
             } while (Str(result,"state")=="preparing" && clock.Elapsed<TimeSpan.FromMinutes(10));
             if (Str(result,"code")!="VERIFIED") return Save(result,desktop);

@@ -33,6 +33,7 @@ internal static class Fixture
         if (args is ["--test-host"]) return Cli.TestHost();
         if (args is ["--test-emulators"]) return Cli.EmulatorCases();
         if (args is ["--test-schedule"]) return Cli.ScheduleCases();
+        if (args is ["--test-bootstrap"]) return Cli.BootstrapCases();
         if (Path.GetFileName(Environment.ProcessPath) != "adb.exe") return Cli.Main(args);
         // The mock device is already connected. Only the exact read-only queries
         // needed by the list scan are supported. No command is forwarded.

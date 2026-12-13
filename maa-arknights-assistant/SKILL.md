@@ -24,6 +24,7 @@ try { $hash = [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes(
 finally { $sha.Dispose() }
 if ($hash -ne $app.sha256) { throw 'Invalid AA# installation' }
 '{}' | & $exe call maa_desktop_status -
+- preview.10 起优先看 `maa_desktop_status.readiness`。`ok=true` 仅表示宿主在线，`ready=true` 且 `code=VERIFIED` 对应上次通过验收。`PREPARING` 时等待，`RECEIPT_UNKNOWN` 时先核对现场。需要重新核对当前游戏画面时用 `maa_verify`。
 ```
 
 仅支持 Windows x64 和 ARM64。其他系统直接说明暂不支持并停止。未安装时只按 https://init.aasharp.io 的当前说明运行安装命令，已有安装也可以用同一条命令继续。无需 Git、Python、.NET SDK 或用户另装 MAA。

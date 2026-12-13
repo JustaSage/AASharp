@@ -47,7 +47,7 @@ internal static partial class Cli
         {
             switch (action)
             {
-                case "desktop-status": Options(p); return DesktopRequest("desktop-status",p);
+                case "desktop-status": Options(p); return ObserveDesktop(p);
                 case "install": Options(p,"host","migrate","upgrade","terminal"); return InstallAssistant(p);
                 case "self-update":
                     Options(p,"apply","rollback","manifest");

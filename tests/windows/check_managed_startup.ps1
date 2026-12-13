@@ -262,7 +262,11 @@ try {
     Start-FixtureClient
     $setup = Invoke-FixtureCli bootstrap --install-only --maa-zip $MaaZip --json
     if (!$setup.tab_ready -or !$setup.auto_load -or $setup.ready -or $setup.code -ne 'INSTALLED') { throw 'Unexpected setup receipt.' }
-    $hostId = (Invoke-FixtureTool maa_desktop_status).pid
+    $loaded = Invoke-FixtureTool maa_desktop_status
+    if (!$loaded.readiness -or $loaded.readiness.ready -or !$loaded.readiness.next_action) {
+        throw 'Loading the host alone must not imply a verified game.'
+    }
+    $hostId = $loaded.pid
     if ((Get-Process -Id $hostId).Path -ne $maa) { throw 'Wrong host.' }
     $check = Find-FixtureControl $hostId AASharpHideAnnouncements 60
     if (!$check.Current.IsEnabled -or $check.GetCurrentPattern($toggle).Current.ToggleState -ne 'Off') { throw 'Unexpected default.' }
