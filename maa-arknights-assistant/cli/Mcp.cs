@@ -81,6 +81,7 @@ internal static partial class Cli
                 "maa_status"=>new(new Obj { ["view"]="brief" },new Obj { ["view"]="today" },
                     new Obj { ["view"]="recent" },new Obj { ["view"]="game_day" }),
                 "maa_schedule"=>new(new Obj(),new Obj { ["view"]="recent" }),
+                "maa_self_update"=>new(new Obj { ["view"]="rollback" }),
                 _=>null
             };
             if (examples!=null)

@@ -5,21 +5,22 @@ internal static partial class Cli
 {
     sealed partial class NativeInstall
     {
+        static (Version Base,int Preview)? ParseVersion(string value)
+        {
+            var match=Regex.Match(value,@"\A([0-9]+\.[0-9]+\.[0-9]+)(?:-preview\.([0-9]+))?(?:\+[a-zA-Z0-9.-]+)?\z");
+            if (!match.Success || !Version.TryParse(match.Groups[1].Value,out var number)) return null;
+            if (!match.Groups[2].Success) return (number,int.MaxValue);
+            return int.TryParse(match.Groups[2].Value,out int index) && index<int.MaxValue ? (number,index) : null;
+        }
+        static string DisplayVersion((Version Base,int Preview) value) => value.Preview==int.MaxValue
+            ? value.Base.ToString() : $"{value.Base}-preview.{value.Preview}";
+
         // Compare stable and numbered preview builds only after checking file identity.
         // Commit metadata is not precedence. Never display an unparsed version from disk.
         internal static Obj? UpgradeConflict(string current,string incoming,bool requested)
         {
-            static (Version Base,int Preview)? Parse(string value)
-            {
-                var match=Regex.Match(value,@"\A([0-9]+\.[0-9]+\.[0-9]+)(?:-preview\.([0-9]+))?(?:\+[a-zA-Z0-9.-]+)?\z");
-                if (!match.Success || !Version.TryParse(match.Groups[1].Value,out var number)) return null;
-                if (!match.Groups[2].Success) return (number,int.MaxValue);
-                return int.TryParse(match.Groups[2].Value,out int index) && index<int.MaxValue ? (number,index) : null;
-            }
-            static string Display((Version Base,int Preview) value) => value.Preview==int.MaxValue
-                ? value.Base.ToString() : $"{value.Base}-preview.{value.Preview}";
-            var installed=Parse(current);
-            var candidate=Parse(incoming);
+            var installed=ParseVersion(current);
+            var candidate=ParseVersion(incoming);
             string relation=installed is {} old && candidate is {} next
                 ? next.CompareTo(old) switch { >0=>"newer", <0=>"older", _=>"same" }
                 : "unknown";
@@ -34,8 +35,8 @@ internal static partial class Cli
             var result=InstallFailure("VERSION_CONFLICT",message);
             result["version_relation"]=relation;
             result["next_action"]=action;
-            if (installed!=null) result["installed_version"]=Display(installed.Value);
-            if (candidate!=null) result["candidate_version"]=Display(candidate.Value);
+            if (installed!=null) result["installed_version"]=DisplayVersion(installed.Value);
+            if (candidate!=null) result["candidate_version"]=DisplayVersion(candidate.Value);
             return result;
         }
 

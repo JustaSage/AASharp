@@ -77,13 +77,65 @@ internal static partial class Cli
             return ActivateLocked(active,candidate,rollback);
         }
 
+        // A retained EXE alone does not imply its bridge was ever installed.
+        // Preview is read-only. The commit path repeats this under the install
+        // locks, before replacing guides, the Windows entry or the active pointer.
+        Obj CheckRollback(Obj active,Obj? candidate)
+        {
+            string maa="";
+            Obj Report(string code,string message,string next="keep_current")
+            {
+                bool allowed=code=="ROLLBACK_AVAILABLE";
+                var result=allowed ? new Obj { ["ok"]=true,["code"]=code,["state"]="rollback_available",
+                    ["message"]=message } : InstallFailure(code,message);
+                result["can_rollback"]=allowed;
+                result["next_action"]=next;
+                if (ParseVersion(Str(active,"version")) is {} current) result["installed_version"]=DisplayVersion(current);
+                if (ParseVersion(Str(candidate,"version")) is {} previous) result["candidate_version"]=DisplayVersion(previous);
+                if (maa!="") result["maa_version"]=maa;
+                return result;
+            }
+            if (candidate==null) return Report("NO_PREVIOUS_VERSION","本机没有保留上一版 AA#。");
+            if (!Valid(candidate)) return Report("INVALID_CANDIDATE","上一版 AA# 文件不完整，已保留当前版本。");
+            if (File.Exists(Path.Combine(root,".maa-install.claim")))
+                return Report("MAA_INSTALL_BUSY","请等待 MAA 安装结束后重新检查。","check_status");
+            string folder=Path.Combine(root,"MAA");
+            if (Path.Exists(folder))
+            {
+                var app=InspectPrivateMaa(folder);
+                if (!Flag(app,"registered"))
+                    return Report("MAA_DESTINATION_OCCUPIED","无法核对当前 MAA，保留现有版本和配置。","check_installation");
+                maa=Str(app,"version");
+                // Older registrations predate the list and used only v6.23.3.
+                bool supported=candidate["maa_versions"] is Arr versions
+                    ? versions.Any(v=>v is JsonValue item && item.TryGetValue<string>(out var version) && version==maa)
+                    : maa=="v6.23.3";
+                if (!supported)
+                    return Report("ROLLBACK_MAA_VERSION","上一版 AA# 未确认支持当前 MAA，已保留当前版本和配置。");
+                string digest=Str(candidate,"bridge_sha256");
+                if (!Regex.IsMatch(digest,@"\A[a-f0-9]{64}\z") || (!ExtensionReady(folder,digest) &&
+                    (digest!=BundledDigest || Path.Exists(ExtensionPath(folder,digest)))))
+                    return Report("ROLLBACK_COMPONENT_UNAVAILABLE","上一版 AA# 的 MAA 组件缺失或已变动，已保留当前版本和配置。");
+            }
+            if (Active()) return Report("BUSY","请等待当前工作流结束后重新检查。","check_status");
+            if (DesktopRunning()) return Report("DESKTOP_RUNNING","请等任务完成并退出 MAA 后重新检查。","close_desktop");
+            return Report("ROLLBACK_AVAILABLE","已核对上一版 AA#。回退由用户在本机执行。","local_rollback");
+        }
+
         Obj ActivateLocked(Obj active,Obj candidate,bool rollback,bool localInstaller=false)
         {
             // Keep the currently active image and one verified previous pointer.
-            // Existing processes continue using their immutable image.
-            if (!Valid(candidate)) return InstallFailure("INVALID_CANDIDATE","候选版本校验失败");
-            if (Active()) return InstallFailure("BUSY","请等待当前工作流结束");
-            if (rollback) candidate["sequence"] = Sequence(active);
+            if (rollback)
+            {
+                var check=CheckRollback(active,candidate);
+                if (!Flag(check,"can_rollback")) return check;
+                candidate["sequence"] = Sequence(active);
+            }
+            else
+            {
+                if (!Valid(candidate)) return InstallFailure("INVALID_CANDIDATE","候选版本校验失败");
+                if (Active()) return InstallFailure("BUSY","请等待当前工作流结束");
+            }
             candidate["previous"] = Previous(active);
             Obj? skills=null;
             // Only the running local installer carries the target version's
@@ -99,6 +151,14 @@ internal static partial class Cli
 
         public Obj Update(Obj p)
         {
+            if (p.ContainsKey("view"))
+            {
+                if (p.Count!=1 || Str(p,"view")!="rollback")
+                    return InstallFailure("INVALID_ARGUMENT","回退检查不能与其他操作合并");
+                var installed=CurrentInstall();
+                return installed==null ? InstallFailure("NOT_INSTALLED","请先安装 AA#。") :
+                    CheckRollback(installed,installed["previous"] as Obj);
+            }
             if (p.Any(x => x.Key switch
                 {
                     "apply" or "rollback" => x.Value?.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False),

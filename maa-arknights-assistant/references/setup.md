@@ -62,7 +62,8 @@ Windows AA# 使用独立的官方 MAA 安装。按[Windows 安装指南](../../I
 `+` 后的提交号不作为升级顺序。旧版安装包可能没有 `version_relation` 字段，一行安装脚本仍会交给原安装器核实。
 
 - `install --upgrade --json` 返回 `skills.updated`、`matched`、`preserved` 和 `missing` 数量。`preserved` 表示有说明无法确认来自官方或已被修改。此时请保留自己的内容，对照当前版本的手册核对工具参数。
-- `self-update '{"rollback":true}'` 在存在上一版本时可以回退。仅对本次本地升级替换且之后未被修改的官方说明恢复原文件，数量见 `skills.restored`。安装记录中只为上一版保留核实过的官方说明，不保存用户自行修改的内容。
+- 先用 `aa# self-update --check-rollback` 或 `maa_self_update {"view":"rollback"}` 在本机检查能否回退。检查不联网、不启动 MAA、不切换版本。`ROLLBACK_MAA_VERSION` 表示当前 MAA 与旧客户端的兼容性无法确认。`ROLLBACK_COMPONENT_UNAVAILABLE` 表示旧组件缺失或已改动。两种情况都应继续使用当前版本，保留 MAA 和配置。
+- `can_rollback=true` 时，用户可在本机运行 `aa# self-update --rollback`，也兼容 `self-update '{"rollback":true}'`。执行前重新检查，条件变化就停止。回退只恢复 AA# 和本次本地升级替换且之后未被修改的官方说明，数量见 `skills.restored`。MAA 版本保持原样。安装记录中只为上一版保留核实过的官方说明，不保存用户自行修改的内容。
 - 更新后在对应宿主刷新技能并重连 MCP。手动导入的 MCP 路径需按新版接入信息更新。通过签名清单切换版本时若看到 `check_after_restart`，请在重新打开 AA# 后核对宿主说明。自动更新 MAA 游戏资源不会写入助手说明。
 
 ## 版本和源码

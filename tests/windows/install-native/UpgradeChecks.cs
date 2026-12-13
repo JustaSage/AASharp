@@ -7,6 +7,76 @@ namespace AASharp;
 
 internal static partial class Cli
 {
+    static void CheckRollbackReadiness(string home)
+    {
+        string test=Path.Combine(home,"rollback-check");
+        string root=Path.Combine(test,"AASharp"),app=Path.Combine(root,"MAA");
+        string source=Path.Combine(test,"old.exe"),update=Path.Combine(test,"new.exe");
+        Directory.CreateDirectory(test);
+        File.WriteAllText(source,"saved image");
+        File.WriteAllText(update,"test update");
+        var manager=new NativeInstall(root,test);
+        var view=new Obj { ["view"]="rollback" };
+        var request=new Obj { ["rollback"]=true };
+        var pointer=Path.Combine(root,"current.json");
+        Require(Str(manager.Update(view),"code")=="NOT_INSTALLED");
+        Require(Flag(manager.Install(new(),source,"0.3.0-preview.9+old"),"ok"));
+        Require(Str(manager.Update(view),"code")=="NO_PREVIOUS_VERSION");
+        Require(Flag(manager.Install(new() { ["upgrade"]=true },update,"0.3.0-preview.10+new"),"ok"));
+        void Check(string code)
+        {
+            var saved=BinaryHash(pointer);
+            var preview=manager.Update(view);
+            Require(Str(preview,"code")==code && Flag(preview,"can_rollback")==(code=="ROLLBACK_AVAILABLE"),
+                $"Expected {code}, got {Str(preview,"code")}");
+            Require(!preview.ToJsonString().Contains("sha256") && !preview.ToJsonString().Contains("+old"));
+            if (!Flag(preview,"can_rollback")) Require(Str(manager.Update(request),"code")==code);
+            Require(BinaryHash(pointer)==saved,"Check or refusal changed the active version");
+        }
+        Check("ROLLBACK_AVAILABLE");
+        Busy=true;
+        try { Check("BUSY"); } finally { Busy=false; }
+        using (var held=new Mutex(false,DesktopMutexName)) Check("DESKTOP_RUNNING");
+        using (var claim=ClaimPrivateMaa(root))
+        {
+            Require(claim!=null);
+            Check("MAA_INSTALL_BUSY");
+        }
+        Require(Str(manager.Update(new() { ["view"]="rollback",["rollback"]=true }),"code")=="INVALID_ARGUMENT");
+        Directory.CreateDirectory(app);
+        Check("MAA_DESTINATION_OCCUPIED");
+        foreach (var name in RequiredMaaFiles)
+        {
+            string file=Path.Combine(app,name);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file,name==RuntimeFile ? """{"runtimeOptions":{"configProperties":{"STARTUP_HOOKS":"libloader"}}}""" : name);
+        }
+        RecordPrivateMaa(app,app,RequiredMaaFiles);
+        string config=Path.Combine(app,RuntimeFile);
+        string initial=BinaryHash(config);
+        Check("ROLLBACK_MAA_VERSION");
+        var record=ReadObject(pointer,128*1024)!;
+        var previous=record["previous"]!.AsObject();
+        previous["maa_versions"]=new Arr(SupportedMaa);
+        previous["bridge_sha256"]=new string('b',64);
+        Atomic(pointer,record);
+        Check("ROLLBACK_COMPONENT_UNAVAILABLE");
+        string missing=ExtensionPath(app,Str(previous,"bridge_sha256"));
+        Require(!File.Exists(missing),"The check must not add a bridge");
+        Directory.CreateDirectory(Path.GetDirectoryName(missing)!);
+        File.WriteAllText(missing,"foreign");
+        Check("ROLLBACK_COMPONENT_UNAVAILABLE");
+        Require(File.ReadAllText(missing)=="foreign" && BinaryHash(config)==initial);
+        previous["bridge_sha256"]=BundledDigest;
+        Atomic(pointer,record);
+        Check("ROLLBACK_AVAILABLE");
+        Require(BinaryHash(config)==initial && !File.Exists(ExtensionPath(app,BundledDigest)));
+        File.AppendAllText(Str(previous,"path"),"modified after preview");
+        Check("INVALID_CANDIDATE");
+        Require(BinaryHash(config)==initial);
+        Console.WriteLine("Local rollback preflight: missing images, mixed MAA, absent bridge, busy desktop and changed target passed.");
+    }
+
     static void CheckOfficialUpgrade(string home,string directory)
     {
         FileStream Open(string version)

@@ -542,6 +542,14 @@
 - **复用**　[比较工具](tools/check_maa_packages.py)、[版本摘要表](maa-arknights-assistant/cli/MaaUpgrade.json)、[归属核对](maa-arknights-assistant/cli/ProvisionPrivateMaa.cs)和测试采用 CC0。工具仅依赖 Python 标准库，输入为本地完整包和仓库中的版本声明。摘要不含上游文件内容。
 - **下一步**　用实际增量包检查升级后的桌面、MCP 接入和旧版重新安装路径。
 
+### 第 68 轮 · 在回退前检查旧版能否继续接入 MAA
+
+- **问题**　只装过旧版 AA#，升级后才首次安装 MAA，磁盘上可能没有旧桥接。若 MAA 后来自己更新，旧版也可能不再识别它。前者实测只返回笼统的操作失败，后者存在回退后失去连接的风险。
+- **改进**　`aa# self-update --check-rollback` 和 `maa_self_update {"view":"rollback"}` 共用本机只读检查。区分 MAA 版本不兼容、缺少旧组件、文件变动、安装中和宿主运行中。执行留在用户的 `aa# self-update --rollback`，在安装锁内再次核对。保持现有 MAA 和个人配置。
+- **验证**　[安装测试](tests/windows/install-native/UpgradeChecks.cs)覆盖检查后替换文件等情况。[双版本测试](tests/windows/check_skill_upgrade.py)用两个单文件构建交叉核对 CLI 与 MCP 结果、验证模型不能回退，并在未安装 MAA 的临时目录中成功完成两次本地回退。三份隔离安装分别识别出 v6.23.3 缺件及 v6.23.4 新装、原生更新的兼容性问题。
+- **复用**　[回退检查](maa-arknights-assistant/cli/InstallationUpdates.cs)、[版本解析](maa-arknights-assistant/cli/InstallationUpgrade.cs)和相关测试采用 CC0，依赖 AA# 安装记录。未分发 MAA 字节。
+- **下一步**　处理原生更新后首次打开更新说明导致的宿主提前退出，复核自动重启和本机 MCP。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

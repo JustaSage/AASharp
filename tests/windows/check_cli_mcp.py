@@ -190,6 +190,9 @@ def check(exe, root):
             if name=="maa_confirm_agreement":
                 assert set(props)=={"accept"} and tools[name]["annotations"]["destructiveHint"]
                 continue
+            if name == "maa_self_update":
+                assert props == {"view":{"type":"string","enum":["rollback"]}}
+                continue
             if name == "maa_schedule":
                 assert set(props) == {"view"} and props["view"]["type"] == "string"
                 continue
@@ -325,6 +328,8 @@ def check(exe, root):
                            ("confirm_agreement", {}), ("confirm_agreement", {"accept":"yes"}),
                            ("setup", {"offline_maa":"blocked"}), ("setup", {"host":"blocked"}),
                            ("connect", {"provider":"blocked"}), ("self_update", {"apply":True}),
+                           ("self_update", {"rollback":True}), ("self_update", {"view":"rollback","rollback":True}),
+                           ("self_update", {"view":"apply"}),
                            ("start", {"scope":"everything"}), ("wait_event", {"after":-1}),
                            ("shutdown", {}), ("connect", {"replace":1}), ("start", {"allow":["all"]}),
                            ("start", {"profiles":["one","one"]}), ("emulators", {"index":-1})]:

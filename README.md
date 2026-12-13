@@ -106,6 +106,8 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 
 升级时，安装器会同步已登记宿主的官方 `SKILL.md`。手动修改过的说明和同目录的其他文件都保留。你删除的已登记说明不会重新安装。详见[升级与回退](maa-arknights-assistant/references/setup.md#升级与回退)。
 
+想退回上一版时，先运行 `aa# self-update --check-rollback`。开发版会检查上一版程序、MAA 兼容性和本机组件。也能让助手帮你检查，实际回退由你在本机执行。
+
 | Windows 目录 | 用途 |
 | --- | --- |
 | `%LOCALAPPDATA%\Programs\AASharp\MAA` | MAA 程序和配置 |

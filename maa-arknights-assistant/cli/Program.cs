@@ -223,6 +223,8 @@ internal static partial class Cli
             if (args is ["install","--upgrade"]) args=["install","{\"upgrade\":true}"];
             if (args is ["install","--terminal"]) args=["install","{\"terminal\":true}"];
             if (args is ["install","--migrate"]) args=["install","{\"migrate\":true}"];
+            if (args is ["self-update","--check-rollback"]) args=["self-update","{\"view\":\"rollback\"}"];
+            if (args is ["self-update","--rollback"]) args=["self-update","{\"rollback\":true}"];
             if (args is ["setup","--resume"]) args=["setup","{\"resume\":true}"];
             if (args is ["schedule","--recent"]) args=["schedule","{\"view\":\"recent\"}"];
             if (args is ["status","--brief"]) args=["status","{\"view\":\"brief\"}"];

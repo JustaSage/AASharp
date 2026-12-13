@@ -44,7 +44,7 @@ internal static partial class Cli
                 case "desktop-status": Options(p); return ObserveDesktop(p);
                 case "install": Options(p,"host","migrate","upgrade","terminal"); return InstallAssistant(p);
                 case "self-update":
-                    Options(p,"apply","rollback","manifest");
+                    Options(p,"apply","rollback","manifest","view");
                     Require(!Flag(p,"apply") || !Flag(p,"rollback"),"不能同时升级和回滚");
                     if (Flag(p,"apply") || Flag(p,"rollback")) Require(!Active(),"工作流尚未结束");
                     return SelfUpdate(p);

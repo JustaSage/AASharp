@@ -49,6 +49,8 @@ def check(executable):
         assert b"aa# bootstrap --status" in run("help","bootstrap")
         assert b"--install-only --maa-zip <path>" in run("help","bootstrap")
         assert b"aa# mcp --config" in run("help","mcp")
+        assert b"aa# self-update --check-rollback" in run("help","self-update")
+        assert b"aa# self-update --rollback" in run("self-update","--help")
         schema=json.loads(run("status","--help","--json"))
         assert schema==json.loads(run("--json","help","status")) and schema["name"]=="maa_status"
         assert schema["inputSchema"]["properties"]["view"]["enum"]==["brief","today","recent","game_day"]

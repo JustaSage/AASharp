@@ -266,6 +266,7 @@ internal static partial class Cli
             result.Remove("hosts");
             result.Remove("versions");
             result.Remove("shortcut_sha256");
+            result.Remove("maa_versions");
             result["state"] = state;
             result["runtime"] = "dotnet-single-file";
             result["host_state"] = CheckHost(host);

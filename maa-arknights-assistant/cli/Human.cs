@@ -14,6 +14,7 @@ internal static partial class Cli
         ("schedule","See MAA timers, wake times and conflicts"),
         ("schedule --recent","Review timer outcomes over the past 24 hours"),
         ("updates","Check MAA and game resource updates"),
+        ("self-update --check-rollback","Check whether you can restore the previous AA# version"),
         ("plan","Review tasks, limits and approvals before starting"),
         ("plan --all","Preview the same tasks for every saved account"),
         ("plan --profiles","Review all MAA profiles or name them in order"),
@@ -63,6 +64,9 @@ internal static partial class Cli
         "install"=>"  aa# install              Install for this user\n"+
             "  aa# install --terminal   Also add the command to the user PATH\n"+
             "  aa# install --upgrade    Upgrade an existing installation",
+        "self-update"=>"  aa# self-update                    Check for an AA# update\n"+
+            "  aa# self-update --check-rollback   Check the previous version without making changes\n"+
+            "  aa# self-update --rollback         Restore the previous AA# version and keep MAA",
         "uninstall"=>"  aa# uninstall    Open the uninstaller for this user",
         "open" or "desktop"=>"  aa# open    Open MAA with AA# and skip automatic tasks on this launch",
         "version"=>"  aa# --version    Show the version of this executable",
@@ -136,6 +140,11 @@ internal static partial class Cli
         if (r["connected"] is not null && !Flag(r,"connected"))
             return "MAA is disconnected. Open AA# and check the connection.";
         string message=code switch {
+            "NO_PREVIOUS_VERSION"=>"No previous AA# version is saved on this PC.",
+            "NOT_INSTALLED"=>"Install AA# before checking or changing versions.",
+            "INVALID_CANDIDATE" when action=="self-update"=>"AA# could not verify the saved version. Your current version is unchanged.",
+            "ROLLBACK_MAA_VERSION"=>"The saved AA# version hasn't been verified with this MAA version. Keep your current setup.",
+            "ROLLBACK_COMPONENT_UNAVAILABLE"=>"The saved AA# version is missing its original MAA component. Your current setup is unchanged.",
             "DESKTOP_RUNNING"=>"Close AA# and its MAA window before updating.",
             "MAA_DESTINATION_OCCUPIED"=>"AA# could not verify the MAA installation folder. Your files were kept. Check the folder before retrying.",
             "MAA_DOWNLOAD_FAILED" or "MAA_DOWNLOAD_TIMEOUT"=>"Could not download MAA. Check your connection and try again.",
@@ -377,6 +386,9 @@ internal static partial class Cli
             "wait_event"=>$"Progress updates: {(r["events"] as Arr)?.Count ?? 0}.",
             "updates"=>UpdateSummary(r),
             "capture_test"=>$"Capture verified: {Int(r,"width")} x {Int(r,"height")}.",
+            "self-update" when Str(r,"state")=="rollback_available"=>
+                $"You can restore AA# {Str(r,"candidate_version","(previous version)")}. No changes made.\n"+
+                "To restore it, run aa# self-update --rollback.",
             "self-update" when Str(r,"state")=="available"=>"An update is available.",
             "self-update" when Str(r,"state")=="current"=>"AA# is up to date.",
             "self-update" when Str(r,"state")=="rolled_back"=>"Previous version restored."+GuideSummary(r),

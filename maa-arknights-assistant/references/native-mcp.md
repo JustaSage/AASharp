@@ -94,6 +94,8 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 
 若 `maa_desktop_status.readiness.code` 为 `BRIDGE_UPDATE_REQUIRED`，请等待任务完成，退出 MAA 并从 AA# 重开。恢复连接后先查 `maa_status`，确认上一条任务是否提交过。
 
+`maa_self_update {"view":"rollback"}` 只读检查本地上一版。`can_rollback`、`installed_version`、`candidate_version` 和已登记时的 `maa_version` 可用于解释结果。`next_action=keep_current` 时保留当前版本。`local_rollback` 表示用户可自行决定是否在本机回退。这个工具不接受 `apply` 或 `rollback` 操作参数。无参请求仍走原有的 AA# 更新检查。
+
 ## 只检查参数格式
 
 接入新宿主时，可用 `maa_catalog` 检查一份准备发送的参数，无需启动 MAA。向它传入下面的对象即可。

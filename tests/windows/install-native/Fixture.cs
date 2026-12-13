@@ -652,6 +652,7 @@ internal static partial class Cli
             CheckManifest();
             CheckArchive(home);
             CheckPrivateMaa(home);
+            CheckRollbackReadiness(home);
             string app=Path.Combine(home,"test # 用户","AASharp","MAA");
             foreach (string name in RequiredMaaFiles)
             {

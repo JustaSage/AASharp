@@ -89,7 +89,7 @@ def check(old, new):
             return result["skills"]
 
         def rollback():
-            result = run(new, "--json", "self-update", '{"rollback":true}')
+            result = run(new, "--json", "self-update", "--rollback")
             assert result["state"] == "rolled_back" and "guide_restore" not in result
             return result["skills"]
 
@@ -114,6 +114,18 @@ def check(old, new):
         with MCP(installed, root, env) as client:
             status = client.call("desktop_status")
             assert status["code"] == "DESKTOP_REQUIRED" and status["guide_health"]["preserved"] == 1
+            check = client.call("self_update", view="rollback")
+            assert check == run(installed, "--json", "self-update", "--check-rollback")
+            assert check["can_rollback"] and check["code"] == "ROLLBACK_AVAILABLE"
+            assert check["next_action"] == "local_rollback" and check["candidate_version"] == "0.3.0-preview.9"
+            assert str(root) not in str(check) and "+" not in str(check) and "sha256" not in str(check)
+            human = subprocess.run([str(installed), "self-update", "--check-rollback"], cwd=root, env=env,
+                                   capture_output=True, timeout=30)
+            assert human.returncode == 0 and b"No changes made" in human.stdout and b"{" not in human.stdout
+            assert not client.call("self_update", rollback=True)["ok"]
+            assert not client.call("self_update", view="rollback", rollback=True)["ok"]
+            assert pointer.read_bytes() == unchanged and doubao.read_bytes() == current
+            print("Read-only rollback check matched CLI and MCP. Execution stayed local.")
             assert rollback()["restored"] == 2
             check_connection(installed, "MCP_CLIENT_CHANGED", False)
             before = pointer.read_bytes()

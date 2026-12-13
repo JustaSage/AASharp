@@ -180,7 +180,11 @@ internal static partial class Cli
             // Only an installer of this exact version can supply new bytes.
             // Going back to an older installer without this feature restores stock.
             if (Str(record,"version")==BuildVersion && BundledDigest.Length>0 && File.Exists(Self) &&
-                BinaryHash(Self)==Str(record,"sha256")) record["bridge_sha256"]=BundledDigest;
+                BinaryHash(Self)==Str(record,"sha256"))
+            {
+                record["bridge_sha256"]=BundledDigest;
+                record["maa_versions"]=new Arr(PreviousMaa,SupportedMaa);
+            }
             string digest=Str(record,"bridge_sha256");
             if (digest=="" && Str(prior,"bridge_sha256")=="") return null;
             string folder=Path.Combine(root,"MAA");
