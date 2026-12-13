@@ -5,13 +5,16 @@ internal static partial class Cli
 {
     static string PrivateMaaExe => Path.Combine(LocalPrograms,"AASharp","MAA","MAA.exe");
 
-    static string? PrivateAppPath(string folder)
+    static string? PrivateAppPath(string folder)=>PrivateAppPath(folder,out _);
+
+    static string? PrivateAppPath(string folder,out string version)
     {
+        version="";
         Require(IsRegularLocal(folder),"MAA 安装目录不能是链接");
         if (!Path.Exists(folder)) return null;
         Require(Directory.Exists(folder) && CompleteMaa(folder),"MAA 安装目录被占用或组件不全，已保留原文件");
         CheckPrivateTree(folder,configOnly:true);
-        ValidatePrivateMaa(folder);
+        version=ValidatePrivateMaa(folder);
         return Path.Combine(folder,"MAA.exe");
     }
 
@@ -19,14 +22,14 @@ internal static partial class Cli
     {
         try
         {
-            var exe=PrivateAppPath(folder);
+            var exe=PrivateAppPath(folder,out string version);
             if (exe==null) return new Obj { ["ok"]=true, ["state"]="missing", ["code"]="MAA_MISSING",
                 ["path"]=null, ["registered"]=false, ["version"]=null };
             CheckPrivateTree(folder);
             string digest=PackageRuntime(folder,folder).Digest;
             return new Obj { ["ok"]=true,["state"]="registered",["code"]="OK",["registered"]=true,
                 ["auto_load"]=ExtensionReady(folder,digest),
-                ["path"]=exe,["version"]=SupportedMaa,["sha256"]=MaaAsset(WindowsArch).Hash };
+                ["path"]=exe,["version"]=version,["sha256"]=MaaAsset(WindowsArch,version).Hash };
         }
         catch (Exception e) when (e is InvalidOperationException or InvalidDataException or JsonException or FormatException)
         {

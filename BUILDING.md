@@ -96,6 +96,10 @@ python -B tests/windows/check_hosted_flow.py (Get-Command dotnet).Source
 
 `aa# mcp --check --json` 的验收分三部分。`check_skill_upgrade.py` 验证离线、回退与损坏入口，`check_managed_startup.ps1` 在隔离安装中核对在线和控制关闭的结果，`tests/native-diagnostics` 核对拒绝、准备中、回执未知和脱敏。测试版把剪贴板写入留在进程内。页面验证会比对两次生成的标记和独立 MCP 客户端的状态，用 `-CheckLabelExpiry` 还可等待实际两分钟，复验过期和重新生成。自检通过不代表外部助手已导入配置。验收具体助手时，从该助手直接调用 `maa_desktop_status`。
 
+开发版 preview.10 的新安装校验 `MAA-v6.23.4-win-x64.zip` 或 `MAA-v6.23.4-win-arm64.zip`。使用 [官方完整包](https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/tag/v6.23.4)。仍识别原先由 AA# 登记且组件匹配的 v6.23.3 安装。
+
+当完整包的资源与线上版本一致时，运行上述 WPF 测试并添加 `-CheckCurrentResources`。它核对首次启动和重启各有一次成功的原生检查、没有资源下载、内存和磁盘上的版本均未变动。它也检查未保存 CDK 时的启动提示。此选项与 `-CheckResourceUpdate` 互斥。
+
 选择资源版本早于当前线上版本的 MAA 官方完整包，加上 `-CheckResourceUpdate` 可做联网回归。测试会核对 MAA 只检查和下载一次、加载后的时间与磁盘一致、重启不重复下载。最后只在测试目录切换到 Mirror 酱，验证没有 CDK 时不创建启动警告，且原生的程序和资源检查各执行一次。启动条件、空闲判断、凭据状态变化和重试间隔可用 `dotnet run --project tests/native-diagnostics -c Release` 离线测试。
 
 MAA 6.23.3 的加载顺序为 `libloader`、AA#、WPF 主窗口。只有选择了 Mirror 酱、未保存 CDK、开启启动检查和自动下载时，AA# 才在启动提示判断期间临时将视图模型中的更新源设为 GitHub。MAA 开始检查时同步恢复原值，不调用配置写入接口。升级 MAA 时要复核此事件顺序、更新源和完整性修复流程。

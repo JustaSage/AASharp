@@ -44,19 +44,21 @@ internal static partial class Cli
         },16384);
     }
 
-    static void ValidatePrivateMaa(string folder)
+    static string ValidatePrivateMaa(string folder)
     {
         string marker=Path.Combine(folder,MaaOwner),manifest=Path.Combine(folder,MaaFiles);
         Require(IsRegularLocal(marker) && File.Exists(marker) && IsRegularLocal(manifest) && File.Exists(manifest)
             && new FileInfo(manifest).Length is >0 and <=MaaManifestLimit,"缺少 AA# 安装的 MAA 归属记录");
         var owner=ReadObject(marker,16384);
+        string version=Str(owner,"version");
         Require(owner!=null && Int(owner,"schema")==1 && Str(owner,"owner")=="JustaSage.AASharp" &&
             string.Equals(Str(owner,"directory"),Path.GetFullPath(folder),StringComparison.OrdinalIgnoreCase) &&
-            Str(owner,"version")==SupportedMaa && Str(owner,"arch")==WindowsArch &&
-            Str(owner,"archive_sha256")==MaaAsset(WindowsArch).Hash && BinaryHash(manifest)==Str(owner,"files_sha256") &&
+            version is SupportedMaa or PreviousMaa && Str(owner,"arch")==WindowsArch &&
+            Str(owner,"archive_sha256")==MaaAsset(WindowsArch,version).Hash && BinaryHash(manifest)==Str(owner,"files_sha256") &&
             owner["core"] is Obj core && RequiredMaaFiles.All(file=>BinaryHash(Path.Combine(folder,file))==Str(core,file)
                 || (file==RuntimeFile && ReadRuntime(folder,folder,Str(core,file)).Digest.Length!=0)),
             "AA# 安装的 MAA 归属记录或必要组件不匹配");
+        return version;
     }
 
     static void CheckPrivateTree(string folder,bool configOnly=false)

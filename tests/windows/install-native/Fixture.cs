@@ -103,7 +103,8 @@ internal static partial class Cli
             zip.CreateEntry("../escaping");
         Reject<InvalidDataException>(()=>UnpackMaa(source,Path.Combine(home,"bad")));
         Require(!File.Exists(Path.Combine(home,"escaping")) && !Path.Exists(Path.Combine(home,"bad")));
-        Require(MaaAsset("arm64").Size == 290900107 && MaaAsset("x64").Size==295536298);
+        Require(MaaAsset("arm64").Size==291035052 && MaaAsset("x64").Size==295663568);
+        Require(MaaAsset("arm64",PreviousMaa).Size==290900107 && MaaAsset("x64",PreviousMaa).Size==295536298);
     }
 
     static void CheckPrivateMaa(string home)
@@ -157,6 +158,20 @@ internal static partial class Cli
         }
         string marker=Path.Combine(dest,MaaOwner),list=Path.Combine(dest,MaaFiles);
         var owner=ReadObject(marker,16384)!;
+        Require(Str(InspectPrivateMaa(dest),"version")==SupportedMaa);
+        var legacy=owner.DeepClone().AsObject();
+        legacy["version"]=PreviousMaa;
+        Atomic(marker,legacy);
+        Require(!Flag(InspectPrivateMaa(dest),"ok"),"version must match the original official package");
+        legacy["archive_sha256"]=MaaAsset(WindowsArch,PreviousMaa).Hash;
+        Atomic(marker,legacy);
+        var legacyInfo=InspectPrivateMaa(dest);
+        Require(Flag(legacyInfo,"registered") && Str(legacyInfo,"version")==PreviousMaa &&
+            Str(legacyInfo,"sha256")==MaaAsset(WindowsArch,PreviousMaa).Hash,"a recognized old install keeps its own identity");
+        legacy["version"]="v6.23.0";
+        Atomic(marker,legacy);
+        Require(!Flag(InspectPrivateMaa(dest),"ok"),"unverified releases stay untouched");
+        Atomic(marker,owner);
         var changed=owner.DeepClone().AsObject();
         changed["directory"]=external;
         Atomic(marker,changed);

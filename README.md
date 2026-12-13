@@ -20,7 +20,7 @@
 
 手动安装可选 [Intel / AMD x64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.9/AASharp-Setup-win-x64.exe) 或 [Windows ARM64](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.9/AASharp-Setup-win-arm64.exe)。按[校验文件](https://github.com/JustaSage/AASharp/releases/download/v0.3.0-preview.9/SHA256SUMS.txt)核对 SHA-256 后双击安装。安装界面支持中文和英文。按提示下载所需依赖（MAA），等待 MAA 打开。运行时和桥接已打包，安装时请跳过开发工具检查和源码构建。
 
-开发版 preview.10 的安装窗口会显示下载量、百分比和本次续传用到的内容。点 **暂停下载** 可以稍后再打开 AA# [继续安装](maa-arknights-assistant/references/setup.md#依赖下载中断)。手边有窗口所列的官方完整包时，选 **选择本地 ZIP** 即可。
+开发版 preview.10 全新安装使用 [MAA v6.23.4](https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/tag/v6.23.4)。安装窗口会显示下载量、百分比和本次续传用到的内容。点 **暂停下载** 可以稍后再打开 AA# [继续安装](maa-arknights-assistant/references/setup.md#依赖下载中断)。手边有窗口所列的官方完整包时，选 **选择本地 ZIP** 即可。
 
 1. 安装器会为已检测到的豆包桌面版添加 AA# 技能，保留自定义说明。支持原生 MCP 的助手也可以从 MAA「设置」右边的「AA#」页复制接入配置，导入后重连。
 2. 让助手准备环境，或自己点击「准备环境」。AA# 连接模拟器并核对截图和触控。处理协议后会完成首次向导，回到「一键长草」。

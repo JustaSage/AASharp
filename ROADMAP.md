@@ -526,6 +526,14 @@
 - **复用**　[Mcp.cs](maa-arknights-assistant/cli/Mcp.cs) 与 [McpTools.json](maa-arknights-assistant/cli/McpTools.json) 可按 CC0 复用。独立检查可直接使用 [ToolArguments.cs](maa-arknights-assistant/cli/ToolArguments.cs)。桥接和合并程序继续按 AGPL 分发。
 - **下一步**　用隔离安装和用户授权的实际客户端反馈检查接续轮换与参数提示，优先解决仍需玩家手工解释的步骤。
 
+### 第 66 轮 · 新安装使用 MAA 6.23.4，继续识别已有版本
+
+- **问题**　上游发布新版后，隔离测试中的全新 6.23.3 进程在首次启动数秒后退出。未加载 AA# 的对照进程也在 7 秒后以退出码 1 结束。仅凭下载更新的日志无法判定退出原因。
+- **改进**　新安装固定使用 [MAA v6.23.4](https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/tag/v6.23.4) 的官方完整包。保留原来登记的 v6.23.3 完整安装，读取时报告实际核对的版本。未改变玩家的更新源和已有配置。
+- **验证**　核对 x64、ARM64 包的长度和 SHA-256。[安装测试](tests/windows/install-native/Fixture.cs)覆盖新旧版本、错误版本与摘要组合、组件改动和原配置保护。[官方 x64 WPF 测试](tests/windows/check_managed_startup.ps1)在新装和重启各检查一次资源，无重复下载。只运行界面和预览，未提交游戏任务。
+- **复用**　[ProvisionMaa.cs](maa-arknights-assistant/cli/ProvisionMaa.cs)、[归属核对](maa-arknights-assistant/cli/ProvisionPrivateMaa.cs) 及[安装测试](tests/windows/install-native/Fixture.cs)采用 CC0，使用 AA# 的本地安装逻辑。未把官方程序或资源装入 CC0 示例包。
+- **下一步**　支持 MAA 自己完成的已知版本更新，仍要保护混装、缺件和用户改动的文件。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

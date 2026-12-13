@@ -7,17 +7,21 @@ namespace AASharp;
 
 internal static partial class Cli
 {
-    const string SupportedMaa = "v6.23.3";
+    const string SupportedMaa = "v6.23.4";
+    const string PreviousMaa = "v6.23.3";
     const string MaaReleaseRoot = "https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/download";
     static readonly string[] RequiredMaaFiles = ["MAA.exe", "MAA.dll", "MaaCore.dll", "MAA.runtimeconfig.json", "resource/tasks/tasks.json"];
     static string WindowsArch => RuntimeInformation.OSArchitecture switch { Architecture.X64 => "x64", Architecture.Arm64 => "arm64", _ => "" };
     static string MaaZipName(string arch)=>$"MAA-{SupportedMaa}-win-{arch}.zip";
 
-    // Identical pins to the source installer. Never trust a hash fetched alongside the ZIP.
-    static (long Size,string Hash) MaaAsset(string arch) => arch switch
+    // Only the current full package is offered to a new installation. Keep
+    // the previous pins to verify installations already owned by AA#.
+    static (long Size,string Hash) MaaAsset(string arch,string version=SupportedMaa) => (version,arch) switch
     {
-        "x64" => (295536298, "6ca71bc60b54b09a4a6b59246ce71c2ae07bf40cf67f4e8bf78599192ad2643a"),
-        "arm64" => (290900107, "e9a38e1acaa2ab987bd094f9a10eec242c50f60ea8c742e46701445f583d6310"),
+        (SupportedMaa,"x64") => (295663568, "00089f458e63ec3da139e4d651bef0b8492c5315e0d2f6f742fa49a6cef5007f"),
+        (SupportedMaa,"arm64") => (291035052, "ca613aff9f874fca3d5833593bdf9cb4b4759e49d05490da205e066571eee9ae"),
+        (PreviousMaa,"x64") => (295536298, "6ca71bc60b54b09a4a6b59246ce71c2ae07bf40cf67f4e8bf78599192ad2643a"),
+        (PreviousMaa,"arm64") => (290900107, "e9a38e1acaa2ab987bd094f9a10eec242c50f60ea8c742e46701445f583d6310"),
         _ => throw new PlatformNotSupportedException("当前架构没有验证过的官方 MAA 安装包")
     };
 

@@ -7,10 +7,12 @@ param(
     [Parameter(Mandatory)][string] $MaaZip,
     [string] $PreviousFixture,
     [switch] $CheckResourceUpdate,
+    [switch] $CheckCurrentResources,
     [switch] $CheckLabelExpiry,
     [string] $TestDir = (Join-Path ([IO.Path]::GetTempPath()) ('AA# WPF ' + [Guid]::NewGuid().ToString('N')))
 )
 $ErrorActionPreference = 'Stop'
+if ($CheckCurrentResources -and $CheckResourceUpdate) { throw 'Choose either an up-to-date package or a pending resource update.' }
 if ($env:DOTNET_STARTUP_HOOKS) { throw 'Use a clean shell without global startup hooks.' }
 $FixtureExe = (Get-Item -LiteralPath $FixtureExe).FullName
 $MaaZip = (Get-Item -LiteralPath $MaaZip).FullName
@@ -93,13 +95,15 @@ function Stop-FixtureHost {
     if (!$target.WaitForExit(15000)) { throw 'Test MAA did not exit.' }
 }
 function Assert-ResourceUpdate([switch] $AfterRestart) {
-    # The optional live regression requires a stock ZIP older than the published resources.
+    # Keep the already-current and actual-download cases distinct. A failed
+    # network request must not turn into a successful "no update" observation.
     $zip = [IO.Compression.ZipFile]::OpenRead($MaaZip)
     try {
         $reader = [IO.StreamReader]::new($zip.GetEntry('resource/version.json').Open())
         try { $baseline = ($reader.ReadToEnd() | ConvertFrom-Json).last_updated } finally { $reader.Dispose() }
     } finally { $zip.Dispose() }
     $deadline = [DateTime]::UtcNow.AddMinutes(3)
+    $settled = $null
     do {
         $live = (Invoke-FixtureTool maa_updates).resource_update
         $log = Get-Content -LiteralPath (Join-Path $root 'MAA/debug/gui.log')
@@ -107,19 +111,27 @@ function Assert-ResourceUpdate([switch] $AfterRestart) {
         $recent = $log | Select-Object -Skip $start
         $checks = ($recent | Select-String '/api/resources/MaaResource/latest').Count
         $downloads = ($recent | Select-String 'Start to download file.*MaaResourceGithub.zip').Count
-        if ($AfterRestart -and $checks -ge 1 -and $live.state -eq 'watching') { break }
-        if (!$AfterRestart -and $live.state -eq 'applied') { break }
+        if ($CheckCurrentResources) {
+            if ($downloads -gt 0 -or $live.state -eq 'applied') { throw 'Package is no longer current. Run the download case.' }
+            if ($checks -eq 1 -and ($recent | Select-String 'HTTP: OK GET .*/api/resources/MaaResource/latest') -and
+                $live.state -eq 'watching') {
+                if (!$settled) { $settled = [DateTime]::UtcNow.AddSeconds(5) }
+                if ([DateTime]::UtcNow -ge $settled) { break }
+            } else { $settled = $null }
+        } elseif ($AfterRestart -and $checks -ge 1 -and $live.state -eq 'watching') { break }
+        elseif (!$AfterRestart -and $live.state -eq 'applied') { break }
         if ([DateTime]::UtcNow -gt $deadline) { throw "Pending live update from $baseline. State $($live.state)." }
         Start-Sleep -Seconds 2
     } while ($true)
     $disk = (Get-Content -LiteralPath (Join-Path $root 'MAA/resource/version.json') -Raw | ConvertFrom-Json).last_updated
     # ConvertFrom-Json already materializes an ISO timestamp as a UTC DateTime.
     $utc = ([DateTimeOffset]$live.version_utc).UtcDateTime.ToString('yyyy-MM-dd HH:mm:ss.fff')
-    if ($live.enabled -ne $true -or $live.source -ne 'GitHub' -or $utc -ne $disk -or $disk -le $baseline -or $checks -ne 1) {
+    $expectedVersion = if ($CheckCurrentResources) { $disk -eq $baseline } else { $disk -gt $baseline }
+    if ($live.enabled -ne $true -or $live.source -ne 'GitHub' -or $utc -ne $disk -or !$expectedVersion -or $checks -ne 1) {
         throw "Update did not match the running host. Start $baseline, disk $disk, running $utc, checks $checks."
     }
-    if ($AfterRestart) {
-        if ($downloads -ne 0) { throw 'Duplicate download on restart.' }
+    if ($AfterRestart -or $CheckCurrentResources) {
+        if ($downloads -ne 0) { throw 'Unexpected duplicate resource download.' }
     } elseif ($downloads -ne 1 -or $live.download_source -ne 'GitHub') { throw 'Unexpected download or channel.' }
     Write-Host "Resources $baseline -> $utc UTC. Checks $checks, downloads $downloads, state $($live.state)."
 }
@@ -780,7 +792,7 @@ try {
     if (!$check.Current.IsEnabled -or $check.GetCurrentPattern($toggle).Current.ToggleState -ne 'Off') { throw 'Unexpected default.' }
     $check.GetCurrentPattern($toggle).Toggle()
     Start-Sleep -Seconds 1
-    if ($CheckResourceUpdate) { Assert-ResourceUpdate }
+    if ($CheckResourceUpdate -or $CheckCurrentResources) { Assert-ResourceUpdate }
     Stop-FixtureHost
     Assert-FixturePreference $true
 
@@ -789,7 +801,7 @@ try {
 
     $hostId = Start-FixtureHost $false
     Start-Sleep -Seconds 4
-    if ($CheckResourceUpdate) { Assert-ResourceUpdate -AfterRestart }
+    if ($CheckResourceUpdate -or $CheckCurrentResources) { Assert-ResourceUpdate -AfterRestart }
     if (Find-FixtureControl $hostId AASharpHideAnnouncements 0) { throw 'Hidden announcement reopened.' }
     Open-FixtureTab $hostId
     Assert-FixtureControlAccess $hostId
@@ -833,7 +845,7 @@ try {
     $hostId = Start-FixtureHost $true
     $check = Find-FixtureControl $hostId AASharpHideAnnouncements
     if ($check.GetCurrentPattern($toggle).Current.ToggleState -ne 'Off') { throw 'Restored dialog is still checked.' }
-    if ($CheckResourceUpdate) {
+    if ($CheckResourceUpdate -or $CheckCurrentResources) {
         $check.GetCurrentPattern($toggle).Toggle()
         Start-Sleep -Seconds 1
         Stop-FixtureHost
