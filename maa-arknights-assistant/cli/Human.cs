@@ -13,6 +13,7 @@ internal static partial class Cli
           aa# verify          Check the game screen
           aa# desktop-status  Check setup progress
           aa# schedule        See MAA timers, wake times and conflicts
+          aa# schedule --recent Check timer outcomes from the past 24 hours
           aa# updates         See MAA and game resource update status
           aa# plan            Check tasks, limits and approvals without starting
           aa# plan --all      Preview the same tasks for every saved account

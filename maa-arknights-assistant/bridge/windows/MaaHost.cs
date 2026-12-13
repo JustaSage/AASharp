@@ -125,7 +125,10 @@ internal static partial class Cli
         {
             try
             {
-                if (await StartupHook.OnUi(()=>AttachPage()) is true) return;
+                if (await StartupHook.OnUi(()=>{
+                    Gui.ObserveTimersWhenReady();
+                    return AttachPage();
+                }) is true) return;
             }
             catch(Exception ex) { if (attempt==159) HostError("tab",ex); }
             await Task.Delay(500);

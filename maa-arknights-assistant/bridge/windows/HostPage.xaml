@@ -90,8 +90,10 @@
       <Border Height="1" Background="#348096AD"/>
       <StackPanel Margin="4,15,4,14">
         <DockPanel>
-          <Button x:Name="TimerDetails" Content="未来 24 小时" MinWidth="104" Height="32"
-                  DockPanel.Dock="Right" VerticalAlignment="Center"/>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button x:Name="TimerHistory" Content="过去 24 小时" MinWidth="104" Height="32" Margin="0,0,8,0"/>
+            <Button x:Name="TimerDetails" Content="未来 24 小时" MinWidth="104" Height="32"/>
+          </StackPanel>
           <StackPanel Margin="0,0,12,0">
             <TextBlock Text="MAA 定时执行" FontSize="16" FontWeight="SemiBold"/>
             <TextBlock x:Name="NextTimer" Margin="0,7,0,0" TextWrapping="Wrap" Opacity=".85"/>

@@ -158,6 +158,14 @@
 - **复用**　[RunTimeline.cs](maa-arknights-assistant/cli/RunTimeline.cs) 按 CC0-1.0 提供，接受有时区偏移的事件和指定日历时区。`aa# examples --export` 可独立导出。AA# 回执字段映射在 [RunReport.cs](maa-arknights-assistant/cli/RunReport.cs)。
 - **下一步**　把 MAA 原生定时触发、实际进入队列与任务完成区分开，避免用上次 AA# 回执代替原生定时结果。
 
+### 第 20 轮 · 昨晚的定时到底有没有跑
+
+- **问题**　原生定时可能在触发后被取消或跳过。同一分钟的手动任务、AA# 的旧回执、Windows 唤醒记录都不能证明该定时已完成。
+- **改进**　AA# 页分别显示「过去 24 小时」和「未来 24 小时」。[终端和 MCP](maa-arknights-assistant/references/manual/06-schedule.md#过去-24-小时)保留触发、跳过和实际队列结果的区别。只观察可证明来源的队列，不按时间猜测，不自动补跑。
+- **验证**　[模拟 WPF 宿主](tests/windows/check_maa_host.py)在同一队列触发手动和定时两条路径，检查完成、部分跳过、错误、停止、进程切换和离线读取。[本地日志测试](tests/native-diagnostics/Program.cs)检查跨日、轮换、残行、敏感字段过滤及数量上限。官方 MAA 只验证观察入口和切换界面，未在真实游戏上运行定时任务。
+- **复用**　[ScheduleHistory.cs](maa-arknights-assistant/cli/ScheduleHistory.cs) 和日志测试按 CC0 提供，依赖 AA# 本地记录格式。通用时间核对仍在独立模块 [RunTimeline.cs](maa-arknights-assistant/cli/RunTimeline.cs)。[原生绑定](maa-arknights-assistant/bridge/windows/Schedule.cs)和合并发行物保留 AGPL。
+- **下一步**　核对休眠、跨时区和系统调时后显示的下一次计划，特别留意本地时间不存在或出现两次的情况。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

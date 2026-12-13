@@ -83,6 +83,37 @@ internal static partial class Cli
         var gui = new Obj { ["platform"] = "windows", ["pid"] = 42, ["maa_dir"] = root, ["idle"] = true, ["tasks"] = new Arr() };
         var core = Path.Combine(debug, "asst.log");
         var log = Path.Combine(debug, "gui.log");
+        // Local log evidence proves at most a timer attempt or an explicit skip.
+        // Never infer execution from a nearby queue or from a notification.
+        var testNow=new DateTimeOffset(2027,1,2,0,5,0,TimeSpan.Zero);
+        var backup=Path.Combine(debug,"gui.bak.log");
+        static string TimerLine(string time,string message,string level="INF") =>
+            $"[{time}.000][{level}][TaskQueueViewModel]     <18> {message}\r\n";
+        File.WriteAllText(backup,TimerLine("2027-01-01 00:04:59","Scheduled start: Timer Index: 7")+
+            TimerLine("2027-01-01 23:59:00","Scheduled start: Timer Index: 0"));
+        File.WriteAllText(log,
+            TimerLine("2027-01-02 00:00:00","Scheduled start notification: Timer Index: 5, Start Time: PRIVATE")+
+            TimerLine("2027-01-02 00:02:00","Scheduled start: Timer Index: 2")+
+            TimerLine("2027-01-02 00:02:00","Scheduled start skipped: Custom configuration is enabled, but the current configuration does not match the scheduled timer configuration (Timer Index: 2). Current Configuration: PRIVATE, Scheduled Configuration: SECRET","WRN")+
+            TimerLine("2027-01-02 00:02:00","Scheduled start: Timer Index: 8")+
+            TimerLine("2027-01-02 00:03:00","Scheduled start: Timer Index: 1").Replace("TaskQueueViewModel","Other")+
+            TimerLine("2027-01-02 00:06:00","Scheduled start: Timer Index: 4")+
+            TimerLine("2027-01-02 00:04:00","Scheduled start: Timer Index: 6").TrimEnd());
+        var timerLog=TimerAttempts(gui,testNow,TimeZoneInfo.Utc);
+        var attempts=timerLog["triggers"]!.AsArray();
+        Assert(attempts.Count==2 && Int(attempts[0],"slot")==3 && Str(attempts[0],"state")=="skipped" &&
+            Str(attempts[1],"state")=="triggered" && Int(attempts[1],"slot")==1 && Int(attempts[1],"triggered_day_offset")==-1,
+            "cross-midnight, log rotation, rejected timer, no inferred completion");
+        Assert(!Json(timerLog).Contains("SECRET") && !Json(timerLog).Contains("PRIVATE"),"no raw profile or login fields");
+        var noTimers=new Obj { ["ok"]=true, ["view"]="recent", ["recent"]=timerLog };
+        Assert(ScheduleText(noTimers,false).Contains("trigger") && ScheduleText(noTimers,true).Contains("跳过"),"show previous timers when disabled");
+        File.WriteAllText(log,string.Concat(Enumerable.Repeat(TimerLine("2027-01-02 00:03:00","Scheduled start: Timer Index: 0"),40)));
+        var limited=TimerAttempts(gui,testNow,TimeZoneInfo.Utc);
+        Assert(limited["triggers"]!.AsArray().Count==16 && Flag(limited,"truncated"),"bounded history");
+        File.Delete(log);
+        File.Delete(backup);
+        Assert(Str(TimerAttempts(gui,testNow,TimeZoneInfo.Utc),"log_state")=="unavailable","absent logs do not prove no run");
+        Console.WriteLine("Native timer log projection, local day, explicit skip, redaction and retention bounds OK");
         var version = @"[INF][VersionUpdateDialogViewModel] <2> New version found: ""v6.24.0""";
         void GuiLine(string v) => File.AppendAllText(log, $"[{stamp}]{v}\r\n");
         void CoreLine(string v) => File.AppendAllText(core, $"[{stamp}][INF][Px42][Tx123] {v}\r\n");

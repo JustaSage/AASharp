@@ -8,15 +8,30 @@ namespace AASharp;
 
 internal static partial class Cli
 {
-    static Obj Schedule()
+    static Obj Schedule(bool recentOnly=false)
     {
-        var gui=Connected();
+        Obj gui;
+        try { gui=Connected(); }
+        catch (TimeoutException) when (recentOnly && !InMaaHost && !DesktopOwner)
+        {
+            // The human CLI may read the registered local history without starting
+            // an app. An unavailable host cannot prove a queue is still running.
+            var exe=AppPath();
+            if (exe==null) throw;
+            gui=new Obj {["platform"]="windows",["maa_dir"]=Path.GetDirectoryName(exe)};
+            var recent=RecentSchedule(gui,new Obj(),new Obj{["slots"]=new Arr()});
+            return new Obj {["ok"]=true,["view"]="recent",["online"]=false,["recent"]=recent};
+        }
         int pid=Int(gui,"pid");
         var raw=Rpc("schedule",new Obj {["pid"]=pid});
         Require(Int(raw,"pid")==pid && Str(raw,"profile")==Str(gui,"profile"),"读取定时计划时 MAA 实例或配置已变更，请重新核对");
+        if (recentOnly)
+            return new Obj {["ok"]=true,["view"]="recent",["online"]=true,["recent"]=RecentSchedule(gui,raw,raw)};
         string wake=Flag(raw,"wake_enabled") && raw["slots"] is Arr {Count:>0} slots
             ? ReadWakeTask(Str(raw,"task_name"),slots) : "off";
         var result=DescribeSchedule(raw,DateTime.Now,wake);
+        try { result["recent"]=RecentSchedule(gui,raw,result); }
+        catch (Exception ex) when (DiagnosticReadError(ex)) { result["recent"]=new Obj { ["tracking"]="unavailable" }; }
         if (Int(result,"enabled_count")==0) return result;
         Dictionary<string,Obj>? profiles=null;
         // Loading task data is optional. A missing profile, older bridge or
@@ -39,6 +54,9 @@ internal static partial class Cli
     {
         var result=snapshot.DeepClone().AsObject();
         result.Remove("task_name");
+        result.Remove("timer_observations");
+        result.Remove("timer_tracking");
+        result.Remove("timer_save_failed");
         var rows=result["slots"]!.AsArray();
         var warnings=new Arr();
         bool custom=Flag(result,"custom_profile"),force=Flag(result,"forced");

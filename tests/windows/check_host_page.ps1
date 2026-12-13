@@ -33,7 +33,7 @@ function Assert-Layout([int] $Width, [string[]] $Controls) {
     }
 }
 
-$normal = 'Access','Stop','Progress','PreviewScope','PreviewProtected','Preview','TimerDetails','Verify','Setup'
+$normal = 'Access','Stop','Progress','PreviewScope','PreviewProtected','Preview','TimerDetails','TimerHistory','Verify','Setup'
 $details = 'RunDetails','PreviewRemaining','PreviewBody','TimerBody'
 foreach ($name in $details) {
     if ((Get-PageControl $name).Visibility -ne 'Collapsed') { throw "Unexpected $name on first launch." }
@@ -61,7 +61,7 @@ if ((Get-PageControl RemainingActions).Visibility -ne 'Collapsed' -or
 (Get-PageControl PreviewHint).Text = '沿用上次任务设置，已开启保护仓库。'
 (Get-PageControl RemainingActions).Visibility = 'Visible'
 (Get-PageControl StartRemaining).Content = '继续 7 份配置'
-$review = 'Stop','RunDetails','PreviewRemaining','PreviewResult','ConfirmRemaining','StartRemaining','TimerDetails'
+$review = 'Stop','RunDetails','PreviewRemaining','PreviewResult','ConfirmRemaining','StartRemaining','TimerDetails','TimerHistory'
 foreach ($width in 720,872,1152) { Assert-Layout $width $review }
 'AA# tab passed narrow, default and wide WPF layout checks, collapsed and expanded.'
 

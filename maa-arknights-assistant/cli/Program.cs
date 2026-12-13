@@ -49,7 +49,7 @@ internal static partial class Cli
     static Obj Dispatch(string action, Obj p)
     {
         Require(Actions.Contains(action), "无效操作，请用 aa# catalog 查看命令");
-        if (action is not ("configure" or "plan" or "start" or "stop" or "shutdown" or "accounts" or "docs" or "wait_event"))
+        if (action is not ("configure" or "plan" or "start" or "stop" or "shutdown" or "accounts" or "docs" or "wait_event" or "schedule"))
             Require(p.Count == 0, "此操作不需要参数");
         switch (action)
         {
@@ -58,7 +58,9 @@ internal static partial class Cli
                 Require(p.Count == 1 && Str(p,"query").Trim().Length is > 0 and <= 160, "请提供 query");
                 return Docs(Str(p,"query"));
             case "profiles": return Profiles(Connected());
-            case "schedule": return Schedule();
+            case "schedule":
+                Require(p.Count==0 || p.Count==1 && Str(p,"view")=="recent","请用 aa# schedule 或 aa# schedule --recent");
+                return Schedule(p.Count!=0);
             case "configure": return Configure(p);
             case "accounts": return Accounts(p);
             case "plan": return PreviewPlan(Connected(), p);
@@ -195,6 +197,7 @@ internal static partial class Cli
             if (args is ["install","--terminal"]) args=["install","{\"terminal\":true}"];
             if (args is ["install","--migrate"]) args=["install","{\"migrate\":true}"];
             if (args is ["setup","--resume"]) args=["setup","{\"resume\":true}"];
+            if (args is ["schedule","--recent"]) args=["schedule","{\"view\":\"recent\"}"];
             if (args is ["stop","--run",var runId] && RunId(runId)) args=["stop",Json(StopRequest(runId))];
             if (args is ["--launch","--skip-startup-auto-run"]) args=["--launch"];
             if (args is ["--launch"] or ["open"]) return PrintResult("open",OpenMaa(),machine);

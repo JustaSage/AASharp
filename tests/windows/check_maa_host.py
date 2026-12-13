@@ -135,6 +135,25 @@ def check(dotnet, mock, hook, exe, root):
                 return True
         wait_for(closed, bool, timeout=12)
         end.unlink()
+    # Reading the history of a closed host must never reopen it. A saved
+    # open interval from a terminated process is not a running queue.
+    journal = ipc / "timer-history-v1.json"
+    now_ms=int(time.time()*1000)
+    def history_row(code,seconds):
+        return dict(Id=code*32, Start=now_ms-1000*seconds, End=None, Result="running",
+                    ProfileKey="a"*64,Tasks=[])
+    journal.write_text(json.dumps(dict(schema=1,runs=[
+        history_row("a",61),history_row("b",90000),history_row("c",-200),
+        dict(history_row("d",50),Result="completed",End=now_ms,Tasks=["PRIVATE"]),
+        dict(history_row("e",80),Result="completed",End=now_ms-90000,Tasks=["Award"])])),encoding="utf-8")
+    before=journal.read_bytes()
+    history=subprocess.run([str(exe),"--json","schedule","--recent"],env=env,cwd=ipc,
+                           capture_output=True,check=True,timeout=30)
+    offline=json.loads(history.stdout)
+    assert not offline["online"] and len(offline["recent"]["runs"])==1,offline
+    assert offline["recent"]["runs"][0]["state"]=="unverified" and b"PRIVATE" not in history.stdout
+    assert journal.read_bytes()==before and not (ipc/"workflow.json").exists()
+    journal.unlink()
     host_env = dict(env, MAA_GUI_BRIDGE="1", MAA_OLD_HOOKS="", DOTNET_STARTUP_HOOKS=str(hook),
                     AASHARP_HOST_EXE=str(exe), AASHARP_HOST_SHA256=hashlib.sha256(exe.read_bytes()).hexdigest())
     proc = subprocess.Popen([str(app), "--skip-startup-auto-run"], env=host_env, cwd=gui)
@@ -168,10 +187,35 @@ def check(dotnet, mock, hook, exe, root):
             assert timers["slots"][1]["temporary"] and timers["slots"][1]["shadowed_by"] == 1
             assert timers["wake_registration"] == "off" and "task_name" not in timers
             assert timers["native_schedule"] and timers["order"] == [1, 2]
+            assert timers["recent"]["tracking"]=="available" and not timers["recent"]["runs"]
+            assert "timer_observations" not in timers and "timer_tracking" not in timers
             assert timers["next"]["queue"]["account_mode"] == "configured"
             assert timers["next"]["queue"]["uses"] == ["medicine", "stone"]
             assert timers["slots"][1]["projection"] == "preempted"
             assert not any(name in json.dumps(timers) for name in ["original", "alternate", "never-export-this"])
+            # Both paths use the very same queue. A direct, non-timer invocation
+            # never becomes scheduled work even if it runs in the same minute.
+            def timer_case(case):
+                marker=ipc/("mock-time-"+case)
+                marker.touch()
+                wait_for(lambda: mcp.call("status"),lambda _:not marker.exists())
+                details=mcp.call("schedule",view="recent")
+                assert details["online"] and details["view"]=="recent" and "slots" not in details
+                return details["recent"]
+            assert timer_case("other")["runs"] == []
+            successful=timer_case("completed")
+            record=successful["runs"][0]
+            assert record["state"]=="completed" and record["profile"]=="test" and record["started_at"]<=record["ended_at"],record
+            assert set(record["tasks"])=={"StartUp","Award","DepotMaintain"}
+            assert not any(key in json.dumps(successful) for key in ["never-export-this","profile_key","account_name"])
+            assert timer_case("skipped")["runs"][0]["state"]=="unverified"
+            assert timer_case("failed")["runs"][0]["state"]=="failed"
+            assert timer_case("stopped")["runs"][0]["state"]=="stopped"
+            assert timer_case("active")["runs"][0]["state"]=="running"
+            closed=timer_case("finish")
+            assert closed["runs"][0]["state"]=="completed" and len(closed["runs"])==5
+            assert not (ipc / "workflow.json").exists() and not (ipc / "mock-runs.jsonl").exists()
+            print("Only proven native timer calls counted, with independent result checks.",flush=True)
             preview = mcp.call("plan", scope="profiles")
             assert preview["ok"] and preview["review"]["approval_count"] == 2, preview
             assert preview["review"]["native_run_tracking"]
@@ -259,6 +303,9 @@ def check(dotnet, mock, hook, exe, root):
             assert [i["completed_tasks"] for i in status["progress"]["items"]] == [["StartUp","Award"]]*2
             assert all("submitted_tasks" not in r for r in status["receipts"])
             assert "profile_host" not in status and "profile_phases" not in status
+            past=mcp.call("schedule")["recent"]
+            assert len(past["runs"])==5 and past["runs"][0]["state"]=="completed",past
+            assert "never-export-this" not in (ipc/"timer-history-v1.json").read_text(encoding="utf-8")
         assert len(runs()) == 5
         print("Verified two profile queues exactly once, fresh MAA owners and original profile restoration")
 

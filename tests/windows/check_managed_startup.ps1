@@ -170,6 +170,9 @@ function Start-FixtureHost([bool] $Wake) {
     } while ([DateTime]::UtcNow -lt $deadline)
     if (!$status.auto_load -or !$status.private_maa -or !$status.tab_ready -or $proc.Id -ne $status.pid) { throw 'AA# did not load.' }
     $plan = Invoke-FixtureTool maa_schedule
+    if ($plan.recent.tracking -ne 'available' -or $plan.recent.runs.Count -ne 0) {
+        throw 'The official host did not expose the timer observer, or mere startup was counted as a real run.'
+    }
     if ($plan.skip_startup_run -ne $Wake -or $plan.busy -or $plan.run_on_startup -or $plan.enabled_count -ne 0) {
         throw 'Unexpected startup or schedule state.'
     }
@@ -248,8 +251,17 @@ function Assert-FixturePreview([int] $ProcessId) {
         Start-Sleep -Milliseconds 150
     }
     if ($timers.Current.Name -notmatch '未来 24 小时|没有启用定时任务') { throw 'Missing native timer view.' }
-    $day.GetCurrentPattern($invoke).Invoke()
-    Write-Output 'The native timer detail panel opened and closed.'
+    $history = Find-FixtureControl $ProcessId TimerHistory
+    $history.GetCurrentPattern($invoke).Invoke()
+    $deadline=[DateTime]::UtcNow.AddSeconds(20)
+    while ($timers.Current.Name -notmatch '没有可核对的定时队列记录' -and [DateTime]::UtcNow -lt $deadline) {
+        Start-Sleep -Milliseconds 150
+    }
+    if ($timers.Current.Name -notmatch '过去 24 小时' -or $timers.Current.Name -notmatch '没有可核对的定时队列记录') {
+        throw 'The schedule history did not replace the forecast.'
+    }
+    $history.GetCurrentPattern($invoke).Invoke()
+    Write-Output 'Switched between forecast and saved native timer results without submitting a task.'
     Write-Output 'Protected WPF and MCP previews passed without creating a workflow.'
 }
 function Assert-FixturePreference([bool] $Expected) {

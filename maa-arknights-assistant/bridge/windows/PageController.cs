@@ -312,29 +312,34 @@ internal static partial class Cli
         finally { EnablePreview(true); }
     }
 
-    static async Task ToggleTimerDetails()
+    static bool viewingHistory;
+    static async Task ToggleTimerDetails(bool history)
     {
         var body=Element("TimerBody");
-        if (Property(body,"Visibility")?.ToString()=="Visible")
+        SetElement("TimerHistory","Content","过去 24 小时");
+        SetElement("TimerDetails","Content","未来 24 小时");
+        if (Property(body,"Visibility")?.ToString()=="Visible" && history==viewingHistory)
         {
             SetVisibility(body,false);
-            SetElement("TimerDetails","Content","未来 24 小时");
             SetElement("TimerResult","Text","");
             return;
         }
+        viewingHistory=history;
+        SetElement("TimerHistory","IsEnabled",false);
         SetElement("TimerDetails","IsEnabled",false);
         try
         {
             SetVisibility(body,true);
-            SetElement("TimerResult","Text","正在核对定时与配置…");
-            var result=await Task.Run(()=>Invoke("schedule",new Obj()));
+            SetElement("TimerResult","Text",history ? "正在核对最近的定时记录…" : "正在核对定时与配置…");
+            var result=await Task.Run(()=>Invoke("schedule",history ? new Obj { ["view"]="recent" } : new Obj()));
             var text=Flag(result,"ok") ? ScheduleText(result,true) : "无法核对定时，请检查 MAA 当前配置。";
             SetElement("TimerResult","Text",DateTime.Now.ToString("HH:mm:ss")+"  ·  "+text);
         }
         finally
         {
             SetElement("TimerDetails","IsEnabled",true);
-            SetElement("TimerDetails","Content","收起明细");
+            SetElement("TimerHistory","IsEnabled",true);
+            SetElement(history?"TimerHistory":"TimerDetails","Content","收起明细");
         }
     }
 
@@ -362,7 +367,8 @@ internal static partial class Cli
                     await StartReviewed(true);
                     break;
                 case "TimerDetails":
-                    await ToggleTimerDetails();
+                case "TimerHistory":
+                    await ToggleTimerDetails(name=="TimerHistory");
                     break;
                 case "DismissPreview":
                     previewGeneration++;

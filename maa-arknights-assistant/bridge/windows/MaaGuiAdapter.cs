@@ -404,10 +404,11 @@ internal static partial class Gui
         try
         {
             var current=Get(args,"NewState");
+            var previous=Get(args,"OldState");
+            ObserveScheduledQueue(previous,current);
             if (Get(current,"Idle") is not false) return;
             var owner=Get(current,"Owner");
             if (owner.ToString()=="None") return;
-            var previous=Get(args,"OldState");
             if (Get(previous,"Idle") is true || !Equals(Get(previous,"Owner"),owner))
                 AASharp.Cli.RecordQueueStart();
         }
@@ -603,7 +604,7 @@ internal static partial class Gui
         if (action=="status") return Snapshot();
         if (req.TryGetProperty("pid",out var pid) && pid.GetInt32()!=Environment.ProcessId) throw new Exception("MAA 实例已变更");
         if (action=="profiles") return Profiles(req);
-        if (action=="schedule") return ReadTimers();
+        if (action=="schedule") return ReadTimers(includeHistory:true);
         if (action=="stop") {
             if (req.TryGetProperty("expected_receipt",out var receipt) &&
                 (!busy || runState!="running" || runId!=receipt.GetString()))

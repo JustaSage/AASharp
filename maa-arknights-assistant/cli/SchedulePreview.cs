@@ -74,6 +74,15 @@ internal static partial class Cli
 
     static string ScheduleText(Obj plan,bool zh)
     {
+        if (Str(plan,"view")=="recent" && plan["recent"] is Obj recent)
+            return (Flag(plan,"online",true)?"":zh?"MAA 未连接，仅读取已保存的记录。\n":"MAA is offline. Showing saved records only.\n")+
+                RecentTimersText(recent,zh);
+        string forecast=ForecastText(plan,zh);
+        return !zh && plan["recent"]!=null ? forecast+"\nCheck the past 24 hours with aa# schedule --recent." : forecast;
+    }
+
+    static string ForecastText(Obj plan,bool zh)
+    {
         if (plan["next"]==null)
             return Int(plan,"enabled_count")>0
                 ? (zh?"没有有效的定时时间，请在 MAA 中核对。":"No valid timer times. Check MAA settings.")

@@ -11,6 +11,18 @@
 
 [官方定时执行说明](https://docs.maa.plus/zh-cn/manual/introduction/others.html#定时执行) · [定时唤醒源码](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/src/MaaWpfGui/Utilities/ScheduledWakeUp.cs#L159-L244)
 
+## 过去 24 小时
+
+从 Windows AA# preview.10 起，在「AA# → MAA 定时执行」选择「过去 24 小时」，或运行 `aa# schedule --recent`。MAA 已退出时，终端可查看保存的记录，不会拉起 MAA。助手在已连接的宿主调用 `maa_schedule {"view":"recent"}`。时间以电脑当前时区为准，跨午夜显示两端的日期。
+
+- `recent.runs` 显示从原生定时入口实际进入队列的记录。`completed` 需要本轮开始时选中的任务都回报完成。`failed` 表示有任务报错，`stopped` 表示观察到停止，`running` 只用于当前进程正在跟踪的执行。`unverified` 包括跳过部分任务、切换配置时丢失结果或进程意外退出。没有证据时不要自动补跑。
+- `recent.triggers` 单独列出触发日志。`triggered` 表示 MAA 检查到定时时刻，`skipped` 表示记录了配置不符而跳过。触发后仍可能被取消或启动失败。编号从 1 开始，不把同一分钟内手动运行的任务归到某个定时。
+- `tracking=available` 说明当前宿主接上了可用的观察入口。缺少调用链、旧版宿主、轮换日志、程序未运行或进程切换都可能造成缺口。`log_state`、`storage`、`truncated` 提示日志、存储或显示限制。没有记录不能证明没跑过。`runs` 只确认 MAA 队列状态，不证明已登录某个游戏号，也不提供实际消耗。
+
+AA# 在本机 `state/timer-history-v1.json` 保存最多 32 条最近观察，写入时淘汰超出 24 小时范围的记录。每条只含随机编号、时间、状态、配置名的 SHA-256 摘要和已知任务类型。仅当摘要能与当前活动配置或当前定时配置匹配时才显示名称。另从 `gui.log` 和 `gui.bak.log` 分别读取末尾最多 512 KiB，展示最多 16 条触发或跳过信息，忽略未写完的行和夏令时无法确定的本地时间。
+
+核对依据见 MAA 6.23.3 的[定时处理](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/src/MaaWpfGui/ViewModels/UI/TaskQueueViewModel.cs#L1167-L1249)、[进入队列](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/src/MaaWpfGui/ViewModels/UI/TaskQueueViewModel.cs#L2571-L2597)和[状态事件](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/src/MaaWpfGui/States/RunningState.cs#L460-L465)。
+
 ## 未来 24 小时
 
 从 preview.10 开始，在 MAA 的「AA# → MAA 定时执行」点击「未来 24 小时」，也可运行 `aa# schedule`。助手只需调用一次 `maa_schedule`。显示每项计划的下一次发生时刻，按本机时间排列。只读取 MAA 和 Windows 已有设置，不创建计划，也不会触发登录或任务。

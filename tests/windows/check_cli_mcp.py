@@ -143,6 +143,8 @@ def check(exe, root):
         assert set(tools) == set(legacy.TOOLS) | {"maa_" + name for name in
             ("inventory", "emulators", "connect", "verify", "setup", "self_update", "desktop_status", "confirm_agreement", "schedule")}
         assert tools["maa_schedule"]["annotations"]["readOnlyHint"]
+        assert tools["maa_schedule"]["inputSchema"]["properties"]["view"]["enum"]==["recent"]
+        assert "recent.triggers" in tools["maa_schedule"]["description"]
         for name in ("connect", "setup", "verify", "confirm_agreement"):
             assert not tools["maa_" + name]["annotations"]["readOnlyHint"]
         assert tools["maa_self_update"]["annotations"]["readOnlyHint"]
@@ -150,6 +152,9 @@ def check(exe, root):
             props = tools[name]["inputSchema"]["properties"]
             if name=="maa_confirm_agreement":
                 assert set(props)=={"accept"} and tools[name]["annotations"]["destructiveHint"]
+                continue
+            if name == "maa_schedule":
+                assert set(props) == {"view"} and props["view"]["type"] == "string"
                 continue
             if name == "maa_setup":
                 assert set(props) == {"index", "client", "resume", "account"}
@@ -181,6 +186,8 @@ def check(exe, root):
         assert c.receive("safe")["result"] == {}
         assert not list(root.glob("request-*.json"))
         for name, args in [("accounts", {"sync":"no"}), ("setup", {"command":"ignored"}),
+                           ("schedule", {"view":"future"}), ("schedule", {"view":True}),
+                           ("schedule", {"view":"recent", "allow":["all"]}),
                            ("confirm_agreement", {}), ("confirm_agreement", {"accept":"yes"}),
                            ("setup", {"offline_maa":"blocked"}), ("setup", {"host":"blocked"}),
                            ("connect", {"provider":"blocked"}), ("self_update", {"apply":True}),

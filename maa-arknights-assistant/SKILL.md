@@ -41,6 +41,7 @@ if ($hash -ne $app.sha256) { throw 'Invalid AA# installation' }
 
 ## 定时执行
 
+- 问“昨晚定时有没有跑”时，调用 `maa_schedule {"view":"recent"}`。按 `recent.runs` 的日期、配置和结果回答。`recent.triggers` 只表示定时触发或跳过，不能用时间接近、手动提交的回执、唤醒登记或当前设置代替执行证据。记录不全时不要自动补跑。
 - 用 `maa_schedule` 只读查看 MAA 原生定时、系统本地时间、配置切换和冲突。`wake_registration=verified` 仅代表 Windows 计划任务已匹配。用户仍须登录，唤醒受电源策略影响。定时不等于已执行。
 - AA# 随它安装的 MAA.exe 自动加载。开启「启动后自动运行」时直接打开 MAA 可能提交勾选任务。不要替用户创建额外定时或在预计触发时间补发任务。
 

@@ -200,7 +200,7 @@ namespace MaaWpfGui.ViewModels.UI {
 namespace MaaWpfGui.States {
  public class RunningState {
     public static RunningState Instance {get;}=new();
-    public record Sample(bool Idle,string Owner);
+    public record Sample(bool Idle,string Owner,bool Stopping=false);
     public sealed class Change(Sample before,Sample after) : EventArgs {
        public Sample OldState {get;}=before;
        public Sample NewState {get;}=after;
@@ -208,14 +208,21 @@ namespace MaaWpfGui.States {
     public event EventHandler<Change> StateChanged;
     Sample snapshot=new(true,"None");
     public bool Idle {get=>snapshot.Idle;set=>Move(value,value?"None":"TaskQueue");}
-    void Move(bool idle,string owner){
+    void Move(bool idle,string owner,bool stopping=false){
         var old=snapshot;
-        snapshot=new(idle,owner);
+        snapshot=new(idle,owner,stopping);
         StateChanged?.Invoke(this,new Change(old,snapshot));
     }
     public void SetIdle(bool value,string caller)=>Move(value,"None");
+    public void RequestStop()=>Move(false,"TaskQueue",true);
     public bool CanInterrupt(){
         var folder=Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR")!;
+        foreach (string mode in new[]{"other","completed","skipped","failed","stopped","active","finish"}) {
+            var flag=Path.Combine(folder,"mock-time-"+mode);
+            if (!File.Exists(flag)) continue;
+            File.Delete(flag);
+            Instances.TaskQueueViewModel.SimulateStart(mode);
+        }
         // Finish an entire native queue before the next status snapshot.
         foreach (var marker in new[]{"mock-native-cycle","mock-connection-cycle"}) {
            string path=Path.Combine(folder,marker);
@@ -277,7 +284,28 @@ namespace MaaWpfGui.Helper {
     public List<object> LogItemViewModels {get;}=[];
     public object PostActionSetting=>new {Shutdown=false,Hibernate=false,Sleep=false,ExitArknights=false,ExitSelf=false,
         ExitEmulator=false,ExitPCClient=false,LockScreen=false,BackToAndroidHome=false};
+    string testMode;
+    public void SimulateStart(string mode) {
+        if(mode=="finish"){RunningState.Instance.Idle=true;return;}
+        testMode=mode;
+        try {
+            if(mode=="other") LinkStart().GetAwaiter().GetResult();
+            else HandleScheduledStart(0).GetAwaiter().GetResult();
+        } finally {testMode=null;}
+    }
+    private async Task HandleScheduledStart(int index) => await LinkStart();
+    public async Task LinkStart() => await LinkStartWithTasks(ConfigFactory.CurrentConfig.TaskQueue);
     public async Task LinkStartWithTasks(IEnumerable<BaseTask> rows) {
+        if(testMode!=null) {
+            foreach(var row in TaskItemViewModels) row.StatusDisplay="Idle";
+            RunningState.Instance.Idle=false;
+            foreach(var row in TaskItemViewModels) row.StatusDisplay="Completed";
+            if(testMode=="failed") TaskItemViewModels[0].StatusDisplay="Error";
+            if(testMode=="skipped") TaskItemViewModels[0].StatusDisplay="Skipped";
+            if(testMode=="stopped") RunningState.Instance.RequestStop();
+            if(testMode!="active") RunningState.Instance.Idle=true;
+            return;
+        }
         RunningState.Instance.Idle=false;
         foreach(var row in TaskItemViewModels)row.StatusDisplay="Skipped";
         if (Connection.Mode("mock-host")) await HostedQueue.Record(rows);

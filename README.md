@@ -33,6 +33,7 @@
 开始菜单的 **AA#** 和 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe` 都能打开带第五个标签页的 MAA。直接打开 MAA 会遵循其「启动后自动运行」设置。通过 AA# 打开会跳过这次自动运行。MCP 开关重启后仍然生效。
 
 - **定时**。MAA 在托盘时继续工作。完全退出后，要在 MAA 中启用「定时唤醒」才能让 Windows 尝试提前 5 分钟打开它。用户需要保持登录。电源策略和硬件也会影响唤醒。用 `aa# schedule` 或 `maa_schedule` 检查下一次时间、配置冲突和 Windows 登记。[查看细节](maa-arknights-assistant/references/manual/06-schedule.md)
+- **定时结果**。开发版 preview.10 可在「AA# → MAA 定时执行 → 过去 24 小时」或 `aa# schedule --recent` 查看哪些定时队列启动过、哪些回报完成、哪些需要核对。即使 MAA 已退出，也能从终端查看保存的记录。[如何核对](maa-arknights-assistant/references/manual/06-schedule.md#过去-24-小时)
 - **公告**。勾选「不再显示」后，更新公告也不会在启动时弹出。需要查看或恢复自动显示时，打开 AA# 页。此设置不影响用户协议。
 - **游戏资源**。开启 MAA「自动下载更新包」后，启动检查或定时检查发现新资源，AA# 会在空闲时调用 MAA 完成更新。无 CDK 也能使用 MAA 内置的 GitHub 下载。已有的有效 Mirror 酱配置继续生效。未填 CDK 时，启动提醒显示在 AA# 页，无需点确认。可用 `aa# updates` 查看更新进度和重试时间。MAA 程序更新设置保持原样。
 

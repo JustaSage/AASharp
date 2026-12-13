@@ -113,7 +113,7 @@ internal static partial class Cli
             0=>zh?"今天":"Today", -1=>zh?"昨天":"Yesterday",
             _=>local.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)
         };
-        return day+" "+local.ToString(showOffset?"HH:mm zzz":"HH:mm",CultureInfo.InvariantCulture);
+        return day+" "+local.ToString(showOffset || TimeZoneInfo.Local.IsAmbiguousTime(local) ? "HH:mm zzz":"HH:mm",CultureInfo.InvariantCulture);
     }
 
     static Obj WorkflowTimeline(Obj job,Arr? items)

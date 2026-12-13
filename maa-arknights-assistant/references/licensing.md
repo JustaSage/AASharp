@@ -37,7 +37,7 @@
 | [bridge/windows/Onboarding.cs](../bridge/windows/Onboarding.cs) | MAA 协议、设置向导及完成状态的读写 |
 | [bridge/windows/Profiles.cs](../bridge/windows/Profiles.cs) | 官方 Profile、队列快照及切换后的重启交接 |
 | [bridge/windows/ResourceUpdates.cs](../bridge/windows/ResourceUpdates.cs) | 原生更新设置、资源下载和重载调用 |
-| [bridge/windows/Schedule.cs](../bridge/windows/Schedule.cs) | MAA 的定时槽位、配置与计划唤醒字段 |
+| [bridge/windows/Schedule.cs](../bridge/windows/Schedule.cs) | MAA 的定时槽位、配置与计划唤醒字段，以及[定时入口](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/src/MaaWpfGui/ViewModels/UI/TaskQueueViewModel.cs#L1167-L1249)和队列状态的直接绑定。观察结果的保存与展示见可独立按 CC0 使用的 [ScheduleHistory.cs](../cli/ScheduleHistory.cs)。 |
 | [bridge/windows/StartupUpdates.cs](../bridge/windows/StartupUpdates.cs) | 启动检查时序、窗口事件与更新源内部状态 |
 
 ### 其余例外
