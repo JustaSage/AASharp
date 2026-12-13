@@ -6,7 +6,8 @@
 - `maa-arknights-assistant/bridge/windows/ResourceWatch.cs` 接收版本、是否有更新、空闲状态和时间。它只作判断，调用方负责下载、加载和报告结束。把文件作为源码加入你的项目即可使用内部类型。
 - `maa-arknights-assistant/bridge/windows/WindowLabels.cs` 格式化窗口和托盘的文字，保留自定义前缀，重复调用不会重复加标记。
 - `maa-arknights-assistant/cli/QueueReview.cs` 只接收内存数据。`Conflicts` 对同一客户端、同一设备的匹配串做规范化，只返回冲突位置。`Permissions` 核对作战、领奖和库存保持的授权，`Combat` 读取次数上限和连战倍率，`Effects` 列出可能的额外消耗。用法见 `Program.cs` 中的合成示例。
+- `maa-arknights-assistant/cli/DailyTimeline.cs` 推演本地时间的每日计划。输入时段、优先顺序、配置名、当前时刻和提前分钟数，返回下一次发生时刻、预计的活动配置和抢占关系。它不读取系统时间，也不登记或运行任何任务。
 
-全部示例可按 CC0-1.0 复用。`QueueReview.cs`、示例项目和测试采用 CC0-1.0。其他三个源文件还可选择 AGPL-3.0-only。压缩包中的 AGPL 全文供选择该许可的使用者查阅。完整 AA# 安装包有独立的发行许可。
+全部示例可按 CC0-1.0 复用。`DailyTimeline.cs`、`QueueReview.cs`、示例项目和测试采用 CC0-1.0。其他三个源文件还可选择 AGPL-3.0-only。压缩包中的 AGPL 全文供选择该许可的使用者查阅。完整 AA# 安装包有独立的发行许可。
 
 在完整源码仓库中可用 Python 3.11 以上运行 `python tools/check_licenses.py --export-sample AA-reuse.zip`，目标文件须尚不存在。

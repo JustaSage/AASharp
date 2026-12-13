@@ -164,6 +164,11 @@ def check(dotnet, mock, hook, exe, root):
             assert timers["enabled_count"] == 2 and timers["next"]["slot"] == 1, timers
             assert timers["slots"][1]["temporary"] and timers["slots"][1]["shadowed_by"] == 1
             assert timers["wake_registration"] == "off" and "task_name" not in timers
+            assert timers["native_schedule"] and timers["order"] == [1, 2]
+            assert timers["next"]["queue"]["account_mode"] == "configured"
+            assert timers["next"]["queue"]["uses"] == ["medicine", "stone"]
+            assert timers["slots"][1]["projection"] == "preempted"
+            assert not any(name in json.dumps(timers) for name in ["original", "alternate", "never-export-this"])
             preview = mcp.call("plan", scope="profiles")
             assert preview["ok"] and preview["review"]["approval_count"] == 2, preview
             assert preview["missing_allow"] == ["medicine", "stone"]

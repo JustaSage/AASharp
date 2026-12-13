@@ -59,7 +59,7 @@
 
 Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日常，实测两个官服账号依次唤醒、作战、公招检查、信用和领奖。保护仓库时会跳过可能消耗库存交付订单的基建。官方 Profile 轮换已通过模拟宿主测试。建议先预览计划。遇到登录验证，请本人处理并核对上次任务结果。
 
-开发版 preview.10 可从「AA# → 运行预览」或 `aa# plan --profiles` 检查所有官方配置。加上 `--protect` 比较保护仓库后的任务变化。助手用 `maa_plan` 获取同一份[逐项预览](maa-arknights-assistant/references/tasks.md#运行预览)。预览不扫描账号、不保存设置，也不会启动任务。
+开发版 preview.10 可从「AA# → 运行预览」或 `aa# plan --profiles` 检查所有官方配置。加上 `--protect` 比较保护仓库后的任务变化。助手用 `maa_plan` 获取同一份[逐项预览](maa-arknights-assistant/references/tasks.md#运行预览)。预览不扫描账号、不保存设置，也不会启动任务。在「MAA 定时执行」点[未来 24 小时](maa-arknights-assistant/references/manual/06-schedule.md#未来-24-小时)，可核对各时段的队列、消耗和配置冲突。
 
 ## 任务进度与停止
 

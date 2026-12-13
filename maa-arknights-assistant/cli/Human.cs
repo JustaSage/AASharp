@@ -155,28 +155,7 @@ internal static partial class Cli
             : "MAA connected. "+status;
     }
 
-    static string HumanSchedule(Obj r)
-    {
-        if (r["next"] is not Obj next) return "No enabled MAA timers. Set one in MAA Settings.";
-        var lines=new List<string> { $"Next MAA timer: {Str(next,"start_at").Replace('T',' ')} local time · {Str(next,"profile")}" };
-        if (Flag(r,"wake_enabled"))
-            lines.Add($"Wake: {Str(next,"wake_at").Replace('T',' ')} · Windows task {Str(r,"wake_registration").Replace('_',' ')}.");
-        if (next["switch_at"]!=null) lines.Add($"Profile switch: {Str(next,"switch_at").Replace('T',' ')}.");
-        foreach (var text in r["warnings"]!.AsArray().Select(w=>Str(w,"code") switch {
-            "KEEP_MAA_OPEN"=>"Keep MAA running. Scheduled wake is off.",
-            "FORCE_CAN_INTERRUPT"=>"Forced start may stop a running task.",
-            "BUSY_MAY_SKIP"=>"MAA is busy. The timer may be skipped.",
-            "DUPLICATE_TIME"=>$"Timers {Int(w,"other_slot")} and {Int(w,"slot")} share a start time. Only the first can run.",
-            "PROFILE_TIME_COLLISION"=>$"Check timers {Int(w,"slot")} and {Int(w,"other_slot")}. A profile check overlaps a start time.",
-            "PROFILE_MISSING"=>"A timer points to a missing profile.",
-            "TEMPORARY_TIMER"=>"A temporary timer may be cleared on restart.",
-            "RUN_ON_STARTUP"=>"Opening MAA directly can also start tasks.",
-            "AUTO_LOAD_UNVERIFIED"=>"AA# auto-load has not been verified.",
-            "SWITCH_MISSED_CHECK_PROFILE" or "SWITCH_MISSED_SKIP"=>"The profile switch time has passed. Check the active profile.",
-            _=>""
-        }).Where(line=>line.Length>0).Distinct()) lines.Add(text);
-        return string.Join(Environment.NewLine,lines);
-    }
+    static string HumanSchedule(Obj plan) => ScheduleText(plan,false);
 
     static string Human(string action,Obj r)
     {

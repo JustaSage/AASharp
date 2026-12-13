@@ -162,6 +162,16 @@ function Assert-FixturePreview([int] $ProcessId) {
     }
     (Find-FixtureControl $ProcessId DismissPreview).GetCurrentPattern($invoke).Invoke()
     $protected.GetCurrentPattern($toggle).Toggle()
+    $day=Find-FixtureControl $ProcessId TimerDetails
+    $day.GetCurrentPattern($invoke).Invoke()
+    $timers=Find-FixtureControl $ProcessId TimerResult
+    $deadline=[DateTime]::UtcNow.AddSeconds(20)
+    while ($timers.Current.Name -notmatch '未来 24 小时|没有启用定时任务' -and [DateTime]::UtcNow -lt $deadline) {
+        Start-Sleep -Milliseconds 150
+    }
+    if ($timers.Current.Name -notmatch '未来 24 小时|没有启用定时任务') { throw 'Missing native timer view.' }
+    $day.GetCurrentPattern($invoke).Invoke()
+    Write-Output 'The native timer detail panel opened and closed.'
     Write-Output 'Protected WPF and MCP previews passed without creating a workflow.'
 }
 function Assert-FixturePreference([bool] $Expected) {

@@ -1,5 +1,5 @@
 [
-  {"name":"maa_schedule","description":"只读查看此 MAA 的原生定时任务、下一次时间、配置切换、Windows 定时唤醒登记和冲突。时间是系统本地时间，计划不保证已经执行。不会启动 MAA 或修改定时。","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false}},
+  {"name":"maa_schedule","description":"只读检查未来 24 小时的 MAA 原生定时。按 order 读取 slots 的具体队列、可能消耗、提前切配置、唤醒与冲突。projection 是本地时间推演，不是执行记录。临时保护对原生定时无效。不会启动 MAA 或修改定时。","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false}},
   {"name":"maa_docs","description":"按关键词查询内置中文 MAA 手册、操作说明和官方链接。","inputSchema":{"type":"object","properties":{"query":{"type":"string"}},"additionalProperties":false,"required":["query"]},"annotations":{"readOnlyHint":true,"destructiveHint":false}},
   {"name":"maa_catalog","description":"查询工具和请求示例。","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false}},
   {"name":"maa_doctor","description":"检查桌面版连接、实际设备配置和错误提示。","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false}},

@@ -50,8 +50,11 @@ internal static partial class Cli
             SetElement("NextTimer","Text",$"{When("start_at")}  ·  {Str(next,"profile")}  ·  已启用 {Int(plan,"enabled_count")} 项");
             var notes=new List<string> { Flag(plan,"wake_enabled") ? $"计划在{When("wake_at")} 唤醒" : "未开启定时唤醒，请保持 MAA 运行" };
             if (next["switch_at"]!=null) notes.Add($"计划在{When("switch_at")} 切换配置");
-            if (plan["warnings"]!.AsArray().Any(w=>Str(w,"code") is "DUPLICATE_TIME" or "PROFILE_TIME_COLLISION"))
-                notes.Add("时间可能冲突，请检查定时设置");
+            var warnings=plan["warnings"]!.AsArray();
+            if (warnings.Any(w=>Str(w,"code") is "DUPLICATE_TIME" or "PROFILE_TIME_COLLISION" or "START_PREEMPTED"))
+                notes.Add("定时可能冲突，请查看明细");
+            if (warnings.Any(w=>Str(w,"code") is "PROFILE_MISMATCH_RISK" or "PROFILE_MISMATCH_SKIP" or "PROFILE_MISSING"))
+                notes.Add("执行时配置可能不符");
             if (Flag(plan,"forced")) notes.Add("强制定时可能中断当前任务");
             SetElement("TimerNote","Text",string.Join("。",notes)+"。");
         }
@@ -122,6 +125,32 @@ internal static partial class Cli
         finally { Enable(true); }
     }
 
+    static async Task ToggleTimerDetails()
+    {
+        var body=Element("TimerBody");
+        if (Property(body,"Visibility")?.ToString()=="Visible")
+        {
+            SetVisibility(body,false);
+            SetElement("TimerDetails","Content","未来 24 小时");
+            SetElement("TimerResult","Text","");
+            return;
+        }
+        SetElement("TimerDetails","IsEnabled",false);
+        try
+        {
+            SetVisibility(body,true);
+            SetElement("TimerResult","Text","正在核对定时与配置…");
+            var result=await Task.Run(()=>Invoke("schedule",new Obj()));
+            var text=Flag(result,"ok") ? ScheduleText(result,true) : "无法核对定时，请检查 MAA 当前配置。";
+            SetElement("TimerResult","Text",DateTime.Now.ToString("HH:mm:ss")+"  ·  "+text);
+        }
+        finally
+        {
+            SetElement("TimerDetails","IsEnabled",true);
+            SetElement("TimerDetails","Content","收起明细");
+        }
+    }
+
     static async void PageClicked(object sender,EventArgs _)
     {
         try
@@ -132,6 +161,9 @@ internal static partial class Cli
             {
                 case "Preview":
                     await ShowPlanPreview();
+                    break;
+                case "TimerDetails":
+                    await ToggleTimerDetails();
                     break;
                 case "DismissPreview":
                     SetVisibility(Element("PreviewBody"),false);

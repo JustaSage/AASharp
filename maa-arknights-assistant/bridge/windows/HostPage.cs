@@ -35,7 +35,7 @@ internal static partial class Cli
         SetElement("Access","IsChecked",AllowMcp);
         SetElement("Version","Text","v"+BuildVersion.Split('+')[0]);
         foreach(var button in new[]{"Copy","Access","Stop","Verify","Setup","Website","ShowAnnouncements","RetryResources",
-            "Preview","DismissPreview"})
+            "Preview","DismissPreview","TimerDetails"})
         {
             object target=Element(button);
             var click=target.GetType().GetEvent("Click")!;

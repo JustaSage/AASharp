@@ -13,6 +13,7 @@
     <Compile Include="Program.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/AccountsNames.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/QueueReview.cs" />
+    <Compile Include="../../maa-arknights-assistant/cli/DailyTimeline.cs" />
     <Compile Include="../../maa-arknights-assistant/bridge/windows/ResourceWatch.cs" />
     <Compile Include="../../maa-arknights-assistant/bridge/windows/WindowLabels.cs" />
   </ItemGroup>

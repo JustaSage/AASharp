@@ -14,6 +14,14 @@
 - **复用**　[QueueReview.cs](maa-arknights-assistant/cli/QueueReview.cs) 是纯 .NET 的 CC0 源码，可单独检查重叠匹配、资源权限及连战限制。[模拟输入和断言](tests/standalone/Program.cs)可以独立编译。读取 MAA 内部任务的适配代码仍按 AGPL 提供。
 - **下一步**　核对原生定时的实际队列和跨日切换，显示可能被跳过的任务，避免用户把 AA# 的临时限制误当成 MAA 定时的永久设置。
 
+### 第 2 轮 · 未来 24 小时
+
+- **问题**　旧版只按当前配置判断是否切换。主号 00:05、小号 00:06 的模拟定时漏掉了 00:04 先切到小号的风险，后来切回主号的时刻也可能被省略。
+- **改进**　[原生定时明细](maa-arknights-assistant/references/manual/06-schedule.md#未来-24-小时)按时间和槽位优先级推演配置变化。CLI、AA# 页与 MCP 共用结果。只显示可能的消耗和切号状态。读取不到配置时保留原有时间和唤醒检查。
+- **验证**　[槽位回归](tests/windows/cli-flow/ScheduleCases.cs)覆盖跨年、相邻配置、两种抢占方向、重复和无效时间、临时勾选及强制模式。独立用例还覆盖次日的提前检查占用今晚最后一分钟。未改变 Windows 定时任务，未做真实休眠唤醒。
+- **复用**　[DailyTimeline.cs](maa-arknights-assistant/cli/DailyTimeline.cs) 按 CC0 提供。它只接收本地时间、配置和日程值，不需要 MAA、Windows 服务或系统时钟。
+- **下一步**　让中断后的用户能辨认哪些队列有成功回执，哪些队列尚未运行，避免整批重跑。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

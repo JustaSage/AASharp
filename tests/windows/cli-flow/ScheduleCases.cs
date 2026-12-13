@@ -34,6 +34,50 @@ internal static partial class Cli
         raw["slots"]=new Arr();
         plan=DescribeSchedule(raw,start,"off");
         Require(plan["next"]==null && Int(plan,"enabled_count")==0 && HumanSchedule(plan).Contains("No enabled"),"empty");
+        // Two different targets one minute apart: the second pre-switch
+        // happens before the first start, even when the first target was active.
+        raw["slots"]=new Arr(Timer(1,0,5),Timer(2,0,6,"Morning"));
+        var near=DescribeSchedule(raw,start,"off");
+        Require(Has(near,"PROFILE_MISMATCH_RISK") && Str(near["slots"]![0],"projected_profile")=="Morning",
+            "a later pre-switch can redirect an earlier native timer");
+        var original=new Obj{ ["tasks"]=new Arr(new Obj{["type"]="Award",["enabled"]=true,["settings"]=new Obj()}) };
+        var alternate=new Obj{ ["tasks"]=new Arr(
+            new Obj{["type"]="StartUp",["enabled"]=true,
+                ["settings"]=new Obj{ ["AccountSwitchEnabled"]=true,["AccountName"]="never-share" }},
+            new Obj{["type"]="Fight",["enabled"]=true,
+                ["settings"]=new Obj{ ["StagePlan"]=new Arr("1-7"),["UseStone"]=true,["StoneCount"]=2 }},
+            new Obj{["type"]="Recruit",["enabled"]=false,["settings"]=new Obj{["UseExpedited"]=true}}) };
+        var profileData=new Dictionary<string,Obj>{{"Default",original},{"Morning",alternate}};
+        AttachScheduledQueues(near,profileData);
+        Require(Str(near["next"]!["projected_queue"],"account_mode")=="configured" &&
+            Json(near["next"]!["queue"]!["tasks"]!)=="[\"Award\"]" &&
+            Json(near["next"]!["projected_queue"]!["uses"]!)=="[\"stone\"]" && !Json(near).Contains("never-share")
+            && !Json(near).Contains("expedited") && HumanSchedule(near).Contains("1-7") &&
+            ScheduleText(near,true).Contains("可能改跑"), "show the projected queue without disclosing the selector");
+        var degraded=DescribeSchedule(raw,start,"off");
+        AttachScheduledQueues(degraded,null);
+        Require(Has(degraded,"QUEUE_UNAVAILABLE") && Str(degraded["next"],"time")=="00:05",
+            "missing tasks do not erase timer diagnostics");
+        raw["forced"]=true;
+        Require(Has(DescribeSchedule(raw,start,"off"),"PROFILE_MISMATCH_SKIP"),
+            "forced timer must not be shown running the wrong profile");
+        raw["slots"]=new Arr(Timer(1,0,5,"Morning"),Timer(2,0,50));
+        Require(Str(DescribeSchedule(raw,start,"off")["slots"]![1],"switch_at")=="2027-01-01T00:48",
+            "return to the initial profile still needs a switch");
+        raw["slots"]=new Arr(Timer(1,0,1,"Morning"),Timer(2,23,59));
+        var crossed=DescribeSchedule(raw,start,"off");
+        Require(Int(crossed["slots"]![1],"start_preempted_by")==1,"higher priority pre-switch wins");
+        raw["slots"]=new Arr(Timer(1,23,59),Timer(2,0,1,"Morning"));
+        crossed=DescribeSchedule(raw,start,"off");
+        Require(Int(crossed["slots"]![1],"switch_preempted_by")==1,"higher priority start wins");
+        raw["slots"]=new Arr(Timer(2,0,5),Timer(1,21,40,"Morning"),Timer(3,25,0));
+        plan=DescribeSchedule(raw,start,"off");
+        Require(Json(plan["order"]!)=="[2,1]" && Has(plan,"INVALID_TIME"),"time order and invalid slot");
+        raw["custom_profile"]=false;
+        raw["slots"]=new Arr(Timer(1,0,1,"Morning"),Timer(2,23,59));
+        plan=DescribeSchedule(raw,start,"off");
+        Require(Int(plan["slots"]![1],"start_preempted_by")==1 && plan["slots"]![0]!["switch_at"]==null &&
+            Str(plan["slots"]![0],"projected_profile")=="Default","non-custom checks reserve a minute without switching");
         const string exe=@"C:\app\MAA.exe";
         const string xml="""
             <Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">

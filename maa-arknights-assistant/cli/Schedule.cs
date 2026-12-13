@@ -10,12 +10,28 @@ internal static partial class Cli
 {
     static Obj Schedule()
     {
-        int pid=Int(Connected(),"pid");
+        var gui=Connected();
+        int pid=Int(gui,"pid");
         var raw=Rpc("schedule",new Obj {["pid"]=pid});
-        Require(Int(raw,"pid")==pid,"读取定时计划时 MAA 已重启，请重新核对");
+        Require(Int(raw,"pid")==pid && Str(raw,"profile")==Str(gui,"profile"),"读取定时计划时 MAA 实例或配置已变更，请重新核对");
         string wake=Flag(raw,"wake_enabled") && raw["slots"] is Arr {Count:>0} slots
             ? ReadWakeTask(Str(raw,"task_name"),slots) : "off";
-        return DescribeSchedule(raw,DateTime.Now,wake);
+        var result=DescribeSchedule(raw,DateTime.Now,wake);
+        if (Int(result,"enabled_count")==0) return result;
+        Dictionary<string,Obj>? profiles=null;
+        // Loading task data is optional. A missing profile, older bridge or
+        // concurrent restart must not erase the timer and wake diagnostics.
+        try
+        {
+            profiles=Flag(result,"custom_profile") ? ProfileInventory(gui) :
+                new(StringComparer.Ordinal) { [Str(gui,"profile")]=gui };
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or IOException or JsonException)
+        {
+            result["warnings"]!.AsArray().Add(new Obj { ["code"]="PROFILE_SNAPSHOT_UNVERIFIED" });
+        }
+        AttachScheduledQueues(result,profiles);
+        return result;
     }
 
     const string ClockFormat="yyyy-MM-dd'T'HH:mm";
@@ -33,8 +49,11 @@ internal static partial class Cli
         result["warnings"]=warnings;
         result["enabled_count"]=rows.Count;
         result["next"]=null;
-        DateTime earliest=DateTime.MaxValue;
-        var times=new Dictionary<int,int>();
+        result["native_schedule"]=true;
+        var timeline=new List<DailyTimeline.Slot>();
+        var indexed=new Dictionary<int,Obj>();
+        var order=new Arr();
+        result["order"]=order;
         void Warn(string code,int slot=0,int other=0)
         {
             var item=new Obj { ["code"]=code };
@@ -54,12 +73,30 @@ internal static partial class Cli
         foreach (var row in rows.OfType<Obj>())
         {
             int slot=Int(row,"slot"), hour=Int(row,"hour",-1), minute=Int(row,"minute",-1);
-            if (hour is <0 or >23 || minute is <0 or >59) { Warn("INVALID_TIME",slot); continue; }
-            int key=hour*60+minute;
-            DateTime start=now.Date.AddMinutes(key);
-            if (start<now) start=start.AddDays(1);
+            bool different=Flag(row,"different_config");
+            row.Remove("different_config");
+            row.Remove("hour");
+            row.Remove("minute");
+            if (hour is <0 or >23 || minute is <0 or >59 || slot<=0 || !indexed.TryAdd(slot,row))
+            {
+                Warn("INVALID_TIME",slot);
+                continue;
+            }
+            timeline.Add(new(slot,new TimeOnly(hour,minute),custom ? Str(row,"profile") : null,
+                Flag(row,"profile_exists"),!custom && different,!Flag(row,"temporary")));
+        }
+        var times=new Dictionary<DateTime,int>();
+        // MAA v6.23.3 checks the slots in order and consumes one action per
+        // minute. A switch from an earlier timer persists into later checks.
+        foreach (var item in DailyTimeline.Project(timeline,now,Str(result,"profile"),2))
+        {
+            int slot=item.Slot.Number;
+            var row=indexed[slot];
+            var start=item.StartAt;
+            order.Add(slot);
             row["time"]=start.ToString("HH:mm",CultureInfo.InvariantCulture);
             row["start_at"]=Stamp(start);
+            row["projected_profile"]=item.ActiveAtStart;
             if (start==now) row["current_minute"]=true;
             if (Flag(result,"wake_enabled"))
             {
@@ -68,36 +105,32 @@ internal static partial class Cli
             }
             if (Flag(row,"temporary")) Warn("TEMPORARY_TIMER",slot);
             if (!Flag(row,"profile_exists")) Warn("PROFILE_MISSING",slot);
-            if (custom && Flag(row,"different_config"))
+            if (custom && item.PrepareAt is { } change)
             {
-                row["switch_at"]=Stamp(start.AddMinutes(-2));
-                if (start.AddMinutes(-2)<now) Warn(force?"SWITCH_MISSED_SKIP":"SWITCH_MISSED_CHECK_PROFILE",slot);
+                row["switch_at"]=Stamp(change);
+                if (item.MissedPreparation) Warn(force?"SWITCH_MISSED_SKIP":"SWITCH_MISSED_CHECK_PROFILE",slot);
             }
-            if (!times.TryAdd(key,slot))
+            if (!times.TryAdd(start,slot))
             {
-                row["shadowed_by"]=times[key];
-                Warn("DUPLICATE_TIME",slot,times[key]);
+                row["shadowed_by"]=times[start];
+                Warn("DUPLICATE_TIME",slot,times[start]);
             }
-            if (start<earliest)
+            if (item.CompetingStart is int other) Warn("PROFILE_TIME_COLLISION",slot,other);
+            if (item.PreparationPreemptedBy is int first) row["switch_preempted_by"]=first;
+            if (item.StartPreemptedBy is int earlier)
             {
-                earliest=start;
-                result["next"]=row.DeepClone();
+                row["start_preempted_by"]=earlier;
+                if (row["shadowed_by"]==null) Warn("START_PREEMPTED",slot,earlier);
             }
+            else if (item.Mismatch)
+            {
+                row["profile_mismatch"]=true;
+                Warn(force ? "PROFILE_MISMATCH_SKIP" : "PROFILE_MISMATCH_RISK",slot);
+            }
+            row["projection"]=item.StartPreemptedBy!=null ? "preempted" :
+                item.Mismatch ? (force ? "skip" : "check_profile") : "scheduled";
+            result["next"] ??= row.DeepClone();
         }
-        // Upstream CheckTimers stops at the first match, including its
-        // two-minute pre-switch check. This collision depends on the live profile.
-        foreach (var row in rows.OfType<Obj>())
-        {
-            int slot=Int(row,"slot");
-            if (row["time"]!=null && Flag(row,"different_config") &&
-                times.TryGetValue((Int(row,"hour")*60+Int(row,"minute")+1438)%1440,out int other))
-                Warn("PROFILE_TIME_COLLISION",slot,other);
-            row.Remove("different_config");
-            row.Remove("hour");
-            row.Remove("minute");
-        }
-        if (result["next"] is Obj next)
-            result["next"]=rows.OfType<Obj>().First(x=>Int(x,"slot")==Int(next,"slot")).DeepClone();
         return result;
     }
 
