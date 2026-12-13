@@ -241,6 +241,7 @@ internal static partial class Cli
         if (items.FirstOrDefault(row=>Str(row,"state")=="check") is Obj item && item["review_step"] is Obj step)
         {
             string label=Str(progress,"scope") switch {
+                "profiles" when Int(item,"rotation_index")>0=>$"Profile {Int(item,"rotation_index")} (this run {Int(item,"index")}) · ",
                 "profiles"=>$"Profile {Int(item,"index")} · ", "all"=>$"Account {Int(item,"index")} · ", _=>""
             };
             detail+="\n"+label+StepReviewText(step,false);
@@ -273,7 +274,7 @@ internal static partial class Cli
         };
         if (Int(job,"total") is > 0 and var total && Int(job,"index") is > 0 and var index && index<=total &&
             ActiveStates.Contains(state))
-            status+=$" ({(Str(job,"scope")=="profiles"?"profile":"account")} {index} of {total})";
+            status+=$" ({(job?["progress"]?["rotation"]!=null?"this run · ":"")}{(Str(job,"scope")=="profiles"?"profile":"account")} {index} of {total})";
         string progress=ProgressText(job?["progress"] as Obj,false);
         if (progress!="") status+="\n"+progress;
         return offline ? "MAA is disconnected. Check the emulator in AA#."+ (status=="Idle"?"":"\n"+status)

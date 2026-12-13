@@ -163,7 +163,7 @@ internal static partial class Cli
         return clock;
     }
 
-    static Obj? DescribeProgress(Obj job)
+    static Obj? DescribeProgress(Obj job,Func<IEnumerable<string>>? lookup=null,bool includeEarlier=true)
     {
         var scope=Str(job,"scope");
         if (scope is not ("current" or "all" or "profiles")) return null;
@@ -206,7 +206,7 @@ internal static partial class Cli
             ["not_started"]=report.Total-report.FirstUnstarted+1, ["items"]=items,
             ["next_action"]=next, ["can_preview_remaining"]=continuation };
         if (scope=="profiles" && job.ContainsKey("continued_from"))
-            result["rotation"]=RotationProgress(job,report,items);
+            result["rotation"]=RotationProgress(job,report,items,lookup,includeEarlier);
         return result;
     }
 
@@ -256,7 +256,7 @@ internal static partial class Cli
         try { gui=Connected(activityOnly:true); }
         catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or IOException)
         { gui=null; }
-        var job=PublicWorkflow();
+        var job=PublicWorkflow(includeEarlier:false);
         var activity=ActivityReport(job,gui);
         var brief=new Obj { ["state"]=Str(job,"state","idle") };
         if (RunId(Str(job,"id"))) brief["id"]=Str(job,"id");
@@ -273,11 +273,12 @@ internal static partial class Cli
         return result;
     }
 
-    static Obj PublicWorkflow()
+    static Obj PublicWorkflow(Obj? gui=null,bool includeEarlier=true)
     {
         var job=Current();
         job.Remove("progress");
-        if (DescribeProgress(job) is Obj progress) job["progress"]=progress;
+        if (DescribeProgress(job,gui==null ? null : ()=>LiveReceiptNames(Int(gui,"pid")),includeEarlier) is Obj progress)
+            job["progress"]=progress;
         job.Remove("prior_receipts");
         job.Remove("rotation_trace");
         if (job["receipts"] is Arr receipts)
@@ -316,13 +317,54 @@ internal static partial class Cli
         });
     }
 
+    static string RotationLabel(JsonNode? item,bool zh)
+    {
+        int index=Int(item,"rotation_index");
+        string name=VisibleLabel(Str(item,"profile"));
+        if (index<1) return name;
+        return name!="" ? $"{index}. {name}" : zh?$"第 {index} 份配置":$"Profile {index}";
+    }
+
     static string ProgressText(Obj? progress,bool zh)
     {
         if (progress==null) return "";
         var clock=progress["timeline"];
         bool offsets=Flag(clock,"offset_changed");
         var lines=new List<string>();
-        if (progress["rotation"] is Obj rotation) lines.Add(RotationText(rotation,zh));
+        var rotation=progress["rotation"] as Obj;
+        if (rotation!=null) lines.Add(RotationText(rotation,zh));
+        bool combat=false;
+        void PrintItem(JsonNode? item,bool single,bool earlier)
+        {
+            string name=RotationLabel(item,zh);
+            if (name=="" && Str(progress,"scope")=="all")
+                name=zh?$"第 {Int(item,"index")} 个账号":$"Account {Int(item,"index")}";
+            if (name=="" && !single) name=(zh?"第 ":"Queue ")+Int(item,"index")+(zh?" 份":"");
+            string detail=earlier ? (zh?"接续前已完成":"completed earlier") : Str(item,"state") switch {
+                "completed"=>zh?"已完成":"completed", "active"=>zh?"处理中":"in progress",
+                "check"=>zh?"结果待核对，请勿重跑":"check result before retrying", _=>zh?"尚未开始":"not started" };
+            if (item?["completed_tasks"] is Arr tasks)
+            {
+                var kinds=ReviewValues(tasks).ToArray();
+                combat|=kinds.Contains("Fight") || kinds.Contains("DepotMaintain");
+                var labels=string.Join(zh?"、":", ",kinds.Select(kind=>ReviewLabel(kind,zh)));
+                detail=single && name=="" ? labels : detail+" · "+labels;
+            }
+            if (MomentText(item,"confirmed",zh,offsets) is { Length:>0 } at)
+                detail+=zh?$" · {at} 确认":$" · Confirmed {at}";
+            lines.Add(name==""?detail:name+" · "+detail);
+            if (item?["review_step"] is Obj step) lines.Add("   "+StepReviewText(step,zh));
+        }
+        const int limit=12;
+        int shown=0;
+        if (rotation?["earlier"] is Arr previous && progress["items"] is Arr current)
+        {
+            // Keep room for the current run, including any item requiring attention.
+            shown=Math.Min(previous.Count,Math.Max(limit/2,limit-current.Count));
+            foreach (var item in previous.Take(shown)) PrintItem(item,false,true);
+            int more=previous.Count-shown;
+            if (more>0) lines.Add(zh?$"接续前另有 {more} 份已完成":$"{more} more completed earlier");
+        }
         if (Str(clock,"state")=="recorded")
         {
             string from=MomentText(clock,"submitted",zh,offsets),to=MomentText(clock,"updated",zh,offsets);
@@ -346,32 +388,11 @@ internal static partial class Cli
             return string.Join("\n",lines);
         if (progress["rotation"]!=null) lines.Add((zh?"本次接续 · ":"This run · ")+header);
         else if (!single) lines.Add(header);
-        bool combat=false;
-        var visible=items.Take(12).ToList();
+        var visible=items.Take(limit-shown).ToList();
         // Keep the affected item visible even in a long rotation.
         if (items.FirstOrDefault(x=>Str(x,"state") is "check" or "active") is Obj focus &&
             !visible.Contains(focus)) visible[^1]=focus;
-        foreach (var item in visible)
-        {
-            string name=VisibleLabel(Str(item,"profile"));
-            if (name=="" && Str(progress,"scope")=="all")
-                name=zh?$"第 {Int(item,"index")} 个账号":$"Account {Int(item,"index")}";
-            if (name=="" && !single) name=(zh?"第 ":"Queue ")+Int(item,"index")+(zh?" 份":"");
-            string detail=Str(item,"state") switch {
-                "completed"=>zh?"已完成":"completed", "active"=>zh?"处理中":"in progress",
-                "check"=>zh?"结果待核对，请勿重跑":"check result before retrying", _=>zh?"尚未开始":"not started" };
-            if (item?["completed_tasks"] is Arr tasks)
-            {
-                var kinds=ReviewValues(tasks).ToArray();
-                combat|=kinds.Contains("Fight") || kinds.Contains("DepotMaintain");
-                var labels=string.Join(zh?"、":", ",kinds.Select(kind=>ReviewLabel(kind,zh)));
-                detail=single && name=="" ? labels : detail+" · "+labels;
-            }
-            if (MomentText(item,"confirmed",zh,offsets) is { Length:>0 } at)
-                detail+=zh?$" · {at} 确认":$" · Confirmed {at}";
-            lines.Add(name==""?detail:name+" · "+detail);
-            if (item?["review_step"] is Obj step) lines.Add("   "+StepReviewText(step,zh));
-        }
+        foreach (var item in visible) PrintItem(item,single,false);
         if (items.Count>visible.Count) lines.Add(zh?$"另有 {items.Count-visible.Count} 份":$"{items.Count-visible.Count} more");
         if (combat) lines.Add(zh?"回执未提供作战次数、掉落或实际消耗。":"Receipts omit battle counts, drops and actual costs.");
         if (Flag(progress,"can_preview_remaining"))

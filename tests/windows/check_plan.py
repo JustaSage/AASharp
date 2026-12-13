@@ -74,7 +74,8 @@ class PlanBox(Mailbox):
         if request["action"]=="status" and request.get("profile_names_only"):
             assert not request.get("activity_only") and not request.get("with_timers")
             snap=super().reply(request)
-            return dict(ok=True, id=request["id"], pid=self.pid, platform="windows", names=PROFILES,
+            return dict(ok=True, id=request["id"], pid=self.pid+int(self.mode=="other-name-host"), platform="windows",
+                        names=[*PROFILES,"unselected-private-name"],
                         maa_dir=str(self.root/"private unrelated host") if self.mode=="wrong-host" else snap["maa_dir"])
         if request["action"]=="status" and request.get("activity_only"):
             assert "with_timers" not in request
@@ -433,10 +434,22 @@ class PlanBox(Mailbox):
         assert rotation["state"]=="tracked" and rotation["runs"]==rotation["total"]==rotation["confirmed"]==2
         assert rotation["earlier_confirmed"]==1 and resumed["progress"]["total"]==1
         assert resumed["progress"]["items"][0]["rotation_index"]==2
+        old,=rotation["earlier"]
+        assert old["profile"]==PROFILES[0] and old["run"]==old["rotation_index"]==old["index"]==1
+        assert old["completed_tasks"]==["StartUp","Award","Fight"] and old["state"]=="completed"
+        assert old["confirmed_at"]==stopped["progress"]["items"][0]["confirmed_at"]
+        assert "unselected-private-name" not in json.dumps(resumed)
         assert "rotation_trace" not in resumed and "prior_receipts" not in resumed
+        self.reads.clear()
         short=self.command("status","--brief")
         assert "2 of 2 profiles confirmed" in short and "1 of 1 profile confirmed" in short
-        assert "Rotation" in self.command("status")
+        assert self.reads==["status"] and "earlier" not in self.call("status",{"view":"brief"})["workflow"]["progress"]["rotation"]
+        text=self.command("status")
+        assert "Rotation" in text and "1. 早班 · completed earlier" in text and "2. 晚班 · completed" in text
+        self.mode="other-name-host"
+        anonymous=self.call("status")["workflow"]["progress"]["rotation"]["earlier"][0]
+        assert "profile" not in anonymous and anonymous["completed_tasks"]==old["completed_tasks"]
+        self.mode="cost"
         assert not any(n in json.dumps(json.loads(checkpoint.read_bytes())["rotation_trace"],ensure_ascii=False)
                        for n in (*NAMES,*PROFILES,"allow","request","submitted_tasks","address"))
         assert [r.get("mode") for r in self.requests if r["action"]=="start"] == ["switch","remaining"]

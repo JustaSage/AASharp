@@ -100,7 +100,7 @@ Windows preview.10 支持 `maa_status {"view":"brief"}`。适合回答「两个�
 - 接续后，`workflow.progress.confirmed` 和 `total` 只统计本轮。`progress.rotation.state=tracked` 时，用 `rotation.confirmed` 和 `rotation.total` 回答整次轮换的进度，已包含本轮。`unavailable` 时只报本轮，不能按同名配置拼接其他任务。
 - `LIVE_STATUS_UNVERIFIED` 时，工具返回 `ok=false`、`live=false`。即使 `structuredContent.workflow` 保留已核实的旧回执，也不能据此推断当前游戏状态或直接接续。
 - 某份队列显示 `check` 时看[`review_step`](tasks.md#中断后该核对哪一步)。按 `next_action` 提醒玩家核对账号或任务结果。即使 `switch_confirmed=true`，也不能将后续队列报告为成功。
-- 精简结果不含设备地址、任务设置、截图信息、日志、原始回执或安装进度。需要完整任务诊断时用 `maa_status {}`。终端对应 `aa# status --brief`，加 `--json` 可保留结构化的逐号记录。
+- 精简结果不含设备地址、任务设置、截图信息、日志、原始回执或安装进度。需要查看接续前的队列或完整诊断时用 `maa_status {}`。将 `progress.rotation.earlier` 与 `progress.items` 按 `rotation_index` 合看。[配置名缺失时按原序号报告](tasks.md#查看各账号的完成清单)。终端对应 `aa# status --brief` 和 `aa# status`，加 `--json` 可保留结构化的逐号记录。
 
 要回答「今天先后跑了哪些」，使用 `maa_status {"view":"today"}`。`date` 和 `as_of` 表示本地日期和查询时刻。`runs` 是有回执的轮数，`confirmed` 是已核对完成的队列数。`items` 里的 `run` 只用于本次结果分组，`index` 只在该轮有效。不要把两者当作停止编号或游戏账号。
 

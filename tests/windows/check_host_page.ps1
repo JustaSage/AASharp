@@ -101,6 +101,18 @@ if ($FixtureBridge) {
         }
         (Get-PageControl RunDetails).Text = $summaryText
         foreach ($width in 720,872,1152) { Assert-Layout $width $review }
+        $rotation = [Text.Json.Nodes.JsonNode]::Parse(@'
+{"scope":"profiles","confirmed":1,"rotation":{"state":"tracked","confirmed":2,"total":2,"earlier_confirmed":1,
+ "earlier":[{"rotation_index":1,"profile":"早班","completed_tasks":["StartUp","Fight"],"confirmed_at":"2026-01-02T23:11:00.000+08:00","confirmed_day_offset":-1}]},
+ "items":[{"state":"completed","index":1,"rotation_index":2,"profile":"晚班","completed_tasks":["StartUp","Award"]}]}
+'@)
+        $rotationText = $cli.GetMethod('ProgressText',$flags).Invoke($null,[object[]]@($rotation,$true))
+        foreach ($phrase in '整次轮换已确认 2 / 2','1. 早班 · 接续前已完成 · 唤醒、作战','昨天 23:11',
+                '本次接续 · 已核对完成 1 / 1','2. 晚班 · 已完成 · 唤醒、领奖','回执未提供作战次数') {
+            if (!$rotationText.Contains($phrase)) { throw "Missing $phrase in $rotationText" }
+        }
+        (Get-PageControl RunDetails).Text = $rotationText
+        foreach ($width in 720,872,1152) { Assert-Layout $width $review }
         $reviewType = $assembly.GetType('AASharp.RemainingReview',$true)
         $json = @'
 {"ok":true,"scope":"profiles","hazards":[],"missing_allow":[],

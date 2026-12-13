@@ -79,14 +79,31 @@ internal static partial class Cli
         { /* Unavailable history must not alter the selected queue. */ }
     }
 
-    static Obj RotationProgress(Obj job,RunProgress.Report report,Arr items)
+    static Obj RotationProgress(Obj job,RunProgress.Report report,Arr items,
+        Func<IEnumerable<string>>? lookup,bool includeEarlier)
     {
-        var prefix=ReadRotation(job,DateTimeOffset.UtcNow);
+        var now=DateTimeOffset.UtcNow;
+        var prefix=ReadRotation(job,now);
         if (prefix==null) return new() { ["state"]="unavailable" };
         int before=prefix.Earlier.Length;
         foreach (var item in items.OfType<Obj>()) item["rotation_index"]=before+Int(item,"index");
-        return new() { ["state"]="tracked",["runs"]=prefix.Parts.Length+1,
+        var rotation=new Obj { ["state"]="tracked",["runs"]=prefix.Parts.Length+1,
             ["earlier_confirmed"]=before,["confirmed"]=before+report.Completed,["total"]=before+report.Total };
+        if (!includeEarlier) return rotation;
+        var names=new Dictionary<string,string>(StringComparer.Ordinal);
+        AddReceiptNames(names,lookup);
+        var earlier=new Arr();
+        int run=0;
+        foreach (var entry in prefix.Earlier)
+        {
+            if (entry.Position==1) run++;
+            var item=new Obj { ["run"]=run,["index"]=entry.Position,
+                ["rotation_index"]=earlier.Count+1,["state"]="completed" };
+            ReceiptFields(item,entry,names,now,TimeZoneInfo.Local);
+            earlier.Add(item);
+        }
+        rotation["earlier"]=earlier;
+        return rotation;
     }
 
     static string RotationText(Obj info,bool zh)

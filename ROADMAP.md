@@ -470,6 +470,14 @@
 - **复用**　[BatchSequence.cs](maa-arknights-assistant/cli/BatchSequence.cs) 与[独立测试](tests/standalone/Program.cs)采用 CC0。只依赖 .NET，可独立核对分批任务。调用者提供已核实的前后轮关系及稳定标识。[RotationHistory.cs](maa-arknights-assistant/cli/RotationHistory.cs) 负责 AA# 记录的核对。合并程序仍按 AGPL 分发。
 - **下一步**　同一张清单显示之前完成的配置、任务和时间，让用户不用在今日回执里另找早班。
 
+### 第 59 轮 · 按原顺序核对接续前后的回执
+
+- **问题**　想知道早班完成了哪些任务，还得翻回执。跨午夜或中间又跑过同名配置时，很容易认错。
+- **改进**　AA# 页、终端和完整 MCP 查询合看同一次轮换，逐份保留任务、确认时间和原序号。取不到配置名时仍可看序号。精简查询保留整次计数，不为历史名称增加宿主请求。
+- **验证**　[跨客户端接续](tests/windows/check_maa_host.py)核对了前一份的任务和时间。[长清单测试](tests/native-diagnostics/RotationChecks.cs)确认第 23 份结果待核对时仍可见。[模拟实例变更](tests/windows/check_plan.py)不显示旧名称。[WPF](tests/windows/check_host_page.ps1)覆盖 720、872、1152 三种宽度。
+- **复用**　[RotationHistory.cs](maa-arknights-assistant/cli/RotationHistory.cs)、[RunReport.cs](maa-arknights-assistant/cli/RunReport.cs) 和 [RunHistory.cs](maa-arknights-assistant/cli/RunHistory.cs) 采用 CC0，依赖 AA# 的工作流与显示逻辑。可单独取用的批次核对仍在 [BatchSequence.cs](maa-arknights-assistant/cli/BatchSequence.cs)。桥接和合并发行物许可不变。
+- **下一步**　预览剩余配置时先说明哪些已经完成，明确划分接下来将执行的范围。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

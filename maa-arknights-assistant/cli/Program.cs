@@ -97,7 +97,7 @@ internal static partial class Cli
         }
         if (action=="status")
         {
-            var workflow=PublicWorkflow();
+            var workflow=PublicWorkflow(s);
             return new Obj { ["ok"]=true, ["workflow"]=workflow, ["gui"]=Present(s),
                 ["activity"]=ActivityReport(workflow,s) };
         }

@@ -67,6 +67,35 @@ internal static partial class Cli
             !Json(full).Contains(Key(2)) && !Json(full).Contains(DiagnosticHash("Alpha")) &&
             !Json(third["rotation_trace"]!).Contains("Alpha") && !Json(third["rotation_trace"]!).Contains("never copy"),
             "no names, extra request data or historical identifiers in the sequence metadata");
+        int reads=0;
+        string[] Labels() { reads++; return ["Gamma","Another","Alpha","Beta2","control\nname"]; }
+        var compact=DescribeProgress(third,Labels,includeEarlier:false)!;
+        Check(compact["rotation"]!["earlier"]==null && reads==0 &&
+            Int(compact["rotation"],"confirmed")==5,"brief does not resolve historical labels");
+        var expanded=DescribeProgress(third,Labels)!;
+        var old=expanded["rotation"]!["earlier"]!.AsArray();
+        Check(reads==1 && old.Count==3 && Str(old[0],"profile")=="Alpha" && old[1]!["profile"]==null &&
+            Str(old[2],"profile")=="Gamma" && Int(old[2],"run")==2 && Int(old[2],"index")==1 &&
+            Int(old[2],"rotation_index")==3 && !Json(old).Contains("Another") &&
+            old.All(row=>Str(row,"state")=="completed" && row!["completed_tasks"]![0]!.GetValue<string>()=="StartUp") &&
+            Str(old[0],"confirmed_at")==Str(initial["items"]![0],"confirmed_at") &&
+            Str(old[2],"confirmed_at")==Str(midway["items"]![0],"confirmed_at"),"earlier receipts are ordered, not joined by name");
+        Check(Json(DescribeProgress(third,()=>throw new TimeoutException())!)==Json(summary) &&
+            !Json(full).Contains("Alpha") && ProgressText(summary,true).Contains("第 1 份配置 · 接续前已完成") &&
+            ProgressText(expanded,false).Contains("3. Gamma · completed earlier") &&
+            ProgressText(expanded,true).Contains("4. Delta · 已完成"),"missing names preserve original positions and times");
+
+        var longList=Enumerable.Range(1,23).Select(i=>"Queue "+i).ToArray();
+        var start=Run(10,10,longList,100);
+        var end=Run(11,12,longList[10..],110,start);
+        end["state"]="failed";
+        end["index"]=13;
+        end["submission_pending"]=true;
+        var endReport=DescribeProgress(end,()=>longList)!;
+        string display=ProgressText(endReport,true);
+        Check(display.Contains("接续前另有 4 份已完成") && display.Contains("另有 7 份") &&
+            display.Contains("23. Queue 23 · 结果待核对") && Int(endReport["rotation"],"confirmed")==22,
+            "long output keeps a late item needing review visible");
 
         var checking=third.DeepClone().AsObject();
         checking["completed"]=new Arr(1);
@@ -84,7 +113,7 @@ internal static partial class Cli
         void Unavailable(Obj data)
         {
             string before=Json(data);
-            var view=DescribeProgress(data)!;
+            var view=DescribeProgress(data,()=>throw new Exception("invalid history must not resolve labels"))!;
             Check(Str(view["rotation"],"state")=="unavailable" && view["rotation"]!["total"]==null &&
                 view["items"]![0]!["rotation_index"]==null && Int(view,"confirmed")==2 && before==Json(data),
                 "invalid or missing history never changes the local receipt or invents a total");

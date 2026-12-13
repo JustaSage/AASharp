@@ -165,6 +165,10 @@ Windows 上两个已登录账号各刷 1-7 最多一次，只用现有理智。�
 
 只有明确提交「继续剩余配置」才会关联前后两轮。`rotation.state=tracked` 时，`rotation.runs` 是提交轮数，`items[].rotation_index` 是最初选择时的顺序。MAA 切换配置引起的重启不另计一轮。独立开始的同名配置和原生定时不参与统计。旧版记录、留存范围以外或无法核对的回执会显示 `rotation.state=unavailable`，不推算总数。能否继续仍只看当前状态和 `can_preview_remaining`。
 
+看完整清单用 `maa_status {}`。`progress.rotation.earlier` 列出接续前确认的任务和时间，`run` 从第一次提交起编号，`index` 是该轮的序号。把这些行与 `progress.items` 按 `rotation_index` 排序，就能还原最初的轮换顺序。历史名称只在当前 MAA 的配置名单中核对。配置已改名或无法读取时，保留原序号，不猜测账号。`view=brief` 省略 `earlier` 明细。
+
+AA# 页和终端的文本摘要最多列 12 份，优先保留正在处理或需要核对的那一份。需要逐项查看更长的清单时，用 `aa# status --json` 或完整 MCP 查询。
+
 `workflow.progress.timeline` 标明 AA# 提交和最后更新的本地时间，`source=aa_workflow`。完成项的 `confirmed_at` 来自该项最后一张已核对的回执，格式含 UTC 偏移。`confirmed_day_offset` 为 0 表示今天，−1 表示昨天。按 Windows 本地日历计算，与游戏每日刷新时间无关。缺少时间、时钟回拨导致顺序矛盾或旧记录没有分项时间时，不从整轮更新时间推算各号完成日期。队列核对和接续规则不受影响。
 
 例如某个账号的回执包含 `"completed_tasks":["StartUp","Award","Fight"]`，可报告已完成唤醒、领奖和作战。只有完整队列通过核对、提交的任务顺序与 MAA 的完成结果一致时才列明细。同类任务只列一次。未执行完、回执不匹配或旧记录证据不足时省略这个字段。字段缺失表示没有可核对的明细，不能据此断言某项任务没有执行。

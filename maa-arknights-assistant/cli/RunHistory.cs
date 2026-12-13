@@ -128,28 +128,48 @@ internal static partial class Cli
 
     // Resolve archived names against a verified instance, without reading any
     // task settings. A matching label does not prove the same player logged in.
+    static void AddReceiptName(Dictionary<string,string> names,string? name)
+    {
+        if (name is {Length:>0 and <=128} && IsPrintable(name) && !string.IsNullOrWhiteSpace(name))
+            names.TryAdd(DiagnosticHash(name),name);
+    }
+
+    static string[] LiveReceiptNames(int? expectedPid=null)
+    {
+        var gui=Connected(profileNamesOnly:true);
+        if (expectedPid is int pid && (pid<=0 || Int(gui,"pid")!=pid)) return [];
+        if (gui["names"] is not Arr keys) return [];
+        return keys.OfType<JsonValue>().Select(v=>v.TryGetValue<string>(out var name)?name:"").ToArray();
+    }
+
+    static void AddReceiptNames(Dictionary<string,string> names,Func<IEnumerable<string>>? lookup)
+    {
+        if (lookup==null) return;
+        try
+        {
+            foreach (var name in lookup()) AddReceiptName(names,name);
+        }
+        catch (Exception ex) when (DiagnosticReadError(ex) || ex is TimeoutException)
+        { /* A missing label must not suppress a verified receipt. */ }
+    }
+
     static Dictionary<string,string> ReceiptNames(Obj job,ReceiptReport window,TimerRun[] timers)
     {
         var names=new Dictionary<string,string>(StringComparer.Ordinal);
-        void Add(string name)
-        {
-            if (name.Length is >0 and <=128 && IsPrintable(name)) names.TryAdd(DiagnosticHash(name),name);
-        }
         if (Str(job,"scope")=="profiles" && job["request"] is Obj request && request["profiles"] is Arr list &&
             window.Rows.Any(row=>row.Batch==Str(job,"id")))
-            foreach (var node in list.OfType<JsonValue>()) if (node.TryGetValue<string>(out var name)) Add(name);
+            foreach (var node in list.OfType<JsonValue>()) if (node.TryGetValue<string>(out var name)) AddReceiptName(names,name);
         if ((window.Rows.Any(row=>row.Detail.Scope=="profiles" && !names.ContainsKey(row.Detail.ProfileKey)) ||
             timers.Any(row=>!names.ContainsKey(row.ProfileKey))) && !ReceiptHostOffline())
-        {
-            try
-            {
-                var gui=Connected(profileNamesOnly:true);
-                if (gui["names"] is Arr keys)
-                    foreach (var node in keys.OfType<JsonValue>()) if (node.TryGetValue<string>(out var name)) Add(name);
-            }
-            catch (Exception ex) when (DiagnosticReadError(ex) || ex is TimeoutException) { }
-        }
+            AddReceiptNames(names,()=>LiveReceiptNames());
         return names;
+    }
+
+    static void ReceiptFields(Obj row,HistoryRow entry,Dictionary<string,string> names,DateTimeOffset now,TimeZoneInfo zone)
+    {
+        SetMoment(row,"confirmed",RunTimeline.At(entry.When,now,zone));
+        if (names.TryGetValue(entry.Detail.ProfileKey,out string? name)) row["profile"]=name;
+        if (entry.Detail.Kinds!="") row["completed_tasks"]=AccountStrings(entry.Detail.Kinds.Split(','));
     }
 
     enum ReceiptPeriod { Today, Recent, GameDay }
@@ -178,9 +198,7 @@ internal static partial class Cli
         {
             batches.TryAdd(entry.Batch,batches.Count+1);
             var row=new Obj { ["run"]=batches[entry.Batch],["index"]=entry.Position,["scope"]=entry.Detail.Scope };
-            SetMoment(row,"confirmed",RunTimeline.At(entry.When,now,zone));
-            if (names.TryGetValue(entry.Detail.ProfileKey,out string? name)) row["profile"]=name;
-            if (entry.Detail.Kinds!="") row["completed_tasks"]=AccountStrings(entry.Detail.Kinds.Split(','));
+            ReceiptFields(row,entry,names,now,zone);
             if (combined) row["source"]="aa_workflow";
             rows.Add((entry.When,row));
         }

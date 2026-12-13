@@ -90,7 +90,7 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 
 两份配置之间中断时，点「预览剩余配置」或运行 `aa# plan --remaining`。如果中断期间 MAA 定时跑过同名配置，预览会标出记录中已完成的同类任务，同时提示下一次可能切换配置或启动的时刻。无需额外资源授权时，核对后可直接继续。也可以让助手[只继续剩余配置](maa-arknights-assistant/references/tasks.md#中断后只继续剩余配置)。
 
-**两个号都跑完了吗？** 早班已完成，晚班接续后也完成，AA# 页会显示整次轮换完成 2 / 2 份，本次接续完成 1 / 1 份。终端用 `aa# status --brief` 看 `Rotation` 和 `This run`。如果早班的记录已无法核对，只报告本轮结果。
+**两个号都跑完了吗？** 早班已完成，晚班接续后也完成，AA# 页会显示整次轮换完成 2 / 2 份，本次接续完成 1 / 1 份。终端用 `aa# status --brief` 看 `Rotation` 和 `This run`，用 `aa# status` 按最初的顺序核对两份配置各自的任务和完成时间。接续记录不全时，只报告本轮结果。
 
 支持本机 MCP 的助手可以通过 `maa_status` 查询进度，通过 `maa_wait_event` 补读告警。默认连续 10 分钟没有可识别进展时提醒一次，提醒不会自动停止任务。最近 512 条事件保存在本机。能否主动显示通知取决于助手的 MCP 支持。详见[任务参数与停止](maa-arknights-assistant/references/tasks.md)和[故障排查](maa-arknights-assistant/references/manual/05-troubleshooting.md)。
 
