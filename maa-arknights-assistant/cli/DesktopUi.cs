@@ -95,6 +95,7 @@ internal static partial class Cli
     }
 
     static SetupText SetupError(Obj result,SetupText fallback) => Str(result,"code") switch {
+        "VERSION_CONFLICT" when result["version_relation"]!=null => new(Str(result,"message"),HumanFailure("install",result)),
         "MAA_DESTINATION_OCCUPIED" or "MAA_TARGET_CHANGED" => new(
             "无法核验 MAA 安装目录，已保留原文件。请检查目录后重试。",
             "Could not verify the MAA installation folder. Check the folder and try again. Your files were kept."),
@@ -165,8 +166,15 @@ internal static partial class Cli
         {
             try
             {
-                bool upgrade=Flag(InstalledAssistant(new()),"ok");
-                bool confirmed=upgrade
+                var preview=Distribution.PreviewLocalUpgrade(Self,BuildVersion);
+                if (preview!=null && !Flag(preview,"ok")) { SetupMessage(SetupError(preview,InstallFailureText)); return 1; }
+                bool current=Str(preview,"state")=="current";
+                bool upgrade=Str(preview,"state")=="upgrade_available";
+                bool confirmed=current
+                    ? ConfirmSetup(new("打开 AA#","Open AA#"),
+                        new("此版本已安装，可以直接打开 AA#。","This version is already installed. You can open AA# now."),
+                        new("打开 AA#","Open AA#"))
+                    : upgrade
                     ? ConfirmSetup(new("更新 AA#","Update AA#"),
                         new("请等任务完成并退出 MAA。更新时会同步已安装的官方助手说明，保留你改过的文件。完成后将打开 AA#。",
                             "Wait for tasks to finish and exit MAA. The update refreshes official assistant guides, keeps your edits and opens AA#."),
@@ -176,10 +184,22 @@ internal static partial class Cli
                             "Install AA# for this Windows account, add a Start menu shortcut and add the aa# command to your user PATH if available.\n\nOn first launch, you’ll be asked to download MAA."),
                         new("安装并打开","Install and open"));
                 if (!confirmed) return 0;
-                var result=upgrade ? InstallAssistant(new(){["upgrade"]=true})
+                Obj result;
+                if (current)
+                {
+                    // "Open" never grants permission to install a different version.
+                    var verified=Distribution.PreviewLocalUpgrade(Self,BuildVersion);
+                    if (verified==null || Str(verified,"state")!="current")
+                    {
+                        SetupMessage(new("安装记录已变化，请重新打开安装包。","The installation changed. Reopen the installer."));
+                        return 1;
+                    }
+                    result=verified;
+                }
+                else result=upgrade ? InstallAssistant(new(){["upgrade"]=true})
                     : InstallAssistant(new(){["terminal"]=true});
                 if (!Flag(result,"ok")) { SetupMessage(SetupError(result,InstallFailureText)); return 1; }
-                if (!Flag(result,"legacy_command") && Str(result,"terminal_state")!="registered")
+                if (!current && !Flag(result,"legacy_command") && Str(result,"terminal_state")!="registered")
                     SetupMessage(new("AA# 已安装，原有终端设置已保留。请从开始菜单打开 AA#。",
                         "AA# is installed. Your existing terminal settings were kept. Open AA# from the Start menu."));
                 using var app=Process.Start(new ProcessStartInfo(Str(result,"path")) { UseShellExecute=false, CreateNoWindow=true,

@@ -251,13 +251,30 @@ internal static partial class Cli
                 Require(run.GetValue("AASharp") as string==$"\"{exe}\" desktop --tray");
             }
             Obj Upgrade()=>manager.Install(update,upgrade,release);
+            Require(Str(manager.PreviewLocalUpgrade(source,"0.3.0-preview.1"),"state")=="current");
+            Require(Str(manager.PreviewLocalUpgrade(upgrade,release),"state")=="upgrade_available");
             using (var desktop=new Mutex(false,DesktopMutexName))
+            {
+                Require(Str(manager.Install(update,source,"0.3.0-preview.1"),"state")=="current");
+                Require(Str(manager.Install(update,upgrade,"0.3.0-preview.1+other"),"version_relation")=="same");
                 Require(Str(Upgrade(),"code")=="DESKTOP_RUNNING");
+            }
             Busy=true;
             Require(Str(Upgrade(),"code")=="BUSY");
             Busy=false;
-            Require(Str(manager.Install(new Obj(),upgrade,release),"code")=="VERSION_CONFLICT");
-            Require(Str(manager.Install(update,upgrade,"0.3.0-preview.1+other"),"code")=="VERSION_CONFLICT");
+            var newer=manager.Install(new Obj(),upgrade,release);
+            Require(Str(newer,"code")=="VERSION_CONFLICT" && Str(newer,"next_action")=="install_upgrade" &&
+                Str(newer,"version_relation")=="newer" && Str(newer,"candidate_version")=="0.3.0-preview.2");
+            var same=manager.Install(update,upgrade,"0.3.0-preview.1+other");
+            Require(Str(same,"code")=="VERSION_CONFLICT" && Str(same,"next_action")=="use_installed" &&
+                Str(same,"version_relation")=="same" && !same.ToJsonString().Contains("other"));
+            var invalid=manager.Install(update,upgrade,"bad SECRET");
+            Require(Str(invalid,"version_relation")=="unknown" && Str(invalid,"next_action")=="check_installation" &&
+                !invalid.ContainsKey("candidate_version") && !invalid.ToJsonString().Contains("SECRET"));
+            Require(JsonNode.DeepEquals(ReadObject(pointer,0),current) && BinaryHash(link)==oldLink);
+            Require(NativeInstall.UpgradeConflict("0.3.0-preview.9","0.3.0-preview.10+sha",true)==null);
+            Require(NativeInstall.UpgradeConflict("0.3.0-preview.10","0.3.0",true)==null);
+            Require(Str(NativeInstall.UpgradeConflict("0.3.0","0.3.0-preview.10",true),"version_relation")=="older");
             FailNextCommit=true;
             Reject<IOException>(()=>Upgrade());
             Require(!FailNextCommit && JsonNode.DeepEquals(ReadObject(pointer,0),current));
@@ -269,7 +286,9 @@ internal static partial class Cli
             Require(BinaryHash(legacy)==BinaryHash(upgrade) && BinaryHash(link)!=oldLink);
             CheckEntries(Str(upgraded,"path"),"0.3.0-preview.2");
             Require(Str(Upgrade(),"state")=="current");
-            Require(Str(manager.Install(update,source,"0.3.0-preview.1"),"code")=="VERSION_CONFLICT");
+            var older=manager.Install(update,source,"0.3.0-preview.1");
+            Require(Str(older,"code")=="VERSION_CONFLICT" && Str(older,"version_relation")=="older" &&
+                Str(older,"installed_version")=="0.3.0-preview.2" && Str(older,"next_action")=="use_installed");
             Require(Str(manager.Update(new Obj{["rollback"]=true}),"state")=="rolled_back" && BinaryHash(legacy)==BinaryHash(source));
             CheckEntries(installed,"0.3.0-preview.1");
         }

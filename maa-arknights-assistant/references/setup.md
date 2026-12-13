@@ -29,6 +29,17 @@ Windows AA# 使用独立的官方 MAA 安装。按[Windows 安装指南](../../I
 
 从 Windows preview.10 起，用新版安装包更新时，会检查 AA# 登记的助手目录，包括豆包、Codex 和 WorkBuddy。只更新能通过完整内容校验的官方 `SKILL.md`。已登记后自行删除的说明不会被重建，手动修改、路径无法核实的文件以及同目录下的其他内容都会保留。安装包也会按原有规则识别豆包。
 
+重复打开同一份安装包时可直接打开已安装的 AA#。只有实际升级才需要退出 MAA。`install --upgrade` 遇到文件完全相同的安装会返回 `current`。遇到 `VERSION_CONFLICT` 时，先看 `version_relation` 和 `next_action`。下表以安装包相对已安装程序的版本为准。
+
+| `version_relation` | 处理方式 |
+| --- | --- |
+| `newer` | 有可用的新版本。确认要升级后，等任务结束并退出 MAA，再用该安装包运行 `install --upgrade`。 |
+| `same` | 版本号相同、文件不同。保留现有版本，从开始菜单打开 AA#。 |
+| `older` | 已安装的版本更新。使用现有程序。 |
+| `unknown` | 版本无法比较。核对安装记录和安装包来源，不要强制覆盖。 |
+
+`+` 后的提交号不作为升级顺序。旧版安装包可能没有 `version_relation` 字段，一行安装脚本仍会交给原安装器核实。
+
 - `install --upgrade --json` 返回 `skills.updated`、`matched`、`preserved` 和 `missing` 数量。`preserved` 表示有说明无法确认来自官方或已被修改。此时请保留自己的内容，对照当前版本的手册核对工具参数。
 - `self-update '{"rollback":true}'` 在存在上一版本时可以回退。仅对本次本地升级替换且之后未被修改的官方说明恢复原文件，数量见 `skills.restored`。安装记录中只为上一版保留核实过的官方说明，不保存用户自行修改的内容。
 - 更新后在对应宿主刷新技能并重连 MCP。手动导入的 MCP 路径需按新版接入信息更新。通过签名清单切换版本时若看到 `check_after_restart`，请在重新打开 AA# 后核对宿主说明。自动更新 MAA 游戏资源不会写入助手说明。

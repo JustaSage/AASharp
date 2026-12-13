@@ -144,6 +144,12 @@ internal static partial class Cli
             "BRIDGE_INCOMPLETE" when Str(r,"next_action")=="check_status"=>"Wait for the AA# tab to load, then check aa# desktop-status.",
             "VERIFICATION_INCOMPLETE"=>"Check the AA# tab and the game home screen, then run aa# verify.",
             "MAA_AGREEMENT_DECLINED"=>"Setup stopped. Review the MAA agreement in the app to continue.",
+            "VERSION_CONFLICT" when action=="install"=>Str(r,"version_relation") switch {
+                "same"=>"Same AA# version, different files. Your installation was kept. Open AA# from the Start menu.",
+                "older"=>"A newer AA# is already installed. Open AA# from the Start menu.",
+                "newer"=>"To update, wait for tasks to finish, exit MAA and run this installer with install --upgrade.",
+                _=>"Could not compare AA# versions. Check the installed version and the installer source. Nothing changed."
+            },
             "BRIDGE_INCOMPLETE" or "VERSION_CONFLICT"=>"Reopen MAA from the installed AA# app.",
             "MAA_NOT_REGISTERED" or "MAA_MISSING" or "NO_CHECKPOINT"=>"Run aa# setup to get started.",
             "GUI_BUSY" or "BINARY_BUSY"=>"MAA is busy. Wait for it to finish.",

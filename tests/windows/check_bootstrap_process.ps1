@@ -7,13 +7,23 @@ $tokens = $null
 $issues = $null
 $parsed = [Management.Automation.Language.Parser]::ParseFile($source, [ref]$tokens, [ref]$issues)
 if ($issues.Count) { throw $issues[0] }
-foreach ($name in 'Invoke-AASharpProcess','New-AASharpTimeout','Write-AASharpResult','Get-AASharpSkillSync') {
+foreach ($name in 'Invoke-AASharpProcess','New-AASharpTimeout','Write-AASharpResult','Get-AASharpSkillSync','Test-AASharpLocalUpgrade') {
     $function = $parsed.Find({
         param($node)
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
     }, $false)
     if (!$function) { throw "Missing $name" }
     . ([scriptblock]::Create($function.Extent.Text))
+}
+if (!(Test-AASharpLocalUpgrade ([pscustomobject]@{code='VERSION_CONFLICT'})) -or
+    !(Test-AASharpLocalUpgrade ([pscustomobject]@{code='VERSION_CONFLICT';version_relation='newer'})) -or
+    (Test-AASharpLocalUpgrade ([pscustomobject]@{code='DESKTOP_RUNNING';version_relation='newer'}))) {
+    throw 'Local upgrade compatibility failed.'
+}
+foreach ($value in 'same','older','unknown','NEWER','',42,$null) {
+    if (Test-AASharpLocalUpgrade ([pscustomobject]@{code='VERSION_CONFLICT';version_relation=$value})) {
+        throw 'Do not repeat the installer for a non-upgrade.'
+    }
 }
 $Json = $true
 $skillSync = Get-AASharpSkillSync ([PSCustomObject]@{ skills=@{ updated=1; missing=0; preserved=1; path='ignored'; matched=-1 } })

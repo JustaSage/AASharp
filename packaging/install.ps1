@@ -185,6 +185,13 @@ function Write-AASharpResult($Result) {
     elseif ($Result.code) { Write-Host $Result.code }
 }
 
+function Test-AASharpLocalUpgrade($Receipt) {
+    # Older packages only report the conflict. Let their own upgrade check decide.
+    if ($Receipt.code -ne 'VERSION_CONFLICT') { return $false }
+    $relation = $Receipt.PSObject.Properties['version_relation']
+    return $null -eq $relation -or ($relation.Value -is [string] -and $relation.Value -ceq 'newer')
+}
+
 function Get-AASharpSkillSync($Receipt) {
     # Never forward installation paths, command lines or guide contents.
     if ($Receipt.skills) {
@@ -306,7 +313,7 @@ try {
         $result = $process.Output | ConvertFrom-Json
         if ($result.ok -isnot [bool] -or (!$result.ok -and !$result.code)) { throw $hint }
         $pendingStep = $null
-        if ($result.code -eq 'VERSION_CONFLICT') {
+        if (Test-AASharpLocalUpgrade $result) {
             # Native installer verifies that the candidate is strictly newer.
             $process = Invoke-AASharpProcess $package @('install','--upgrade','--json') 120000
             $pendingStep = 'upgrade'

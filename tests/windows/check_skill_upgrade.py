@@ -50,6 +50,15 @@ def check(old, new):
         old_edit = old_bytes + b"custom text before upgrade"
         workbuddy.write_bytes(old_edit)
 
+        unchanged = pointer.read_bytes()
+        first = subprocess.run([str(new), "--json", "install", "--terminal"], cwd=root, env=env,
+                               capture_output=True, timeout=90)
+        decision = json.loads(first.stdout)
+        assert first.returncode == 1 and decision["code"] == "VERSION_CONFLICT"
+        assert decision["version_relation"] == "newer" and decision["next_action"] == "install_upgrade"
+        assert all("+" not in decision[k] for k in ("installed_version","candidate_version"))
+        assert pointer.read_bytes() == unchanged and doubao.read_bytes() == old_bytes
+
         def upgrade():
             result = run(new, "--json", "install", "--upgrade")
             assert result["ok"] and result["state"] == "updated"
@@ -66,6 +75,9 @@ def check(old, new):
         report = upgrade()
         assert report["updated"] == 2 and report["preserved"] == 1, report
         assert doubao.read_bytes() == codex.read_bytes() == current and workbuddy.read_bytes() == old_edit
+        unchanged = pointer.read_bytes()
+        assert run(new, "--json", "install", "--upgrade")["state"] == "current"
+        assert pointer.read_bytes() == unchanged and workbuddy.read_bytes() == old_edit
         def active_path():
             command = Path(json.loads(pointer.read_bytes())["path"])
             if not command.resolve().is_relative_to(pointer.parent / "versions"):

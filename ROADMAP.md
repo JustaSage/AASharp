@@ -142,6 +142,14 @@
 - **复用**　[RunReport.cs](maa-arknights-assistant/cli/RunReport.cs) 的清单生成与显示使用 AA# 回执格式，适用 CC0-1.0。通用批次核对仍可从 [RunProgress.cs](maa-arknights-assistant/cli/RunProgress.cs) 独立提取。第三方适配及合并程序沿用原许可。
 - **下一步**　验证跨零点的定时执行结果能否和手动执行清楚区分，避免把上一轮的完成记录算到今天。
 
+### 第 18 轮 · 再次打开安装包
+
+- **问题**　两份 preview.10 安装包版本相同、文件不同。命令行只让用户重开 MAA，安装窗口提示检查目录权限，无法解释为什么没有更新。
+- **改进**　同一份安装包可直接打开已安装的 AA#。打开前再次核对安装记录。旧版、同版不同文件和无法比较的版本各有中英文提示。安装脚本只对明确较新或缺少新字段的旧版回执调用升级，仍由程序在写入前复核版本和文件。
+- **验证**　[安装测试](tests/windows/install-native/Fixture.cs)覆盖相同文件、同版不同文件、新旧版本、正式版与预览版、无法识别的版本、运行中的 MAA 和注册记录保留。[双语提示](tests/native-diagnostics/Program.cs)及[安装脚本](tests/windows/check_bootstrap_process.ps1)分别检查桌面、终端和脚本行为。
+- **复用**　[版本检查](maa-arknights-assistant/cli/InstallationUpgrade.cs)、[安装脚本](packaging/install.ps1)和新增测试可按 CC0-1.0 复用。版本比较仅面向本项目的三段数字和 `-preview.N` 版本。合并程序许可保持不变。
+- **下一步**　继续核对跨零点的定时任务与手动执行记录，防止把上次的完成结果误判为今天的进度。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

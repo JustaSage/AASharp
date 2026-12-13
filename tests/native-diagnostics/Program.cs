@@ -23,6 +23,17 @@ internal static partial class Cli
             if (!ok) throw new InvalidOperationException(msg);
         }
         Assert(Dir == root, "isolation");
+        foreach (var (incoming,zh,en) in new[] {
+            ("0.3.0-preview.10+other","版本号相同","Same AA# version"),
+            ("0.3.0-preview.9","比这个安装包新","newer AA#"),
+            ("invalid","无法比较","Could not compare") })
+        {
+            var refusal=NativeInstall.UpgradeConflict("0.3.0-preview.10+one",incoming,true)!;
+            var words=SetupError(refusal,InstallFailureText);
+            Assert(words.Chinese.Contains(zh) && words.English.Contains(en) &&
+                words.English==Human("install",refusal) && !words.English.Contains("AppData"),"localized version feedback");
+        }
+        Console.WriteLine("Installer and terminal agree on same, older and unknown builds");
         Assert(Str(Current(),"state")=="idle", "no workflow yet");
         Atomic(Job,new Obj { ["state"]="queued" });
         var waits = new List<int>();

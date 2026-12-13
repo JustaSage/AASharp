@@ -268,7 +268,7 @@ internal static partial class Cli
             var active = CurrentInstall();
             var hash = BinaryHash(source);
             if (active != null && Str(active,"sha256") != hash)
-                return InstallFailure("VERSION_CONFLICT","已存在其他版本，请用当前版本的 self-update 检查更新，未覆盖现有安装");
+                return UpgradeConflict(Str(active,"version"),version,false)!;
             var before = active?.DeepClone().AsObject();
             active ??= Stage(source, hash, version, BuildSequence);
             string integration = PublishWithGuide(active,before,host,Flag(p,"terminal"),Flag(p,"migrate"));
