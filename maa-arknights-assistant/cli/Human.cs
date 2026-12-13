@@ -198,6 +198,13 @@ internal static partial class Cli
         if (check>0) detail+=$" · {check} to check";
         if (Int(progress,"not_started")>0) detail+=$" · {Int(progress,"not_started")} not started";
         detail+=" · "+(when==""?"Update time unavailable":when);
+        if (items.FirstOrDefault(row=>Str(row,"state")=="check") is Obj item && item["review_step"] is Obj step)
+        {
+            string label=Str(progress,"scope") switch {
+                "profiles"=>$"Profile {Int(item,"index")} · ", "all"=>$"Account {Int(item,"index")} · ", _=>""
+            };
+            detail+="\n"+label+StepReviewText(step,false);
+        }
         if (Flag(progress,"can_preview_remaining")) detail+="\nPreview the remaining profiles with aa# plan --remaining.";
         return activity+"\n"+detail;
     }

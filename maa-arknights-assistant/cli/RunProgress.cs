@@ -12,6 +12,8 @@ public static class RunProgress
     public readonly record struct Receipt(int Index, string Operation, string Id, bool Confirmed);
     public enum ItemState { Completed, InProgress, Check, NotStarted }
     public enum Activity { Idle, Unavailable, Busy, BetweenSteps, Running, Stopping, Unverified }
+    public enum Gap { SubmissionUnknown, ResultUnknown, BetweenOperations, NotFinalized }
+    public readonly record struct StepReview(string? Operation,int Confirmed,Gap Reason);
 
     /// <summary>Separate an active batch from the last saved report and unrelated work.
     /// Pass a live receipt only while its operation is actually running on the same target.</summary>
@@ -26,6 +28,8 @@ public static class RunProgress
 
     public readonly record struct Report(int Total, int Completed, int Active, int Check, bool Running)
     {
+        /// <summary>Evidence for the item at Check, never permission to repeat it.</summary>
+        public StepReview? ReviewStep { get; init; }
         public int FirstUnstarted => Math.Max(Completed, Math.Max(Active, Check)) + 1;
         public bool AtBoundary => !Running && Check == 0 && Completed > 0 && Completed < Total;
 
@@ -46,7 +50,7 @@ public static class RunProgress
         int total = plan.Count, count = done.Count;
         if (total == 0 || count > total || current < count || current > total || current > count + 1 ||
             finished && (running || count != total) || pending && current <= count) return null;
-        int at = 0;
+        int at = 0, partialCount = 0;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         for (int i = 1; i <= total; i++)
         {
@@ -60,16 +64,28 @@ public static class RunProgress
                 var entry = receipts[at++];
                 if (entry.Index != i || entry.Operation != operation || !entry.Confirmed ||
                     string.IsNullOrWhiteSpace(entry.Id) || !seen.Add(entry.Id)) return null;
+                if (i > count) partialCount++;
             }
         }
         if (at != receipts.Count) return null;
         bool outstanding = !string.IsNullOrEmpty(lastId) && (at == 0 || receipts[at - 1].Id != lastId);
         if (at > 0 && string.IsNullOrEmpty(lastId) || outstanding && (seen.Contains(lastId!) || pending)) return null;
-        bool partial = pending || outstanding || at > 0 && receipts[at - 1].Index > count;
+        bool partial = pending || outstanding || partialCount > 0;
         if (partial && current <= count) return null;
+        StepReview? step=null;
+        if (partial)
+        {
+            var expected=plan[current-1];
+            // A pending operation after the final one contradicts the plan.
+            if (partialCount==expected.Length && (pending || outstanding)) return null;
+            if (!running)
+                step=partialCount==expected.Length ? new(null,partialCount,Gap.NotFinalized) :
+                    new(expected[partialCount],partialCount,
+                        pending ? Gap.SubmissionUnknown : outstanding ? Gap.ResultUnknown : Gap.BetweenOperations);
+        }
         // Once the host accepts a submission it may consume resources even if
         // the caller never receives its ID. A clean boundary is stricter than idle.
         return new Report(total, count, running && current > count ? current : 0,
-            !running && partial ? current : 0, running);
+            !running && partial ? current : 0, running) { ReviewStep=step };
     }
 }

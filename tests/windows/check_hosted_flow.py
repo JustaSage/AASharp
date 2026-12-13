@@ -122,7 +122,11 @@ class HostBox(Mailbox):
         assert self.host(self.token) == checkpoint
         checkpoint["hosted_handoff"]["expires"] = 1
         path.write_text(json.dumps(checkpoint), encoding="utf-8")
-        assert self.call("status")["workflow"]["state"] == "needs_attention"
+        lost=self.call("status")["workflow"]
+        assert lost["state"] == "needs_attention"
+        assert lost["progress"]["items"][0]["review_step"]==dict(
+            operation="switch",state="submission_unknown",switch_confirmed=False,next_action="check_account")
+        assert not lost["progress"]["can_preview_remaining"]
         assert [r["action"] for r in self.requests] == ["switch_profile"]
 
 

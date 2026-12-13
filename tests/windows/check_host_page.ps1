@@ -91,11 +91,12 @@ if ($FixtureBridge) {
         $summary = [Text.Json.Nodes.JsonNode]::Parse(@'
 {"scope":"all","confirmed":1,"items":[
  {"state":"completed","index":1,"completed_tasks":["StartUp","Fight","Award"]},
- {"state":"check","index":2}]}
+ {"state":"check","index":2,"review_step":{"operation":"switch","state":"result_unknown","switch_confirmed":false,"next_action":"check_account"}}]}
 '@)
         $summaryText = $cli.GetMethod('ProgressText',$flags).Invoke($null,[object[]]@($summary,$true))
         if (!$summaryText.Contains('第 1 个账号 · 已完成 · 唤醒、作战、领奖') -or
-            !$summaryText.Contains('第 2 个账号 · 结果待核对') -or !$summaryText.Contains('回执未提供作战次数')) {
+            !$summaryText.Contains('第 2 个账号 · 结果待核对') -or !$summaryText.Contains('请先核对游戏当前账号') -or
+            !$summaryText.Contains('回执未提供作战次数')) {
             throw "Incomplete account summary $summaryText"
         }
         (Get-PageControl RunDetails).Text = $summaryText

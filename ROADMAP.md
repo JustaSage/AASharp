@@ -278,6 +278,14 @@
 - **复用**　[SelectionOrder.cs](maa-arknights-assistant/cli/SelectionOrder.cs) 是第 13 个独立 CC0 模块，可用于任意按勾选顺序编号的列表。它不依赖 WPF 或 MAA。读取 MAA 配置的 [Profiles.cs](maa-arknights-assistant/bridge/windows/Profiles.cs) 沿用 AGPL。
 - **下一步**　区分切号未确认、后续任务结果未知等中断情况，告诉用户该核对什么。
 
+### 第 35 轮 · 结果待核对时指出中断步骤
+
+- **问题**　反序轮换测试暴露了两个容易混淆的情况。切号结果不明要先核对账号，已切号但后续队列没有可靠结果则要检查任务和实际消耗。以前二者都只显示「待核对」。
+- **改进**　[当前任务与精简状态](maa-arknights-assistant/references/tasks.md#中断后该核对哪一步)说明还缺哪一步的证据。助手从 `review_step.next_action` 判断该看账号还是队列。未确认的任务仍不计入完成数，也不能自动重试或接续。
+- **验证**　[记录测试](tests/native-diagnostics/ReceiptChecks.cs)覆盖提交不明、结果不明、步骤之间、最终登记和无效证据。[模拟运行](tests/windows/check_plan.py)与[宿主交接](tests/windows/check_hosted_flow.py)核对切号失败、后续队列中断和未确认的请求。另有[单项停止与全账号轮换](tests/windows/check_cli_flow.py)测试。
+- **复用**　[RunProgress.cs](maa-arknights-assistant/cli/RunProgress.cs) 和[独立测试](tests/standalone/Program.cs)按 CC0 提供。通用核对只依赖步骤顺序和回执，AA# 另行解释账号与任务含义。
+- **下一步**　让持续打开的今日回执跟随队列变化，核对跨午夜、切换标签页和旧查询迟到时的显示。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

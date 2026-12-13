@@ -179,6 +179,22 @@ internal static partial class Cli
                 RunProgress.ItemState.Check=>"check", _=>"not_started" };
             var item=new Obj { ["index"]=i, ["state"]=state };
             if (scope=="profiles") item["profile"]=job["request"]!["profiles"]![i-1]!.DeepClone();
+            if (state=="check" && report.ReviewStep is {} step)
+            {
+                bool rotation=scope is "profiles" or "all";
+                var detail=new Obj {
+                    ["operation"]=step.Operation ?? "finalize",
+                    ["state"]=step.Reason switch {
+                        RunProgress.Gap.SubmissionUnknown=>"submission_unknown",
+                        RunProgress.Gap.ResultUnknown=>"result_unknown",
+                        RunProgress.Gap.BetweenOperations=>"between_operations",
+                        _=>"not_finalized"
+                    },
+                    ["next_action"]=rotation && step.Confirmed==0 ? "check_account" : "check_queue"
+                };
+                if (rotation) detail["switch_confirmed"]=step.Confirmed>0;
+                item["review_step"]=detail;
+            }
             if (state=="completed" && CompletedTasks(job,i) is Arr tasks) item["completed_tasks"]=tasks;
             items.Add(item);
         }
@@ -272,6 +288,30 @@ internal static partial class Cli
         return job;
     }
 
+    static string StepReviewText(Obj step,bool zh)
+    {
+        string state=Str(step,"state");
+        if (Str(step,"operation")=="switch")
+        {
+            string status=state=="submission_unknown"
+                ? (zh?"切号请求是否送达未知。":"Switch submission unconfirmed.")
+                : (zh?"切号结果未核实。":"Account switch unverified.");
+            return status+(zh?"请先核对游戏当前账号，未见后续任务提交记录。":
+                " Check the account in the game. No follow-up submission recorded.");
+        }
+        string prefix=Flag(step,"switch_confirmed") ? zh?"切号已核实。":"Account switch confirmed. " : "";
+        return prefix+(state switch {
+            "between_operations"=>zh?"未见后续任务提交记录，请核对 MAA 日志。":
+                "No follow-up submission recorded. Check the MAA log.",
+            "submission_unknown"=>zh?"无法确认任务是否送达，请在 MAA 核对，勿重复提交。":
+                "Submission unconfirmed. Check MAA before sending anything again.",
+            "not_finalized"=>zh?"已收到各步骤回执，整项结果未登记。请核对 MAA 日志。":
+                "Step receipts recorded. Check the final result in MAA.",
+            _=>zh?"任务结果未核实，请检查 MAA 日志和实际消耗。":
+                "Outcome unverified. Check the MAA log and actual costs."
+        });
+    }
+
     static string ProgressText(Obj? progress,bool zh)
     {
         if (progress==null) return "";
@@ -323,6 +363,7 @@ internal static partial class Cli
             if (MomentText(item,"confirmed",zh,offsets) is { Length:>0 } at)
                 detail+=zh?$" · {at} 确认":$" · Confirmed {at}";
             lines.Add(name==""?detail:name+" · "+detail);
+            if (item?["review_step"] is Obj step) lines.Add("   "+StepReviewText(step,zh));
         }
         if (items.Count>visible.Count) lines.Add(zh?$"另有 {items.Count-visible.Count} 份":$"{items.Count-visible.Count} more");
         if (combat) lines.Add(zh?"回执未提供作战次数、掉落或实际消耗。":"Receipts omit battle counts, drops and actual costs.");

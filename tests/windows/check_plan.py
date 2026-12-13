@@ -417,6 +417,16 @@ class PlanBox(Mailbox):
         progress = uncertain["progress"]
         assert not progress["can_preview_remaining"] and progress["confirmed"] == 1
         assert [r["state"] for r in progress["items"]] == ["completed","check"]
+        assert progress["items"][1]["review_step"]==dict(operation="remaining",state="result_unknown",
+            switch_confirmed=True,next_action="check_queue")
+        assert "review_step" not in progress["items"][0]
+        assert "Account switch confirmed" in self.command("status","--brief")
+        self.mode="wrong-host"
+        saved_step=self.call("status",{"view":"brief"},success=False)
+        assert not saved_step["live"] and "stop_request" not in saved_step["activity"]
+        assert saved_step["workflow"]["progress"]["items"][1]["review_step"]==progress["items"][1]["review_step"]
+        assert "private unrelated host" not in json.dumps(saved_step)
+        self.mode=""
         assert "completed_tasks" not in progress["items"][1]
         assert "confirmed_at" in progress["items"][0] and "confirmed_at" not in progress["items"][1]
         assert self.preview({"remaining_from":uncertain["id"]},False)["code"] == "REMAINING_UNAVAILABLE"
@@ -800,6 +810,12 @@ class PlanBox(Mailbox):
                 incomplete,_=self.await_terminal_record(accepted["id"],35)
                 assert incomplete["state"]=="failed" and not incomplete["completed"]
                 assert "切号证据" in incomplete["error"]
+                check=self.call("status",{"view":"brief"})["workflow"]["progress"]
+                assert check["confirmed"]==0 and check["not_started"]==1 and not check["can_preview_remaining"]
+                assert check["items"][0]["review_step"]==dict(operation="switch",state="result_unknown",
+                    switch_confirmed=False,next_action="check_account")
+                assert "Check the account" in self.command("status","--brief")
+                assert not any(k in json.dumps(check) for k in (*NAMES,"AccountName","taskid","receipt","asst.log"))
                 assert page("submit",first)["code"]=="PLAN_SUBMITTED"
                 assert [r["mode"] for r in self.requests if r["action"]=="start"]==["switch"]
                 # Restart the synthetic host with an existing log. A fresh review

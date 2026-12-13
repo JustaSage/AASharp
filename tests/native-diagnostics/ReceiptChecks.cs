@@ -61,6 +61,46 @@ internal static partial class Cli
         Check(ReadDay(clean).Rows.Single().Batch==Str(previous,"id"),"do not infer from updated time");
         clean["completed"]=new Arr(2);
         Check(ReadDay(clean).Check && ReadDay(clean).Rows.Count==1,"invalid latest batch preserves earlier evidence");
+        var partial=Batch(300,now);
+        partial["scope"]="all";
+        partial["total"]=2;
+        partial["index"]=1;
+        partial["request"]=new Obj { ["scope"]="all",["task"]="Award" };
+        partial["state"]="failed";
+        partial["completed"]=new Arr();
+        var entry=partial["receipts"]![0]!.AsObject();
+        entry["index"]=1;
+        entry["mode"]="switch";
+        entry.Remove("task");
+        entry["account_verification"]="current_ocr";
+        entry["evidence"]=new Arr("StartUp:Completed");
+        void Stage(string action,string evidence,string hint)
+        {
+            var progress=DescribeProgress(partial)!;
+            var focused=progress["items"]![0]!;
+            var step=focused["review_step"]!;
+            Check(Str(focused,"state")=="check" && !Flag(progress,"can_preview_remaining") &&
+                Int(progress,"confirmed")==0 && Int(progress,"not_started")==1 && focused["completed_tasks"]==null,
+                "partial is never complete or safe to repeat");
+            Check(Str(step,"operation")==action && Str(step,"state")==evidence &&
+                Flag(step,"switch_confirmed") && ProgressText(progress,true).Contains(hint) &&
+                !Json(progress).Contains(Str(partial,"receipt")),"checked step and redaction");
+        }
+        Stage("task","between_operations","未见后续任务提交记录");
+        partial["submission_pending"]=true;
+        Stage("task","submission_unknown","无法确认任务是否送达");
+        partial["submission_pending"]=false;
+        partial["receipt"]=new string('f',32);
+        Stage("task","result_unknown","任务结果未核实");
+        partial["receipts"]!.AsArray().Add(new Obj {
+            ["id"]=Str(partial,"receipt"),["index"]=1,["mode"]="task",["task"]="Award",
+            ["evidence"]=new Arr("Award:Completed")
+        });
+        Stage("finalize","not_finalized","整项结果未登记");
+        entry.Remove("account_verification");
+        Check(DescribeProgress(partial) is {} invalid && Str(invalid,"state")=="unverified" &&
+            !Json(invalid).Contains("review_step"),"no speculative detail for a malformed switch receipt");
+        Console.WriteLine("Interrupted queue: pending, between steps, outcome, finalization and invalid proof OK");
         var readOnly=Batch(201,now);
         readOnly["state"]="task";
         readOnly["worker_pid"]=0;

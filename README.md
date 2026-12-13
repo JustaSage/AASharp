@@ -78,6 +78,8 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 
 **今天跑过哪些任务？** 在「AA# → 当前任务 → [今日回执](maa-arknights-assistant/references/tasks.md#今天跑过哪些任务)」查看各轮已确认的队列，也可以用 `aa# status --today`。例如上午跑完「早班」，晚上接着跑「晚班」，两轮都能看到。按电脑本地日期统计，配置名和账号序号只用于核对。MAA 原生定时另查 `aa# schedule --recent`。
 
+看到「结果待核对」时，先按[中断提示](maa-arknights-assistant/references/tasks.md#中断后该核对哪一步)检查。切号未确认时，先看游戏里登录的是谁。切号已确认但作战结果未知时，再看 MAA 日志和实际消耗。
+
 两份配置之间中断时，点「预览剩余配置」或运行 `aa# plan --remaining`。如果中断期间 MAA 定时跑过同名配置，预览会标出记录中已完成的同类任务，同时提示下一次可能切换配置或启动的时刻。无需额外资源授权时，核对后可直接继续。也可以让助手[只继续剩余配置](maa-arknights-assistant/references/tasks.md#中断后只继续剩余配置)。
 
 支持本机 MCP 的助手可以通过 `maa_status` 查询进度，通过 `maa_wait_event` 补读告警。默认连续 10 分钟没有可识别进展时提醒一次，提醒不会自动停止任务。最近 512 条事件保存在本机。能否主动显示通知取决于助手的 MCP 支持。详见[任务参数与停止](maa-arknights-assistant/references/tasks.md)和[故障排查](maa-arknights-assistant/references/manual/05-troubleshooting.md)。

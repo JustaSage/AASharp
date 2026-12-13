@@ -267,8 +267,10 @@ class Mailbox:
         assert single["progress"]["items"][0]["completed_tasks"] == ["Fight"]
         self.desktop_handoff()
         self.mode = "hold"
-        self.run_job(FIGHT, "stopped")
+        cancelled=self.run_job(FIGHT, "stopped")
         assert [r["action"] for r in self.requests] == ["start", "stop"]
+        assert cancelled["progress"]["items"][0]["review_step"]==dict(
+            operation="task",state="result_unknown",next_action="check_queue")
         self.mode = ""
         job = self.run_job(ALL)
         assert job["progress"]["confirmed"] == 2 and not job["progress"]["can_preview_remaining"]
@@ -346,6 +348,9 @@ class Mailbox:
         self.mode = "wrong"
         failed = self.run_job(ALL, "failed")
         assert [r["mode"] for r in self.requests] == ["switch"]
+        review=failed["progress"]["items"][0]["review_step"]
+        assert review==dict(operation="switch",state="result_unknown",switch_confirmed=False,next_action="check_account")
+        assert not failed["progress"]["can_preview_remaining"] and "review_step" not in failed["progress"]["items"][1]
         alerts = self.call("wait_event", {"workflow_id": failed["id"], "after": 0, "timeout": 2})
         assert [event["kind"] for event in alerts["events"]] == ["task_failed"], alerts
         self.mode = "cost"

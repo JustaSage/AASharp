@@ -132,6 +132,7 @@ def check(exe, root):
                 assert native["inputSchema"]["properties"].pop("view") == {"type":"string","enum":["brief","today"]}
                 assert native == contract(spec) and "view=brief" in tools[name]["description"]
                 assert "view=today" in tools[name]["description"]
+                assert all(word in tools[name]["description"] for word in ("review_step","check_account","check_queue"))
                 assert "can_preview_remaining" in tools[name]["description"]
                 assert "activity" in tools[name]["description"]
                 assert "completed_tasks" in tools[name]["description"]
