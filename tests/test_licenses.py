@@ -58,6 +58,12 @@ class LicenseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unclassified"):
                 audit.audit(root)
             extra.unlink()
+            manifest = root / "tests/standalone/Export.toml"
+            correct = manifest.read_bytes()
+            manifest.write_bytes(correct.replace(b"cli/AccountsNames.cs", b"cli/Program.cs"))
+            with self.assertRaisesRegex(ValueError, "Embedded example manifest"):
+                audit.audit(root)
+            manifest.write_bytes(correct)
             for name, text in [
                 ("site/keycap.webp", b"unreviewed replacement"),
                 ("README.md", ("<!-- SPDX-License-" + "Identifier: AGPL-3.0-only -->\n").encode()),
@@ -82,6 +88,7 @@ class LicenseTests(unittest.TestCase):
             with zipfile.ZipFile(path) as sample:
                 included = audit.SAMPLE | {"LICENSE", "LICENSES/CC0-1.0.txt", "LICENSES/AGPL-3.0-only.txt"}
                 self.assertCountEqual(sample.namelist(), included | {"REUSE.toml"})
+                self.assertEqual(sample.read("REUSE.toml"), (ROOT / "tests/standalone/Export.toml").read_bytes())
                 for name in included:
                     self.assertEqual(sample.read(name), (ROOT / name).read_bytes())
                 entries = audit.inventory(sample.read("REUSE.toml").decode())

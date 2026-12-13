@@ -54,6 +54,14 @@
 - **复用**　[RemainingReview.cs](maa-arknights-assistant/bridge/windows/RemainingReview.cs) 可独立用于读取 AA# 计划 JSON。文件采用 CC0，只依赖基础类库，不连接宿主、不提交任务。提交时仍由 AA# 重新核对实际队列。
 - **下一步**　核对开发版与当前公开安装包在全新安装、已有配置和不同模型接入时的差异，确保用户能看出自己正在使用哪一版。
 
+### 第 7 轮 · 从程序直接提取 CC0 示例
+
+- **问题**　只有安装包的用户还得先找仓库和 Python 才能导出独立示例。旧版和开发版的功能也容易混淆。
+- **改进**　preview.10 起用 `aa# examples` 查看七个模块，`aa# examples --export` 离线保存 ZIP。`--json` 可读构建版本、文件路径和 SHA-256。命令只读取程序内明确列出的资源，不访问账号或游戏。仓库当前的[安装指南](INSTALL.md)仍对应公开发布版。
+- **验证**　[单文件测试](tests/windows/check_cli_bundle.py)在无 SDK、无 MAA 的工作目录检查完整文件列表、重复导出、同名拒绝覆盖、中文路径和每份原文件的字节。比对发现两份许可副本换行不同，已改用与源码导出相同的原文件。[发行检查](tests/windows/check_distribution.ps1)对照 MSBuild 清单，确认桥接不含导出器和示例副本。
+- **复用**　[导出器](maa-arknights-assistant/cli/Examples.cs)、[示例元数据](tests/standalone/Export.toml)和相关新测试为 CC0。含七个模块的示例项目可脱离 MAA 运行，保留历史双授权及许可正文。完整程序与桥接继续按 AGPL 分发。
+- **下一步**　跟进不同宿主对 `readiness` 和 `workflow.progress` 的显示效果，优先处理真实使用中会引起重复执行或错误判断的问题。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

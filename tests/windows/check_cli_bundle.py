@@ -1,4 +1,5 @@
 """Check the *published* executable alone. Never connect to a user's GUI or device."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -6,6 +7,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
 
 
 def check(executable):
@@ -55,6 +58,35 @@ def check(executable):
         if info.get("fixture"):
             assert json.loads(run("--json", "wait_event", '{"timeout":0}'))["events"] == []
         assert list(work.iterdir()) == [exe]
+        assert b"aa# examples" in run("--help")
+        examples = json.loads(run("examples","--json"))
+        assert examples["license"] == "CC0-1.0" and len(examples["modules"]) == examples["count"]
+        assert b"CC0" in run("examples") and list(work.iterdir()) == [exe]
+        sample = home / "CC0 英文 # examples.zip"
+        receipt = json.loads(run("examples","--export",str(sample),"--json"))
+        original = sample.read_bytes()
+        assert receipt["ok"] and receipt["sha256"] == hashlib.sha256(original).hexdigest()
+        assert json.loads(run("--json","examples","--export",str(sample),code=1))["code"] == "FILE_EXISTS"
+        assert sample.read_bytes() == original
+        assert not json.loads(run("examples","--export","wrong.txt","--json",code=1))["ok"]
+        assert not json.loads(run("--json","examples","--export","missing/other.zip",code=1))["ok"]
+        assert list(work.iterdir()) == [exe]
+        repo = Path(__file__).resolve().parents[2]
+        project = repo / "tests/standalone/Standalone.csproj"
+        sources = {(project.parent / node.attrib["Include"]).resolve().relative_to(repo).as_posix()
+                   for node in ET.parse(project).iter("Compile")}
+        assert sources - {"tests/standalone/Program.cs"} == {m["path"] for m in examples["modules"]}
+        expected = sources | {"tests/standalone/README.md", "tests/standalone/Standalone.csproj",
+                              "LICENSE", "LICENSES/CC0-1.0.txt", "LICENSES/AGPL-3.0-only.txt", "REUSE.toml"}
+        with zipfile.ZipFile(sample) as archive:
+            assert sorted(archive.namelist()) == sorted(expected)
+            for name in expected:
+                path = repo / ("tests/standalone/Export.toml" if name == "REUSE.toml" else name)
+                assert archive.read(name) == path.read_bytes(), name
+        another = json.loads(run("examples","--export","--json"))
+        assert another["sha256"] == receipt["sha256"] and Path(another["path"]).parent == work
+        assert not (home / "mailbox").exists() or info.get("fixture")
+        print("Offline CC0 export matched the standalone sources, attribution and license texts. No overwrite.")
         print("Single-file resources, UTF-8, validation, command inventory passed")
 
 

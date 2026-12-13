@@ -34,6 +34,7 @@ internal static partial class Cli
     {
         const string repository = "https://github.com/JustaSage/AASharp";
         Console.WriteLine($"AA# {BuildVersion} | Windows single-file distribution | AGPL-3.0-only");
+        Console.WriteLine("Use aa# examples --export for the separately reusable CC0 source examples.");
         string revision = BuildVersion.Split('+').Last();
         if (Regex.IsMatch(revision, @"\A[0-9a-f]{40}\z"))
         {

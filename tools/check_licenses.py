@@ -135,24 +135,23 @@ def audit(root=ROOT):
     check(read(NOTICES + "SimpleLauncher.txt").endswith(read("LICENSES/BSD-2-Clause.txt")),
           "The historical launcher notice lost attribution or terms")
     check(all(entries.get(name) in (CC0, CHOICE) for name in SAMPLE), "Standalone example contains mixed material")
+    metadata = read("tests/standalone/Export.toml")
+    check(inventory(metadata) == {name: entries[name] for name in SAMPLE},
+          "Embedded example manifest differs from the reviewed CC0 sample")
+    check(all(item["SPDX-FileCopyrightText"] == "AA# contributors" for item in tomllib.loads(metadata)["annotations"]),
+          "Review example attribution")
     return entries
 
 
 def export_sample(destination, root=ROOT):
-    entries = audit(root)
+    audit(root)
     # Deliberately allow-list only code that builds alone. Never export the CLI,
     # host adapter, task data, user configuration or any binary from the checkout.
     names = SAMPLE | {"LICENSE", "LICENSES/CC0-1.0.txt", "LICENSES/AGPL-3.0-only.txt"}
-    metadata = ["version = 1\n"]
-    for expression in (CC0, CHOICE):
-        paths = sorted(n for n in SAMPLE if entries[n] == expression)
-        if paths:
-            metadata += ["[[annotations]]", f"path = {json.dumps(paths)}",
-                         'SPDX-FileCopyrightText = "AA# contributors"',
-                         f'SPDX-License-Identifier = "{expression}"\n']
+    metadata = (root / "tests/standalone/Export.toml").read_bytes()
     with ZipFile(destination, "x") as z:
         for name in sorted(names | {"REUSE.toml"}):
-            content = "\n".join(metadata).encode() if name == "REUSE.toml" else (root / name).read_bytes()
+            content = metadata if name == "REUSE.toml" else (root / name).read_bytes()
             z.writestr(ZipInfo(name), content, compress_type=ZIP_DEFLATED)
 
 

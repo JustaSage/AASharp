@@ -33,6 +33,18 @@
     <EmbeddedResource Include="../references/notices/*" LogicalName="notices/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../references/licensing.md" LogicalName="licensing.md" />
     <EmbeddedResource Include="*.ps1;*.json" LogicalName="%(Filename)%(Extension)" />
+    <!-- Keep the offline example ZIP independent of user files and of MAA.
+         Only sources in the standalone project are eligible for export. -->
+    <EmbeddedResource Include="AccountsNames.cs;QueueReview.cs;DailyTimeline.cs;RunProgress.cs"
+                      LogicalName="examples/maa-arknights-assistant/cli/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../bridge/windows/RemainingReview.cs;../bridge/windows/ResourceWatch.cs;../bridge/windows/WindowLabels.cs"
+                      LogicalName="examples/maa-arknights-assistant/bridge/windows/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../tests/standalone/Program.cs;../../tests/standalone/README.md;../../tests/standalone/Standalone.csproj"
+                      LogicalName="examples/tests/standalone/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../tests/standalone/Export.toml" LogicalName="examples/REUSE.toml" />
+    <EmbeddedResource Include="../../LICENSE" LogicalName="examples/LICENSE" />
+    <EmbeddedResource Include="../../LICENSES/CC0-1.0.txt;../../LICENSES/AGPL-3.0-only.txt"
+                      LogicalName="examples/LICENSES/%(Filename)%(Extension)" />
   </ItemGroup>
   <Target Name="CheckWindowsTarget" BeforeTargets="PrepareForBuild;Publish">
     <Error Condition="'$(RuntimeIdentifier)' != 'win-x64' and '$(RuntimeIdentifier)' != 'win-arm64'"

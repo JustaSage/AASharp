@@ -44,7 +44,7 @@ function Get-AAResourceHashes([string] $Path) {
 $cli = Get-AAProjectItems 'cli/AASharp.csproj' @("-p:RuntimeIdentifier=win-$Architecture", '-target:EmbedRuntimeNotices')
 $hostProject = Get-AAProjectItems 'bridge/windows/MaaGuiBridge.csproj'
 $service = Get-AAProjectItems 'bridge/service/AASharpHealth.csproj'
-$shared = @($cli.Items.Compile | Where-Object { $_.Filename -notin 'DesktopUi','Mcp' } | ForEach-Object FullPath)
+$shared = @($cli.Items.Compile | Where-Object { $_.Filename -notin 'DesktopUi','Mcp','Examples' } | ForEach-Object FullPath)
 $expected = $shared + @(Get-ChildItem -LiteralPath "$source/bridge/windows" -File -Filter '*.cs' | ForEach-Object FullName)
 if (Compare-Object $expected @($hostProject.Items.Compile.FullPath)) { throw 'Bridge source boundary changed.' }
 if ($service.Properties.PackageLicenseExpression -ne 'CC0-1.0 OR AGPL-3.0-only' -or
@@ -66,12 +66,23 @@ foreach ($project in @($cli,$hostProject)) {
         if (!$resources.ContainsKey($key)) { throw "Missing $key" }
     }
     if ($project -eq $cli) {
+        $standalone=Get-AAProjectItems '../tests/standalone/Standalone.csproj'
+        $modulePaths=@($standalone.Items.Compile.FullPath)+@('README.md','Standalone.csproj','Export.toml' | ForEach-Object {
+            [IO.Path]::GetFullPath((Join-Path $source "../tests/standalone/$_"))
+        })
+        $modulePaths+=@('LICENSE','LICENSES/CC0-1.0.txt','LICENSES/AGPL-3.0-only.txt' | ForEach-Object {
+            [IO.Path]::GetFullPath((Join-Path $source "../$_"))
+        })
+        $embedded=@($cli.Items.EmbeddedResource | Where-Object {$_.LogicalName -like 'examples/*'} | ForEach-Object FullPath)
+        if (Compare-Object $modulePaths $embedded) { throw 'Bundled examples differ from the standalone project.' }
         if ($resources['MaaGuiBridge.dll'] -ne (Get-FileHash -LiteralPath $hostProject.Properties.TargetPath).Hash) {
             throw 'The embedded bridge does not match this build.'
         }
         foreach ($key in 'dotnet-LICENSE.txt','dotnet-THIRD-PARTY-NOTICES.txt','dotnet-WindowsDesktop-LICENSE.txt','SimpleLauncher.txt') {
             if (!$resources.ContainsKey("notices/$key")) { throw "Missing $key" }
         }
-    } elseif (!$resources.ContainsKey('AA.HostPage.xaml')) { throw 'Missing original WPF view.' }
+    } elseif (!$resources.ContainsKey('AA.HostPage.xaml') -or @($resources.Keys -like 'examples/*').Count) {
+        throw 'Review WPF view or sample resource boundary.'
+    }
 }
 "win-$Architecture verified. $($shared.Count) of $($cli.Items.Compile.Count) CLI sources in the bridge. Embedded bridge, data, licenses and notices matched."

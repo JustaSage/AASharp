@@ -4,6 +4,8 @@
 
 ## 如何选择
 
+单文件 CLI 从 preview.10 起可用 `aa# examples --export` 离线提取独立示例。ZIP 内的 `REUSE.toml` 仅覆盖这份示例的源码、项目、文档和测试。三份历史双授权源文件仍可选择 AGPL，随附许可正文保留各自条款。完整程序的对应源码仍需另取。
+
 - 在[逐文件清单](../../REUSE.toml)里查路径。标为 `CC0-1.0` 的文件可按 CC0 复制、修改、商用和再分发。标为 `CC0-1.0 OR AGPL-3.0-only` 的文件可任选一项。此前已授予的许可继续有效。
 - AA# 对下述混合文件中可单独识别、由 AA# 权利人创作且有权单独授权的贡献也适用 CC0。这个声明不扩大上游授权。整份文件仍按清单所列条款处理。需要可直接提取的文件时，运行 `python tools/check_licenses.py --list-cc0`。
 - [独立示例](../../tests/standalone/README.md)包含账号显示名校验、批量预览检查、每日时间线推演、分批执行的回执核对、单次确认、资源更新判断和窗口文字格式化。它只用 .NET 基础类库，不需要 MAA、游戏数据或 Windows 桌面。
@@ -49,7 +51,7 @@
 
 ## 发行物与对应源码
 
-[桥接项目](../bridge/windows/MaaGuiBridge.csproj)同时编译 Windows 适配层和除 `DesktopUi.cs`、`Mcp.cs` 外的 CLI 源码，并嵌入账号任务数据。[单文件项目](../cli/AASharp.csproj)编译 CLI，还把桥接 DLL、任务数据、OCR 脚本、手册和声明嵌入程序。项目引用中的 `ReferenceOutputAssembly="false"` 不会取消显式资源嵌入。启动钩子、反射调用或进程边界本身都不能证明许可独立。
+[桥接项目](../bridge/windows/MaaGuiBridge.csproj)同时编译 Windows 适配层和除 `DesktopUi.cs`、`Mcp.cs`、`Examples.cs` 外的 CLI 源码，并嵌入账号任务数据。[单文件项目](../cli/AASharp.csproj)编译 CLI，还把桥接 DLL、任务数据、OCR 脚本、手册和声明嵌入程序。项目引用中的 `ReferenceOutputAssembly="false"` 不会取消显式资源嵌入。启动钩子、反射调用或进程边界本身都不能证明许可独立。
 
 - `aa#.exe`、同一程序的安装包及 `MaaGuiBridge.dll` 的合并作品按 AGPL-3.0-only 分发。组合了受限适配层或任务表的测试程序也要保留相应许可。单个项目文件的许可只描述其源码。
 - 运行 `aa# --version` 获取版本和提交号，`aa# --licenses` 查看随包声明。发布时向接收者同时提供该提交的完整[对应源码与构建说明](../../BUILDING.md)、许可及修改记录。修改后通过网络提供远程交互时还需核对 [AGPL 第 13 节](https://spdx.org/licenses/AGPL-3.0-only.html)。[发行核对表](../../packaging/RELEASE.md)

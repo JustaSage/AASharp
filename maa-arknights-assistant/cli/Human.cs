@@ -21,6 +21,7 @@ internal static partial class Cli
           aa# plan --protect  Preview with inventory protection for this run
           aa# profiles        List MAA profile names and wake-up settings
           aa# status          Check connection and progress
+          aa# examples        List reusable C# examples and export a CC0 ZIP
           aa# start           Run the current MAA task list
           aa# stop            Stop the current run
           aa# call maa_status Call an MCP tool once and print JSON
@@ -172,6 +173,7 @@ internal static partial class Cli
 
     static string Human(string action,Obj r)
     {
+        if (action=="examples") return Str(r,"message","Could not load examples. Check your AA# installation.");
         if (action=="desktop-status" && r["readiness"] is Obj check)
         {
             if (Flag(check,"ready")) return "MAA is open. The last check confirmed the Arknights home screen.";

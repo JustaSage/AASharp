@@ -1,6 +1,8 @@
 # AA# 独立源码示例
 
-只需 .NET 10 SDK。从仓库根目录或示例压缩包解压后的根目录运行 `dotnet run --project tests/standalone -c Release`。示例不需要 Windows 桌面、模拟器、游戏、MAA、桥接 DLL 或账号任务表。
+AA# preview.10 起可直接运行 `aa# examples --export` 获得本示例，也可指定一个新的本地 ZIP 路径。导出时无需 SDK。
+
+编译运行需要 .NET 10 SDK。从仓库根目录或示例压缩包解压后的根目录运行 `dotnet run --project tests/standalone -c Release`。示例不需要 Windows 桌面、模拟器、游戏、MAA、桥接 DLL 或账号任务表。
 
 - `maa-arknights-assistant/cli/AccountsNames.cs` 校验显示名、拒绝重复或相互包含的名字、为掩码邮箱选择可区分的片段。调用 `AccountNames.Validate` 或 `AccountNames.Selectors` 时只传入界面已经显示的名字。示例使用合成数据。
 - `maa-arknights-assistant/bridge/windows/ResourceWatch.cs` 接收版本、是否有更新、空闲状态和时间。它只作判断，调用方负责下载、加载和报告结束。把文件作为源码加入你的项目即可使用内部类型。

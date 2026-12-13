@@ -10,6 +10,10 @@
 4. 核对程序的 `--version`、源码 ZIP 的提交、更新清单和标签。对两个架构分别运行 [check_distribution.ps1](../tests/windows/check_distribution.ps1)，在可运行的对应系统上核对 [check_cli_bundle.py](../tests/windows/check_cli_bundle.py) 和 `--licenses`。测试版的 `--bundle-info` 返回 `fixture=true`，不得用于发布。
 5. 计算全部附件的 SHA-256。签名脚本的校验清单名为 `SHA256SUMS`，官方网页约定的下载名是 `SHA256SUMS.txt`。发布前核对实际文件名、源地址和指引中的哈希。只有通过验收的正式安装包才能写入一行安装脚本。
 
+## 离线源码示例
+
+从 preview.10 起，两个架构的安装包也可单独运行 `examples --export`。发布前从运行平台匹配的候选安装包导出 `AA-CC0-sample-<短提交号>.zip`，核对解压后的文件与对应提交的 `tools/check_licenses.py --export-sample` 结果相同，并运行 [独立测试](../tests/standalone/README.md)。如附上这份便于复用的小包，将其加入校验清单，保留完整版源码 ZIP。
+
 ## 一行安装脚本
 
 运行 [进程回执测试](../tests/windows/check_bootstrap_process.ps1)，确认超时后不会再次提交安装。再用 `-Check -Json` 核对已固定的版本和校验值，用 `-Status -Json` 只读查询同一版本的安装。未安装时后者应返回 `NOT_INSTALLED`，无需下载。详见[超时处理](../maa-arknights-assistant/references/setup.md#安装回执)。

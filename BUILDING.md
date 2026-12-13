@@ -30,7 +30,11 @@ dotnet run --project tests/standalone -c Release
 
 本项目有权自行授权的新实现、文档、样例和测试默认选用 `CC0-1.0`。新增文件时先查贡献和引用来源，再按完整路径写入 `REUSE.toml`。已授出的许可继续有效。涉及上游内部实现或任务数据的部分保留原许可。给通用逻辑传入普通值或快照，避免在可复用文件里引入 MAA 程序集、游戏资源或用户数据。
 
-确认可以独立编译后，在 `tests/standalone/Standalone.csproj` 和 `tools/check_licenses.py` 的 `SAMPLE` 中列出文件，添加合成数据测试和使用示例。将导出的 ZIP 解压到干净目录再次运行测试。请在 [ROADMAP.md](ROADMAP.md) 记录本轮问题、修复前后的验收、复用入口及剩余限制。合并发行物继续按[许可说明](maa-arknights-assistant/references/licensing.md)处理。
+确认可以独立编译后，在 `tests/standalone/Standalone.csproj`、`tests/standalone/Export.toml` 和 `tools/check_licenses.py` 的 `SAMPLE` 中列出文件，添加合成数据测试和使用示例。同步更新 `cli/AASharp.csproj` 的 `examples/` 资源和 `cli/Examples.cs` 的模块清单。主仓许可检查会比对示例元数据，发行检查会核对嵌入内容和独立项目的源文件。
+
+使用开发版 preview.10 的 `aa# examples --export .\AA-examples.zip` 也可离线导出。`tests/windows/check_cli_bundle.py` 在没有 SDK 和游戏环境的临时目录核对单文件程序生成的 ZIP。分别将 CLI 与 Python 导出的 ZIP 解压到两个新目录运行示例。两种压缩实现的 ZIP 校验值可能不同，解压后对应文件的字节应当一致。
+
+请在 [ROADMAP.md](ROADMAP.md) 记录本轮问题、修复前后的验收、复用入口及剩余限制。合并发行物继续按[许可说明](maa-arknights-assistant/references/licensing.md)处理。
 
 ## 核对发行物
 

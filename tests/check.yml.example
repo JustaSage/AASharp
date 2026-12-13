@@ -39,6 +39,12 @@ jobs:
           dotnet build maa-arknights-assistant/cli/AASharp.csproj -c Release -r win-x64
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tests/windows/check_distribution.ps1 -Architecture x64
+      - name: Export the independent CC0 modules from the Windows single-file application
+        shell: pwsh
+        run: |
+          dotnet publish maa-arknights-assistant/cli/AASharp.csproj -c Release -r win-x64 --self-contained true -o "$env:RUNNER_TEMP/aa-bundle"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tests/windows/check_cli_bundle.py "$env:RUNNER_TEMP/aa-bundle/aa#.exe"
       - name: Build bridge and test host
         shell: pwsh
         run: |

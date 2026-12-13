@@ -99,6 +99,14 @@ AA 取自 MaaArknightsAssistant，`#` 的灵感来自 LeagueSharp（L#）。AA# 
 
 ## 许可与复用
 
+**开发版 preview.10** 内置 7 个独立 C# 模块，包括定时冲突推演、资源检查和中断回执核对。用 `aa# examples` 看清单，用 `aa# examples --export` 将源码、测试和许可保存到当前目录。也可以指定新文件名。
+
+```powershell
+aa# examples --export .\AA-examples.zip
+```
+
+导出无需联网或安装开发工具，不会启动 MAA 或读取玩家数据。解压后按[示例说明](tests/standalone/README.md)运行。仍在使用 preview.9 时，可从本仓库 `main` 分支使用[源码导出工具](BUILDING.md)取得示例。
+
 AA# 权利人将可单独授权的原创代码、文档、脚本、测试和资源按 [CC0-1.0](LICENSE) 提供。查看[逐文件清单](REUSE.toml)或直接运行[独立源码示例](tests/standalone/README.md)。标有 `CC0-1.0 OR AGPL-3.0-only` 的文件可任选其一，既有授权继续有效。
 
 **Windows 安装包、单文件 CLI 和桥接 DLL 整体按 AGPL-3.0-only 分发。** 账号任务表、MAA 适配层、第三方声明和官网品牌图形的范围见[许可说明](maa-arknights-assistant/references/licensing.md)与[审计记录](docs/licensing-audit.md)。可按[版本与源码](maa-arknights-assistant/references/setup.md#版本和源码)查找所装版本的完整源码。
