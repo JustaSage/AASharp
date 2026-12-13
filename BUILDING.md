@@ -58,6 +58,7 @@ dotnet run --project tests/native-accounts -c Release
 dotnet run --project tests/native-diagnostics -c Release
 dotnet run --project tests/windows/install-native -c Release
 pwsh -NoProfile -File ./tests/windows/check_bootstrap_process.ps1
+python -B tests/windows/check_bootstrap_eof.py
 pwsh -NoProfile -STA -File ./tests/windows/check_host_page.ps1
 python -B tests/windows/check_plan.py (Get-Command dotnet).Source
 python -B tests/windows/check_cli_flow.py (Get-Command dotnet).Source
@@ -65,6 +66,8 @@ python -B tests/windows/check_hosted_flow.py (Get-Command dotnet).Source
 ```
 
 在隔离目录测试 GUI 时先用 `-p:AASharpFixture=true` 发布测试程序和桥接。测试程序只用于验证，用 `--bundle-info` 检查 `fixture`，切勿分发。对真实发布包运行 `tests/windows/check_cli_bundle.py`。可选的[持续集成示例](tests/check.yml.example)仅使用 Windows 运行器。真实 MAA 完整包测试可运行 `dotnet run --project tests/windows/install-native -c Release -- --official-maa <完整包绝对路径>`。
+
+`check_bootstrap_eof.py` 让短时 PowerShell 客户端先退出，分别检查输出流关闭和延迟命令的完成情况。测试只使用本地模拟程序。在 PowerShell 7 上分别验证默认路径和旧运行时的兼容路径，Windows PowerShell 5.1 仍需单独验收。
 
 `check_host_page.ps1` 可独立检查 WPF 控件在不同宽度下的布局。给它加上 `-FixtureBridge <测试版 MaaGuiBridge.dll>` 会校验勾选、取消和离开页面时撤销确认。用 `-p:AASharpFixture=true` 和单独的 `--artifacts-path` 构建该测试版，详见 [Windows 测试流程](tests/check.yml.example)。它不需要网络，也不启动 MAA。
 

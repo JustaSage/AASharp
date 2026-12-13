@@ -18,7 +18,9 @@ jobs:
         run: python -B tools/check_licenses.py
       - name: Check installer timeouts and uncertain receipts without installing
         shell: pwsh
-        run: ./tests/windows/check_bootstrap_process.ps1
+        run: |
+          ./tests/windows/check_bootstrap_process.ps1
+          python -B tests/windows/check_bootstrap_eof.py
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'

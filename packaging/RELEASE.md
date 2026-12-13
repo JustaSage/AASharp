@@ -16,7 +16,9 @@
 
 ## 一行安装脚本
 
-运行 [进程回执测试](../tests/windows/check_bootstrap_process.ps1)，确认超时后不会再次提交安装。再用 `-Check -Json` 核对已固定的版本和校验值，用 `-Status -Json` 只读查询同一版本的安装。未安装时后者应返回 `NOT_INSTALLED`，无需下载。详见[超时处理](../maa-arknights-assistant/references/setup.md#安装回执)。
+运行[进程回执测试](../tests/windows/check_bootstrap_process.ps1)和[短时宿主测试](../tests/windows/check_bootstrap_eof.py)，确认超时后不会再次提交安装，调用者能按时读到输出结束，已发出的本地测试操作只完成一次。再用 `-Check -Json` 核对已固定的版本和校验值，用 `-Status -Json` 只读查询同一版本的安装。未安装时后者应返回 `NOT_INSTALLED`，无需下载。详见[超时处理](../maa-arknights-assistant/references/setup.md#安装回执)。
+
+新版 .NET 使用 [ProcessStartInfo.InheritedHandles](https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.processstartinfo.inheritedhandles) 限定继承的句柄。旧运行时捕获输出时，使用 PowerShell 自带的 `Add-Type` 调用 [Windows 句柄接口](https://learn.microsoft.com/en-us/windows/win32/api/handleapi/nf-handleapi-sethandleinformation)，仅在创建子进程时暂时取消当前调用者输出和错误管道的继承，随后恢复。无需安装 SDK，不修改系统策略。宿主本身仍能限制或结束任务，收不到结果时不要假定安装成功。
 
 ## 从已有程序和源码提取许可
 

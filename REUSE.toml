@@ -209,6 +209,7 @@ path = [
   "tests/test_tools.py",
   "tests/test_verify_install.py",
   "tests/test_workflow.py",
+  "tests/windows/check_bootstrap_eof.py",
   "tests/windows/check_bootstrap_process.ps1",
   "tests/windows/check_distribution.ps1",
   "tests/windows/check_host_page.ps1",

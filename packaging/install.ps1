@@ -30,7 +30,7 @@ $pendingStep = $null
 
 # Cover process creation as well as execution. A native program can wait
 # before it even enters Main, so a timeout after Start() alone is too late.
-# Arguments are values, never pieces of a command line.
+# Keep input as values. Never run the argument list through a shell.
 function Invoke-AASharpProcess {
     param(
         [string] $Program,
@@ -44,7 +44,6 @@ function Invoke-AASharpProcess {
         $invoke = {
             param($Program, [string[]] $Arguments, $Queue, $Until)
             $ErrorActionPreference = 'Stop'
-            $PSNativeCommandUseErrorActionPreference = $false
             if ([DateTime]::UtcNow -gt $Until) { return }
             if ($Queue) {
                 $proc = Start-Process -FilePath $Program -ArgumentList 'bootstrap','--queue' -WindowStyle Hidden -PassThru
@@ -52,15 +51,93 @@ function Invoke-AASharpProcess {
                     [PSCustomObject]@{ Running = (-not $proc.WaitForExit(1200)) }
                 } finally { $proc.Dispose() }
             } else {
-                $lines = @(& $Program @Arguments)
-                [PSCustomObject]@{ Output = ($lines -join [Environment]::NewLine); ExitCode = $LASTEXITCODE }
+                # A native PowerShell pipeline can terminate its child when
+                # the short-lived caller exits after a timeout. Own only the
+                # process handle and pipes. Keep the caller's user and policy.
+                $start = [Diagnostics.ProcessStartInfo]::new($Program)
+                $start.UseShellExecute = $false
+                $start.CreateNoWindow = $true
+                $start.RedirectStandardInput = $true
+                $start.RedirectStandardOutput = $true
+                $start.RedirectStandardError = $true
+                $start.StandardOutputEncoding = [Text.Encoding]::UTF8
+                # Inherit only the three dedicated streams. Inheriting a
+                # second copy of the outer host's pipe delays EOF after timeout.
+                $modern = $null -ne $start.PSObject.Properties['InheritedHandles']
+                if ($modern) {
+                    $start.InheritedHandles = [Runtime.InteropServices.SafeHandle[]]::new(0)
+                } elseif ([Console]::IsOutputRedirected -or [Console]::IsErrorRedirected) {
+                    # Older runtimes have no explicit handle list. Only during
+                    # Start(), keep the caller's own stdout/stderr pipes local.
+                    if (-not ('AASharp.Setup.PipeScopeV1' -as [type])) {
+                        Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+namespace AASharp.Setup {
+    public static class PipeScopeV1 {
+        [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int id);
+        [DllImport("kernel32.dll")] static extern uint GetFileType(IntPtr h);
+        [DllImport("kernel32.dll", SetLastError=true)] static extern bool GetHandleInformation(IntPtr h, out uint flags);
+        [DllImport("kernel32.dll", SetLastError=true)] static extern bool SetHandleInformation(IntPtr h, uint mask, uint flags);
+        static readonly object Gate = new object();
+        public static Process Start(ProcessStartInfo info) {
+            lock (Gate) {
+                var changed = new IntPtr[2];
+                int count = 0;
+                try {
+                    foreach (int id in new int[] { -11, -12 }) {
+                        IntPtr handle = GetStdHandle(id);
+                        uint flags;
+                        if (GetFileType(handle) != 3) continue;
+                        if (!GetHandleInformation(handle, out flags)) throw new Win32Exception();
+                        if ((flags & 1) == 0) continue;
+                        if (!SetHandleInformation(handle, 1, 0)) throw new Win32Exception();
+                        changed[count++] = handle;
+                    }
+                    return Process.Start(info);
+                } finally {
+                    for (int i=0; i<count; i++) SetHandleInformation(changed[i], 1, 1);
+                }
+            }
+        }
+    }
+}
+'@
+                    }
+                }
+                if ($null -ne $start.PSObject.Properties['ArgumentList']) {
+                    foreach ($value in $Arguments) { $start.ArgumentList.Add($value) }
+                } else {
+                    # Windows PowerShell 5.1 uses .NET Framework. Quote each
+                    # argv entry, doubling slashes before quotes and at the end.
+                    $quoted = foreach ($value in $Arguments) {
+                        $escaped = ($value -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1'
+                        '"' + $escaped + '"'
+                    }
+                    $start.Arguments = $quoted -join ' '
+                }
+                if ([DateTime]::UtcNow -ge $Until) { return }
+                $proc = if (!$modern -and ([Console]::IsOutputRedirected -or [Console]::IsErrorRedirected)) {
+                    [AASharp.Setup.PipeScopeV1]::Start($start)
+                } else { [Diagnostics.Process]::Start($start) }
+                try {
+                    $proc.StandardInput.Close()
+                    $output = $proc.StandardOutput.ReadToEndAsync()
+                    $errors = $proc.StandardError.ReadToEndAsync()
+                    $wait = [int][Math]::Max(0.0, ($Until - [DateTime]::UtcNow).TotalMilliseconds)
+                    if (!$proc.WaitForExit($wait)) { return }
+                    $remaining = [int][Math]::Max(0.0, ($Until - [DateTime]::UtcNow).TotalMilliseconds)
+                    if (![Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($output,$errors),$remaining)) { return }
+                    [PSCustomObject]@{ Output = $output.Result.TrimEnd([char[]](13,10)); ExitCode = $proc.ExitCode }
+                } finally { $proc.Dispose() }
             }
         }
         $null = $runner.AddScript($invoke.ToString()).AddArgument($Program).AddArgument($Arguments).AddArgument($Queue.IsPresent).AddArgument([DateTime]::UtcNow.AddMilliseconds($TimeoutMs))
         $async = $runner.BeginInvoke()
         if (-not $async.AsyncWaitHandle.WaitOne($TimeoutMs)) { return $null }
         $results = $runner.EndInvoke($async)
-        # A nonzero native exit code can set HadErrors with no ErrorRecord.
         # Keep the program's structured response, including VERSION_CONFLICT.
         if ($runner.Streams.Error.Count -gt 0) { throw $runner.Streams.Error[0] }
         if ($results.Count -eq 1) { return $results[0] }
