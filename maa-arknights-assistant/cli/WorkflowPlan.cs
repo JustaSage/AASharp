@@ -250,10 +250,12 @@ internal static partial class Cli
         }
         row["scope"] = "profiles";
         row["profile"] = Str(s, "profile");
-        // Bind the hidden selector to the queue. Only a validated profile
-        // can produce an execution pin. Neither pin nor selector leaves AA#.
-        return (row, ValidLogin(account) ? account : "", issues.Count==0 ?
-            Pin(new Arr(CanonicalPlan(row), account)) : "",request);
+        // Approvals are checked separately on every submission. Prior valid
+        // jobs always pinned an empty missing_allow, so their pins still match.
+        if (issues.Count!=0) return (row,ValidLogin(account) ? account : "","",request);
+        var locked=CanonicalPlan(row)!.AsObject();
+        locked["missing_allow"]=new Arr();
+        return (row,account,Pin(new Arr(locked,account)),request);
     }
 
     private static JsonNode? CanonicalPlan(JsonNode? item) => item switch

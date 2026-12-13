@@ -144,7 +144,7 @@ internal static partial class Cli
             if (value is Arr items) { foreach(var item in items) Trim(item); return; }
             if (value is not Obj obj) return;
             foreach(var key in new[]{"worker_pid","worker_birth","worker_protocol","request","profile_pins",
-                "hosted_handoff","hosted_origin","roster_pin","manager","managers","adb","configured_adb","maa_dir","cli","path","root","host_link",
+                "hosted_handoff","hosted_origin","roster_pin","plan_submission","manager","managers","adb","configured_adb","maa_dir","cli","path","root","host_link",
                 "terminal_path","shortcut_sha256","bundle","target","emulator","help"})
                 obj.Remove(key);
             foreach(var pair in obj) Trim(pair.Value);
@@ -156,6 +156,9 @@ internal static partial class Cli
 
     static Obj CallModel(string action,Obj p)
     {
+        // A reviewed submission belongs to the host that produced the preview.
+        // Never start a new host to retry a request with an uncertain outcome.
+        if (action=="start" && p.ContainsKey("plan_id")) return DesktopRequest(action,p);
         if (action is "setup" or "start" or "connect" or "repair" or "configure" or "accounts" or "plan" or "profiles")
             return CallHost(action,p,true);
         if (action=="desktop-status") return ObserveDesktop(p);
@@ -259,7 +262,7 @@ internal static partial class Cli
             default: return Problem("UNKNOWN_ACTION","不支持此操作");
         }
         if (SettingUp) return Problem("BUSY","正在准备环境，请稍后查询状态。");
-        return Invoke(action,p);
+        return action=="plan" ? PreviewOnHost(p) : Invoke(action,p);
     }
 
     [DllImport("kernel32.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

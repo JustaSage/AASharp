@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 from check_cli_flow import Mailbox, PROFILES, NAMES, ROTATE
 
@@ -22,6 +23,14 @@ class PlanBox(Mailbox):
         gui = super().snapshot(name)
         wake, award, fight = (r["settings"] for r in gui["tasks"])
         fight.update(Series=2, StoneCount=3, MedicineCount=1)
+        if self.mode in ("review-one", "review-thirty"):
+            gui["tasks"][2]["enabled"] = True
+            fight.update(IsEnable=True, UseStone=False, UseMedicine=False, UseExpireMedicineForActivity=False,
+                         Series=1, TimesLimit=1 if self.mode=="review-one" else 30)
+        if self.mode == "alt-login" and name == PROFILES[1]:
+            wake["AccountName"] = "123****9997"
+        if self.mode == "different-address":
+            gui["address"] = "127.0.0.1:10000"
         if self.mode in ("invalid", "collision", "other-device"):
             wake["AccountName"] = "ＡＢ３" if name == PROFILES[0] else "ab3-test"
             if self.mode == "other-device" and name == PROFILES[1]:
@@ -272,15 +281,106 @@ class PlanBox(Mailbox):
                 plan = json.loads(self.command("call", "maa_plan", request))
                 assert plan["review"]["approval_count"] == 2
                 assert not any(n in json.dumps(plan) for n in NAMES)
+                stored=plan["start_request"]
+                assert stored == dict(ROTATE,plan_id=stored["plan_id"])
+                assert "start_request" not in json.loads(self.command("call","maa_plan",'{"scope":"profiles"}'))
+                no_grant=json.loads(self.command("call","maa_plan",json.dumps(dict(ROTATE,allow=["medicine","stone"]))))
+                assert not no_grant["missing_allow"] and "allow" not in no_grant["start_request"]
+                def rejected(payload, code):
+                    answer=json.loads(self.command("call","maa_start",json.dumps(payload),ok=False))
+                    assert answer["code"]==code and "123****9997" not in json.dumps(answer),answer
+                    assert not self.requests and not (self.root / "workflow.json").exists()
+                rejected(ROTATE,"PLAN_REQUIRED")
+                rejected(dict(stored,plan_id="0"*32),"PLAN_EXPIRED")
+                rejected(dict(stored,profiles=PROFILES[::-1]),"PLAN_ARGUMENTS")
+                rejected(dict(stored,preserve_inventory=True),"PLAN_ARGUMENTS")
+                rejected(no_grant["start_request"],"RESOURCE_APPROVAL")
+                rejected(dict(stored,allow=["medicine"]),"RESOURCE_APPROVAL")
+                self.mode="review-one"
+                current=json.loads(self.command("call","maa_plan"))
+                assert current["tasks"][2]["settings"]["TimesLimit"]==1
+                self.mode="review-thirty"
+                rejected(current["start_request"],"PLAN_CHANGED")
+                self.mode="review-one"
+                rejected(current["start_request"],"PLAN_EXPIRED")
+                one=json.loads(self.command("call","maa_plan"))["start_request"]
+                self.mode="different-address"
+                rejected(one,"PLAN_CHANGED")
+                self.mode=""
+                pair=json.loads(self.command("call","maa_plan",request))["start_request"]
+                self.mode="alt-login"
+                rejected(pair,"PLAN_CHANGED")
+                self.mode="busy"
+                assert "start_request" not in json.loads(self.command("call","maa_plan"))
                 self.mode = "collision"
                 conflict = json.loads(self.command("call", "maa_plan", request, ok=False))
                 assert conflict["code"] == "PROFILE_CONFLICT"
+                assert "start_request" not in conflict
                 assert conflict["review"]["items"][0]["conflicts_with"] == [PROFILES[1]]
             finally:
                 host.stdin.write("exit\n")
                 host.stdin.flush()
                 host.wait(timeout=8)
         assert not self.requests
+        self.mode=""
+        assert json.loads(self.command("call","maa_start",json.dumps(stored),ok=False))["code"]=="DESKTOP_REQUIRED"
+
+    def reviewed_runs(self):
+        self.mode,self.profile="cost","默认"
+        self.requests.clear()
+        with subprocess.Popen([self.exe,"--test-desktop"],cwd=self.root,text=True,encoding="utf-8",
+                              stdin=subprocess.PIPE,stdout=subprocess.PIPE) as host:
+            try:
+                assert host.stdout.readline().strip()=="ready"
+                host.stdin.write("allow\n")
+                host.stdin.flush()
+                assert host.stdout.readline().strip()=="enabled"
+
+                def call(action,request,ok=True):
+                    return json.loads(self.command("call","maa_"+action,json.dumps(request),ok=ok))
+
+                def finish(request,state):
+                    accepted=call("start",request)
+                    assert accepted["state"]=="queued",accepted
+                    for _ in range(300):
+                        if self.error: raise self.error
+                        record=(self.root/"workflow.json").read_bytes()
+                        job=json.loads(record)
+                        if job["state"] in ("failed","completed","needs_attention"): break
+                        time.sleep(.1)
+                    assert job["state"]==state and job["id"]==accepted["id"],job
+                    assert request["plan_id"].encode() not in record
+                    assert not any(n.encode() in record for n in NAMES)
+                    duplicate=call("start",request,False)
+                    assert duplicate["code"]=="PLAN_SUBMITTED" and duplicate["workflow"]==dict(state=state,id=job["id"])
+                    public=call("status",{})["workflow"]
+                    assert not any(k in public for k in ("profile_pins","plan_submission","request","roster_pin"))
+                    return job
+
+                preview=call("plan",ROTATE)
+                assert preview["missing_allow"]==["stone"]
+                ready=preview["start_request"]
+                assert call("start",ready,False)["code"]=="RESOURCE_APPROVAL"
+                job=finish(dict(ready,allow=["stone"]),"completed")
+                assert job["completed"]==[1,2] and self.profile=="默认"
+                assert [r.get("mode") for r in self.requests if r["action"]=="start"]==["switch","remaining"]*2
+                self.requests.clear()
+                self.mode=""
+                known=call("plan",dict(scope="all",task="Award",expected_accounts=NAMES[:1]))
+                assert not any(n in json.dumps(known) for n in NAMES)
+                chosen=known["start_request"]
+                assert set(chosen)=={"scope","task","plan_id"} and known["review"]["expected_count"]==1
+                assert not self.requests
+                job=finish(chosen,"needs_attention")
+                assert "roster_pin" in job and "预期" in job["error"] and not self.requests
+                matched=call("plan",dict(scope="all",task="Award",expected_accounts=NAMES[::-1]))
+                job=finish(matched["start_request"],"completed")
+                assert job["completed"]==[1,2] and len(self.requests)==4
+                print("Reviewed previews kept fresh approvals and private rosters across one-shot MCP clients.")
+            finally:
+                host.stdin.write("exit\n")
+                host.stdin.flush()
+                host.wait(timeout=8)
 
 
 def check(dotnet):
@@ -300,6 +400,7 @@ def check(dotnet):
             box.mcp_cases()
             box.protected_cases()
             box.remaining_cases()
+            box.reviewed_runs()
             assert not box.error
         finally:
             box.quit.set()

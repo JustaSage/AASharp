@@ -26,6 +26,18 @@ Windows AA# preview.10 起，在 MAA 的「AA# → 运行预览」中选择当�
 
 关卡可能受周计划、备选关卡和剿灭设置影响。次数上限与连战倍率不整除时会提示。达到掉落目标或理智不足也可能提前结束。普通药的数量不含临期药。另见 MAA 的[理智作战说明](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/docs/zh-cn/manual/introduction/combat.md)。
 
+### 按确认过的计划启动
+
+从 Windows preview.10 起，原生 MCP 和 `aa# call` 的 `maa_start` 都需要本次预览的 `plan_id`。手动使用 `aa# start` 仍按当时的 MAA 队列执行。旧版 preview.9 没有这一项保护。
+
+1. 调用 `maa_plan`，例如 `{"scope":"profiles","profiles":["主号","小号"],"preserve_inventory":true}`。只检查全部配置或存在阻塞项时不会返回 `start_request`。
+2. 核对任务、关卡、次数和消耗。确认玩家要执行后，把返回的 `start_request` 整体作为 `maa_start` 的参数。只可另外传本次明确获准的 `allow`。预览的授权不会带到启动请求中。预览指定的 `expected_accounts` 只保留校验值，无需重传名单。
+3. AA# 在入队前复核工作流、设备、有效队列和配置中的登录名。变更后会返回 `PLAN_CHANGED`，重新预览并说明变化后再确认。`PLAN_REQUIRED` 表示缺少预览编号，`PLAN_ARGUMENTS` 表示提交参数与预览不一致。不要删掉编号重试。
+
+同一个 MAA 宿主内可跨 MCP 客户端提交。AA# 在内存中保留最近 64 份可提交的预览，每份最长 15 分钟，关闭 MCP 控制或重启 MAA 后失效。`PLAN_SUBMITTED` 会给出最近一次对应任务的编号和状态。`PLAN_EXPIRED` 也可能表示此前已经提交。两者和任何不确定回执都要先用 `maa_status` 核对，避免重跑。
+
+这项检查只覆盖 AA# 能从 MAA 读取的设置。`current` 无法据此确认玩家是否在游戏里手动换号，`all` 仍要在启动时扫描实际登录列表。
+
 ### 保护仓库
 
 三个范围均支持 `preserve_inventory=true`。按各自队列保留唤醒、作战、公招检查、访问好友及领奖，排除基建交单、库存保持和非常规任务。关闭用药、碎石、免费寻访、信用购物等开关。**已有理智仍可能消耗。** 保护选项不能同时请求使用资源。保护后没有可执行日常的配置不会只切号后返回成功。`stage` 快捷设置仍仅用于 `scope=all`。
@@ -54,7 +66,7 @@ Windows AA# preview.10 起，在 MAA 的「AA# → 运行预览」中选择当�
 
 ## 全账号单独作战
 
-Windows 上两个已登录账号各刷 1-7 最多一次，只用现有理智。以下两个掩码是示例，替换成玩家授权的完整登录列表。先用 `plan` 核对 `sync=false`、`expected_count=2`、任务只有 Fight、`missing_allow` 为空，再用相同参数提交一次 `start`。
+Windows 上两个已登录账号各刷 1-7 最多一次，只用现有理智。以下两个掩码是示例，替换成玩家授权的完整登录列表。先用 `maa_plan` 核对 `sync=false`、`expected_count=2`、任务只有 Fight、`missing_allow` 为空，获准后用返回的 `start_request` 提交一次 `maa_start`。
 
 ```json
 {
@@ -111,8 +123,8 @@ Windows AA# preview.10 起，先看 AA# 页的「当前任务」、`aa# status` 
 
 **通过助手继续**
 
-1. 仅当 `workflow.progress.can_preview_remaining=true` 时，向 `maa_plan` 单独传 `{"remaining_from":"<workflow.id>"}`。读取 `review.items`、`missing_allow` 和 `remaining_request`。
-2. 确认玩家要继续，核对每份配置和消耗。向 `maa_start` 原样传入 `remaining_request`，仅在本次明确授权时另外传 `allow`。保护仓库和临时设置须与上次一致。仅传旧工作流 ID 无法启动。
+1. 仅当 `workflow.progress.can_preview_remaining=true` 时，向 `maa_plan` 单独传 `{"remaining_from":"<workflow.id>"}`。读取 `review.items`、`missing_allow` 和 `start_request`。
+2. 确认玩家要继续，核对每份配置和消耗。向 `maa_start` 原样传入 `start_request`，仅在本次明确授权时另外传 `allow`。保护仓库和临时设置须与上次一致。仅传旧工作流 ID 无法启动。
 3. 本次提交有新的 `id`，`continued_from` 记录前一轮 ID。重复使用旧 ID 会被拒绝。开始前会再次核对整批配置、目标设备、切号标识、任务及参数。
 
 只支持最近一次 `scope=profiles` 在两份配置之间的明确中断。`all` 的账号顺序可能改变，`current` 没有多份配置，均不提供接续。遇到 `roster_unknown`、`unverified`、无法核对的旧版本记录或 `REMAINING_*` 错误，先查看现场，不要改成从头启动。

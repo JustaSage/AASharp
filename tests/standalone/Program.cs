@@ -129,4 +129,29 @@ confirmation=RemainingReview.FromPlan(readyTail,"run")!;
 readyTail["remaining_request"]!["profiles"]![0]="A";
 var clicks=Enumerable.Range(0,12).AsParallel().Select(_=>confirmation.Take("run",true)).Where(n=>n!=null).ToArray();
 Check(clicks.Length==1 && clicks[0]!["profiles"]![0]!.GetValue<string>()=="B");
+
+// Multiple clients can look up a preview. Only the first Take can succeed.
+var clock=new PreviewClock();
+var previews=new ReviewWindow<string>(TimeSpan.FromMinutes(15),2,clock);
+string early=previews.Add("old");
+clock.Step(1);
+string recent=previews.Add("recent");
+clock.Step(13);
+Check(previews.Read(early)=="old" && previews.Read(recent)=="recent");
+clock.Step(1);
+Check(previews.Take(early)==null && previews.Read(recent)=="recent");
+string second=previews.Add("same input"), third=previews.Add("same input");
+Check(second!=third && previews.Read(recent)==null);
+var winners=Enumerable.Range(0,32).AsParallel().Count(_=>previews.Take(second)!=null);
+Check(winners==1 && previews.Read(second)==null && previews.Read(third)=="same input");
+previews.Clear();
+Check(previews.Take(third)==null);
 Console.WriteLine("CC0 sources work without MAA, game data, Windows UI, network access or bridge binaries.");
+
+sealed class PreviewClock : TimeProvider
+{
+    long ticks;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+    public override long GetTimestamp() => ticks;
+    public void Step(int minutes) => ticks+=TimeSpan.FromMinutes(minutes).Ticks;
+}

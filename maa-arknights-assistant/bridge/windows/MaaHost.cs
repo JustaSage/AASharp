@@ -36,7 +36,11 @@ internal static partial class Cli
 
     static void SaveAccess(bool enabled)
     {
-        if (!enabled) AllowMcp=false;
+        if (!enabled)
+        {
+            AllowMcp=false;
+            Reviews.Clear();
+        }
         Require(IsRegularLocal(AccessFile),"无法保存 MCP 控制选项");
         Atomic(AccessFile,new Obj { ["enabled"]=enabled });
         AllowMcp=enabled;

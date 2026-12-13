@@ -215,8 +215,13 @@ class Mailbox:
                                 return response["result"]
                         raise AssertionError("unexpected EOF")
                     rpc(1, "initialize", protocolVersion="2025-11-25")
-                    submitted = rpc(2, "tools/call", name="maa_start", arguments=FIGHT)["structuredContent"]
+                    preview = rpc(2, "tools/call", name="maa_plan", arguments=FIGHT)["structuredContent"]
+                    selected = preview["start_request"]
+                    assert selected == dict(FIGHT, scope="current", plan_id=selected["plan_id"])
+                    submitted = rpc(3, "tools/call", name="maa_start", arguments=selected)["structuredContent"]
                     assert submitted["state"] == "queued", submitted
+                    duplicate = rpc(4, "tools/call", name="maa_start", arguments=selected)["structuredContent"]
+                    assert duplicate["code"] == "PLAN_SUBMITTED" and duplicate["workflow"]["id"] == submitted["id"]
                     client.stdin.close()
                     assert client.wait(timeout=6) == 0
                 for _ in range(40):

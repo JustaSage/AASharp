@@ -209,6 +209,15 @@ function Assert-FixturePreview([int] $ProcessId) {
         $preview.missing_allow.Count -ne 0 -or (Test-Path -LiteralPath (Join-Path $TestDir 'workflow.json'))) {
         throw 'Preview should remain read-only and require no resources.'
     }
+    if ($preview.review.state -eq 'ready') {
+        if ($preview.start_request.plan_id -cnotmatch '^[a-f0-9]{32}$' -or
+            $preview.start_request.scope -ne 'current' -or !$preview.start_request.preserve_inventory -or
+            $preview.start_request.PSObject.Properties.Name -contains 'allow') {
+            throw 'The hosted preview did not preserve the selected scope and inventory policy.'
+        }
+    } elseif ($preview.PSObject.Properties.Name -contains 'start_request') {
+        throw 'A blocked preview must not produce a submission.'
+    }
     foreach ($id in 'ConfirmRemaining','StartRemaining') {
         $control=Find-FixtureControl $ProcessId $id 0
         if ($control -and !$control.Current.IsOffscreen) { throw "Ordinary preview exposed $id." }

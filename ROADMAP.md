@@ -70,6 +70,14 @@
 - **复用**　测试和安装脚本为 CC0，普通进程调用只依赖 Windows 及 PowerShell。发布前注意[旧运行时兼容性](packaging/RELEASE.md#一行安装脚本)。
 - **下一步**　在允许本地脚本文件的 Windows PowerShell 5.1 环境复测完整流程，并按不同宿主的实际日志继续排查部署问题。
 
+### 第 9 轮 · 只运行确认过的计划
+
+- **问题**　模拟队列预览为最多 1 次，提交前改成 30 次，原实现接受了 30 次。短时客户端还可能在收不到回执时重复启动。
+- **改进**　MCP 返回可直接提交的 `start_request`。AA# 复核有效队列、配置登录名、设备、上次工作流及用户选定的范围。旧预览失效，重复提交返回原任务信息。预期登录名单只保存校验值，资源授权每次单独确认。手动 `aa# start` 保留原用法。
+- **验证**　[模拟队列](tests/windows/check_plan.py)确认次数更改后提交数为 0，名单不符时不切号，同一预览至多入队一次。[WPF 宿主测试](tests/windows/check_maa_host.py)覆盖不同客户端提交、跨配置重启查重和中断后继续。测试使用合成账号和任务。
+- **复用**　[ReviewWindow.cs](maa-arknights-assistant/cli/ReviewWindow.cs) 是独立的 CC0 模块，可测试过期、容量和并发领取。`aa# examples --export` 包含本模块。[ReviewedPlan.cs](maa-arknights-assistant/cli/ReviewedPlan.cs) 同样按 CC0 提供，依赖 AA# 任务格式。合并程序沿用 AGPL。
+- **下一步**　核对旧版用户升级后的技能说明，防止使用新工具时仍按旧参数提交。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

@@ -100,7 +100,7 @@ internal static partial class Cli
         var job=Current();
         if (DescribeProgress(job) is Obj progress) job["progress"]=progress;
         // Only the in-process worker may use the saved request and handoff data.
-        foreach (var key in new[]{"profile_pins","profile_phases","profile_host","queue_pin","roster_pin","hosted_handoff","request"})
+        foreach (var key in new[]{"profile_pins","profile_phases","profile_host","queue_pin","roster_pin","plan_submission","hosted_handoff","request"})
             job.Remove(key);
         return job;
     }

@@ -103,6 +103,10 @@ internal static partial class Cli
             "BUSY"=>"A task is in progress. Run aa# status to check it.",
             "MCP_DISABLED"=>"Enable local MCP control in AA#.",
             "DESKTOP_REQUIRED"=>"Open AA# from the Start menu.",
+            "PLAN_REQUIRED" or "PLAN_ARGUMENTS"=>"Preview the task with maa_plan and use its start_request.",
+            "PLAN_CHANGED"=>"The tasks, account settings or device changed. Review them again before starting.",
+            "PLAN_SUBMITTED"=>"This plan was already submitted. Run aa# status to check the original task.",
+            "PLAN_EXPIRED"=>"This preview expired. Check aa# status before requesting a new one.",
             "RECEIPT_UNKNOWN" when action is "bootstrap" or "desktop-status" or "setup"=>
                 "Setup may still be running. Check aa# desktop-status. Do not submit it again.",
             "RECEIPT_UNKNOWN"=>"The request may have been accepted. Check aa# status before retrying.",

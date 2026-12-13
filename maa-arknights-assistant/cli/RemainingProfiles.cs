@@ -57,14 +57,14 @@ internal static partial class Cli
         return (next,null);
     }
 
-    static Obj PreviewRemaining(Obj gui,Obj input)
+    static Obj PreviewRemaining(Obj gui,Obj input,string? before)
     {
         var (request,error)=RemainingProfiles(gui,input,true,out var configs);
         if (error!=null) return error;
         var selected=request!.DeepClone().AsObject();
         selected.Remove("remaining_from");
-        var result=ProfilePlan(gui,selected,inspect:true,inventory:configs).Preview;
+        var (result,pins)=ProfilePlan(gui,selected,inspect:true,inventory:configs);
         if (Flag(result,"ok")) result["remaining_request"]=request;
-        return result;
+        return RememberPlan(before,gui,request,result,pins);
     }
 }

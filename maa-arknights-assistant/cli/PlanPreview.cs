@@ -4,15 +4,19 @@ namespace AASharp;
 internal static partial class Cli
 {
     // Display-only data stays outside the canonical plan hash and job file.
-    static Obj PreviewPlan(Obj gui,Obj input)
+    static Obj PreviewPlan(Obj gui,Obj input,string? before=null)
     {
-        if (input.ContainsKey("remaining_from")) return PreviewRemaining(gui,input);
-        if (Str(input,"scope")=="profiles") return ProfilePlan(gui,input,inspect:true).Preview;
+        if (input.ContainsKey("remaining_from")) return PreviewRemaining(gui,input,before);
+        if (Str(input,"scope")=="profiles")
+        {
+            var (plan,pins)=ProfilePlan(gui,input,inspect:true);
+            return RememberPlan(before,gui,input,plan,pins);
+        }
         var normalized=ExpandDailyOptions(gui,input);
         var result=Plan(gui,normalized);
         var summary=ReviewItem(Str(gui,"profile"),result,gui,normalized,[]);
         result["review"]=BuildReview(gui,input,new Arr(summary));
-        return result;
+        return RememberPlan(before,gui,input,result,null);
     }
 
     static Obj ReviewItem(string profile,Obj? plan,Obj? gui,Obj request,List<string> issues)

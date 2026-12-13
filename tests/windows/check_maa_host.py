@@ -150,6 +150,8 @@ def check(dotnet, mock, hook, exe, root):
         assert status["private_maa"] and status["authorized"] and status["host"] == "MAA" and status["pid"] == pid, status
 
     def submit(mcp, **args):
+        if "plan_id" not in args:
+            args = mcp.call("plan", **args)["start_request"]
         result = mcp.call("start", **args)
         assert result.get("ok") and result["state"] == "queued", result
         return result["id"]
@@ -172,15 +174,20 @@ def check(dotnet, mock, hook, exe, root):
             preview = mcp.call("plan", scope="profiles")
             assert preview["ok"] and preview["review"]["approval_count"] == 2, preview
             assert preview["missing_allow"] == ["medicine", "stone"]
-            assert "never-export-this" not in json.dumps(preview)
+            assert "never-export-this" not in json.dumps(preview) and "start_request" not in preview
             request = dict(scope="profiles", profiles=["test", "夜班 / B"])
-            assert mcp.call("start", **request)["code"] == "RESOURCE_APPROVAL"
+            assert mcp.call("start", **request)["code"] == "PLAN_REQUIRED"
+            guarded=mcp.call("plan", **request)["start_request"]
+            assert mcp.call("start", **guarded)["code"] == "RESOURCE_APPROVAL"
             safe = mcp.call("plan", preserve_inventory=True, **request)
             assert safe["review"]["state"] == "ready"
             assert all(row["skipped"] == ["DepotMaintain"] for row in safe["review"]["items"])
             assert not (ipc / "workflow.json").exists() and not (ipc / "mock-runs.jsonl").exists()
             print("MCP reported depot refills from two real bridge snapshots and blocked an unapproved submission")
-            key = submit(mcp, scope="current", task="Award")
+            one=mcp.call("plan", scope="current", task="Award")["start_request"]
+        # The preview belongs to the WPF host, even if the first client ended.
+        with MCP(exe, ipc, env) as mcp:
+            key = submit(mcp, **one)
             wait_for(runs, lambda entries: len(entries) == 1)
             row = wait_for(current, lambda j: j.get("id") == key and j.get("receipt"))
             assert row["worker_pid"] == proc.pid and row["target"][1] == proc.pid, row
@@ -199,7 +206,10 @@ def check(dotnet, mock, hook, exe, root):
         (ipc / "mock-hold-core-tail").touch()
         with MCP(exe, ipc, env) as mcp:
             host(mcp, proc.pid)
-            key = submit(mcp, scope="profiles", profiles=["test", "夜班 / B"], preserve_inventory=True)
+            assert mcp.call("start", **one)["code"] == "PLAN_SUBMITTED"
+            assert mcp.call("start", **safe["start_request"])["code"] == "PLAN_CHANGED"
+            rotation = mcp.call("plan", **request, preserve_inventory=True)["start_request"]
+            key = submit(mcp, **rotation)
             wait_for((ipc / "mock-core-polled-after-idle").is_file, bool)
             # The GUI reports idle and StartUp has its completion callback, but
             # MaaCore would reject (or pick up) the following queue prematurely.
@@ -224,6 +234,9 @@ def check(dotnet, mock, hook, exe, root):
         with MCP(exe, ipc, env) as mcp:
             host(mcp, final)
             status = mcp.call("status")["workflow"]
+            duplicate = mcp.call("start", **rotation)
+            assert duplicate["code"] == "PLAN_SUBMITTED" and duplicate["workflow"]["id"] == key
+            assert "plan_submission" not in status and rotation["plan_id"] not in json.dumps(current())
             assert status["progress"]["confirmed"] == 2 and not status["progress"]["can_preview_remaining"]
             assert "profile_host" not in status and "profile_phases" not in status
         assert len(runs()) == 5
@@ -270,10 +283,13 @@ def check(dotnet, mock, hook, exe, root):
             request = plan["remaining_request"]
             assert request == dict(scope="profiles", profiles=["test"], preserve_inventory=True, remaining_from=batch)
             assert len(runs()) == 7 and not mcp.call("start", remaining_from=batch)["ok"]
-            key = submit(mcp, **request)
+            selected = plan["start_request"]
+            assert selected == dict(request, plan_id=selected["plan_id"])
+            key = submit(mcp, **selected)
             result = finished(key)
             assert result["continued_from"] == batch and result["completed"] == [1]
-            assert mcp.call("start", **request)["code"] == "REMAINING_STALE"
+            assert mcp.call("start", **selected)["code"] == "PLAN_SUBMITTED"
+            assert mcp.call("start", **request)["code"] == "PLAN_REQUIRED"
         assert [r["profile"] for r in runs()[5:]] == ["夜班 / B"] * 2 + ["test"] * 2
         print("New MCP after interrupted host handoff ran only the untouched profile, once")
     finally:

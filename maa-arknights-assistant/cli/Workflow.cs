@@ -55,8 +55,20 @@ internal static partial class Cli
     private static Obj Submit(Obj p)
     {
         using var lease = Lock();
-        Require(!Active(), "已有任务未结束，请检查 status");
-        var gui = Connected(true, true);
+        var last=Current();
+        string planId=Str(p,"plan_id");
+        ReviewedPlan? stamp=null;
+        if (p.ContainsKey("plan_id"))
+        {
+            if (MatchReview(last,p,planId,out stamp) is Obj problem) return problem;
+            p=p.DeepClone().AsObject();
+            p.Remove("plan_id");
+        }
+        Require(!ActiveStates.Contains(Str(last,"state")), "已有任务未结束，请检查 status");
+        var gui = Connected(launch:stamp==null,skipAutoRun:true);
+        if (stamp!=null && p.ContainsKey("expected_accounts") &&
+            RosterPin(p["expected_accounts"],Str(gui,"client"))!=stamp.Roster)
+            return ChangedPlan(planId);
         Dictionary<string,Obj>? inventory=null;
         string? previous=null;
         if (p.ContainsKey("remaining_from"))
@@ -66,11 +78,23 @@ internal static partial class Cli
             previous=Str(p,"remaining_from");
             p=selection!;
         }
-        p = ExpandDailyOptions(gui, p);
         Obj? pins = null;
         Obj preview;
-        if (Str(p, "scope") == "profiles") (preview, pins) = ProfilePlan(gui, p,inventory:inventory);
-        else preview = Plan(gui, p);
+        try
+        {
+            p = ExpandDailyOptions(gui, p);
+            if (Str(p, "scope") == "profiles") (preview, pins) = ProfilePlan(gui, p,inventory:inventory);
+            else preview = Plan(gui, p);
+        }
+        catch (InvalidOperationException) when (stamp!=null)
+        {
+            return ChangedPlan(planId);
+        }
+        if (stamp!=null)
+        {
+            if (PlanTarget(gui,preview,pins)!=stamp.Target) return ChangedPlan(planId);
+            if (stamp.Expected>0) preview["expected_count"]=stamp.Expected;
+        }
         if (preview["missing_allow"] is Arr {Count:>0} missing)
             return new Obj { ["ok"]=false, ["code"]="RESOURCE_APPROVAL", ["missing_allow"]=missing.DeepClone(),
                 ["error"]="请核对资源授权 " + string.Join(", ",missing) };
@@ -95,7 +119,14 @@ internal static partial class Cli
             if (previous!=null) job["continued_from"]=previous;
         }
         else job["queue_pin"] = Pin(CanonicalPlan(preview["tasks"])!);
-        if (request.Remove("expected_accounts"))
+        request.Remove("expected_accounts");
+        if (stamp!=null)
+        {
+            if (stamp.Roster!="") job["roster_pin"]=stamp.Roster;
+            job["plan_submission"]=SubmissionMark(planId);
+            if (!AllowMcp || !ReferenceEquals(Reviews.Take(planId),stamp)) return ExpiredPlan();
+        }
+        else if (p.ContainsKey("expected_accounts"))
             job["roster_pin"] = RosterPin(p["expected_accounts"], Str(gui, "client"));
         Atomic(Job, job);
         try

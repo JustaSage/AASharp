@@ -114,6 +114,10 @@ def check(exe, root):
             if name in ("maa_start", "maa_plan"):
                 native = contract(tools[name])
                 fields = native["inputSchema"]["properties"]
+                if name == "maa_start":
+                    assert native["inputSchema"].pop("required") == ["plan_id"]
+                    assert fields.pop("plan_id") == {"type":"string"}
+                assert "start_request" in tools[name]["description"]
                 assert fields.pop("remaining_from") == {"type":"string"}
                 assert fields.pop("stage") == {"type":"string"}
                 assert fields.pop("preserve_inventory") == {"type":"boolean"}

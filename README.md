@@ -61,6 +61,8 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 
 开发版 preview.10 可从「AA# → 运行预览」或 `aa# plan --profiles` 检查所有官方配置。加上 `--protect` 比较保护仓库后的任务变化。助手用 `maa_plan` 获取同一份[逐项预览](maa-arknights-assistant/references/tasks.md#运行预览)。预览不扫描账号、不保存设置，也不会启动任务。在「MAA 定时执行」点[未来 24 小时](maa-arknights-assistant/references/manual/06-schedule.md#未来-24-小时)，可核对各时段的队列、消耗和配置冲突。
 
+开发版助手[按确认过的计划启动](maa-arknights-assistant/references/tasks.md#按确认过的计划启动)。例如预览写着最多 1 次，开始前有人改成了 30 次，AA# 会停下来请你重新确认。助手重复发送同一份请求也不会再排一次队。
+
 ## 任务进度与停止
 
 开发版 preview.10 可用 `aa# desktop-status` 查看[安装进度](maa-arknights-assistant/references/native-mcp.md#查看安装进度)。模型调用 `maa_desktop_status` 时可通过 `readiness` 区分等待准备、需要操作、宿主已打开和上次验收通过。
@@ -99,7 +101,7 @@ AA 取自 MaaArknightsAssistant，`#` 的灵感来自 LeagueSharp（L#）。AA# 
 
 ## 许可与复用
 
-**开发版 preview.10** 内置 7 个独立 C# 模块，包括定时冲突推演、资源检查和中断回执核对。用 `aa# examples` 看清单，用 `aa# examples --export` 将源码、测试和许可保存到当前目录。也可以指定新文件名。
+**开发版 preview.10** 内置 8 个独立 C# 模块，包括定时冲突推演、资源检查、一次性预览和中断回执核对。用 `aa# examples` 看清单，用 `aa# examples --export` 将源码、测试和许可保存到当前目录。也可以指定新文件名。
 
 ```powershell
 aa# examples --export .\AA-examples.zip

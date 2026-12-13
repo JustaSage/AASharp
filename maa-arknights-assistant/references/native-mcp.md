@@ -6,6 +6,8 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 
 在 Windows 上，安装器会为已检测到的豆包添加技能。缺少原生连接器时，可用 `aa# call maa_setup` 和 `aa# call maa_desktop_status` 通过相同的 MCP 工具接口准备环境，无需手写 JSON-RPC。这种用法不向宿主注册服务。带参数时可用 `'{"scope":"all"}' | & $exe call maa_plan -`，输出始终为 JSON。`maa_plan` 不会扫描账号。双号日常在 `maa_start` 后扫描并逐号唤醒，可用 `expected_accounts` 限定名单。`preserve_inventory=true` 会跳过可能消耗库存交付订单的基建任务。提交后用 `maa_status {}` 核对 `workflow.id` 和每个序号的 `receipts`，不要向 `maa_status` 传入 ID。
 
+开发版 preview.10 的 `maa_start` 要求提供本次预览的编号。确认后直接把 `maa_plan` 返回的 `start_request` 作为参数，另加本次明确获准的 `allow`。两次调用可以来自不同客户端，需连接同一 MAA 宿主。缺少编号、设置变化、重复提交及回执不明的处理见[按确认过的计划启动](tasks.md#按确认过的计划启动)。
+
 以下步骤供手动接入的用户和开发者使用。将 `$exe` 设为已核验的 AA# Windows 可执行文件的完整路径。以下命令仅打印本机 MCP 配置，不修改宿主。安装器生成的配置可能指向先前已安装的版本。导入前确认输出路径指向当前安装的 `aa#.exe`。
 
 ```powershell
