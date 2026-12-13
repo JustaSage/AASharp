@@ -4,7 +4,9 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 
 从开始菜单打开 AA# 或双击上述 MAA.exe。在 MAA「设置」右侧的 **AA#** 页检查「允许本机助手通过 MCP 控制 MAA」，关闭后重启 MAA 也会保留选择。点击「复制接入配置」，按宿主格式导入。模型通过 MCP 使用工具，无需查找程序路径、指定安装包或运行 shell 命令。
 
-安装器会为已检测到的豆包添加技能。宿主缺少原生连接器且已获准运行本机 PowerShell 时，按[技能里的完整调用模板](../SKILL.md#连接)操作。模板默认查询 `maa_desktop_status`，预览全部账号时只将末行替换为 `} 'maa_plan' '{"scope":"all"}'`。`aa# call` 使用同一套 MCP 工具，输出 JSON，不向宿主注册服务。遇到权限拒绝时停止。
+宿主没有完整显示工具参数时，开发版 preview.10 可直接用 `maa_catalog {}` 读 `mcp_tools`，再传 `{"tool":"maa_plan"}` 查询本版定义。`tool.inputSchema` 与 `tools/list` 一致，`examples` 是参数示例，查询不执行示例或打开 MAA。`maa_start`、`maa_stop` 返回 `arguments_from`，需使用指定来源的真实回执。未知名称返回 `UNKNOWN_TOOL` 和可选工具列表。
+
+安装器会为已检测到的豆包添加技能。宿主缺少原生连接器且已获准运行本机 PowerShell 时，按[技能里的完整调用模板](../SKILL.md#没有原生-mcp-连接器时)操作。模板默认查询 `maa_desktop_status`，预览全部账号时只将末行替换为 `} 'maa_plan' '{"scope":"all"}'`。`aa# call` 使用同一套 MCP 工具，输出 JSON，不向宿主注册服务。遇到权限拒绝时停止。
 
 开发版模板为本机进程的启动预留 30 秒，启动完成后才向标准输入写入 JSON。这段时间不包括工具执行或游戏任务。失败时按阶段给玩家说明情况。
 

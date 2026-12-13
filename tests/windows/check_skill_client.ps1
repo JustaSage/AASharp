@@ -64,6 +64,11 @@ function Invoke-GuideCase([string] $Invocation) {
 }
 $status = Invoke-GuideCase "'maa_desktop_status' '{}'"
 if ($status.ok -or $status.code -ne 'DESKTOP_REQUIRED') { throw 'Offline status was lost.' }
+$schema = Invoke-GuideCase "'maa_catalog' '{`"tool`":`"maa_start`"}'"
+if (!$schema.ok -or $schema.tool.name -cne 'maa_start' -or $schema.arguments_from[0] -cne 'maa_plan.start_request' -or
+    $schema.tool.inputSchema.required -cnotcontains 'plan_id' -or $schema.examples) {
+    throw 'The installed guide could not read the live MCP schema offline.'
+}
 $recent = Invoke-GuideCase "'maa_status' '{`"view`":`"recent`"}'"
 if (!$recent.ok -or $recent.view -ne 'recent' -or $recent.confirmed -ne 0 -or
     $recent.aa_confirmed -ne 0 -or $recent.timer_confirmed -ne 0) {

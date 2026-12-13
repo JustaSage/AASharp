@@ -9,11 +9,54 @@ AA# 负责启动 MAA、选择设备、识别游戏画面和执行任务。只调
 
 ## 连接
 
-收到 `MCP_CLIENT_CHANGED` 时，告知玩家当前 MCP 入口已失效。请从 MAA 的「AA#」页重新复制接入配置、替换 `maa-gui` 并重连。重连后先查 `maa_status`，不得直接重复原请求。
+仅支持 Windows x64 和 ARM64，其他系统说明暂不支持并停止。未安装时按 https://init.aasharp.io 的当前说明安装。已有安装也可按同一说明继续。无需 Git、Python、.NET SDK 或用户另装 MAA。
 
-收到 `PERMISSION_DENIED` 或 `next_action=review_host_policy` 时，按 `stage` 告知玩家在哪一步被拒绝并停止。`installed=true` 只确认 AA# 已安装，`installed=null` 代表未知。不要重装或换通道。玩家处理权限后先只读核对进度。
+- 优先调用宿主的 `maa_*` 工具。看不到参数时用 `maa_catalog {"tool":"maa_plan"}` 查询本版定义，换成需要的工具全名即可。忘记工具名时用 `maa_catalog {}`。不要猜参数。仅在没有原生连接器时参阅末尾的本机模板。
+- 收到 `MCP_CLIENT_CHANGED`，请玩家在 MAA 的「AA#」页重新复制配置、替换 `maa-gui` 并重连。先查 `maa_status`，勿重复原请求。
+- `PERMISSION_DENIED` 或 `next_action=review_host_policy` 时说明被拒绝的 `stage` 并停止，不重装、不换通道。权限恢复后只读核对。`installed=true` 只确认已安装，`installed=null` 表示未知。
 
-优先使用当前宿主提供的 `maa_*` 工具。Windows 已安装 AA#，但宿主没有原生 MCP 连接器时，可在已获准的本机 PowerShell 中通过 AA# 自带的 MCP 客户端调用同名工具。整段使用下面的模板，只替换最后一行的工具名和 JSON 参数，保留行首的 `}`。JSON 文本内若有英文单引号，写成两个连续的英文单引号。无需手写 JSON-RPC。此方式不代表宿主已注册连接器。权限被拒绝后停止，不切换通道重试。
+## 准备和验收
+
+1. 查 `maa_desktop_status` 的授权及 `readiness`。`ok=true` 只表示宿主在线。`ready=true` 且 `code=VERIFIED` 表示上次验收通过。`PREPARING` 时只查进度，`RECEIPT_UNKNOWN` 时先核对现场。
+2. 玩家要求准备环境时调用 `maa_setup`，按 `next_action` 继续。已有账号由 AA# 唤醒。确需登录或验证时请玩家操作，之后用 `maa_setup {"resume":true}` 接续。不要索取凭据或发送个人截图。
+3. 遇到 `review_maa_agreement`，直接问玩家“你同意 MAA 用户协议，并授权我这次帮你接受吗？”协议可在 MAA 中查看。收到本次明确同意后调用 `maa_confirm_agreement {"accept":true}`，拒绝则传 `{"accept":false}` 并停止。不得推断同意。
+4. 用 `maa_verify` 核对当前游戏画面。只在验收通过后报告配置完成，不试跑日常。内置手册用 `maa_docs`。
+
+下载中或宿主离线时看 `readiness.transfer`。按 `phase` 汇报下载 `percent`、解压或核对 `file_percent`、`files_done` 和 `total_files`。下载 100% 不等于安装完成。`can_resume=true` 表示已保存，等玩家要求继续后再用 `maa_setup {"resume":true}`，保留原客户端和实例。不要自动取消暂停或重复安装。
+
+`skill_sync` 是最近一次同步结果，`guide_health` 是当前登记的说明文件状态。`review` 时保留用户修改，按当前 MCP 定义核对参数。说明缺失不代表游戏未安装。MAA 开启「自动下载更新包」时 AA# 会在空闲时更新游戏资源。用 `maa_updates` 看版本和重试状态，不索取 CDK、Token 或改源。
+
+## 日常与预览
+
+1. 选范围。当前号用 `{"scope":"current"}`。所有已登录账号共用队列用 `{"scope":"all"}`，按勾选作战、基建、公招、商店和领奖，不含集成战略、仓库。单项用 `task`，临时字段用 `overrides`。
+2. 每号已有独立配置时先查 `maa_profiles`。`maa_plan {"scope":"profiles"}` 只检查全部配置。要执行时按玩家选定的配置全名和顺序传 `profiles` 数组重新预览，勿把登录名当成配置名。仅明确要求时才同步账号或永久改配置。
+3. 用 `maa_plan` 核对 `review.state`、`review.items` 的任务、上限、冲突和 `missing_allow`。`blocked` 或玩家限制无法满足时停止。预览不扫描。需要名单时用 `maa_accounts`，限定全账号目标用完整的 `expected_accounts`。查设置用 `maa_settings`。
+4. 只在玩家要求执行且预览核对通过后调用一次 `maa_start`。原样传入 `start_request`，只另加本次明确获准的 `allow`。不得拼凑或删除 `plan_id`。没有 `start_request` 先检查范围、冲突或宿主版本。`PLAN_CHANGED` 时重新预览并确认。`PLAN_SUBMITTED`、`PLAN_EXPIRED` 或回执不明先查 `maa_status`，勿重提。
+5. `queued` 表示 AA# 已接管。保存 `stop_request`，需要跟踪时用 `maa_wait_event`。只停本轮时，向 `maa_stop` 原样传本轮的 `stop_request` 或 `maa_status.activity.stop_request`。`WORKFLOW_CHANGED` 时勿删编号重试。仅明确要求停止当前任意任务时才可无参停止。仅明确要求退出时才在空闲后用 `maa_shutdown`。
+
+不得擅自授权用药、源石、抽卡或仓库物品。库存保持也可能用药或碎石。玩家要求保护仓库时，三个范围都在预览前传 `preserve_inventory=true`，不能同时传授权。此模式不用药、不碎石、不抽卡，公招只检查，商店不购物，跳过可能消耗库存交付订单的基建。仍会消耗现有理智。
+
+## 进度与中断
+
+- 查 `maa_status {"view":"brief"}`。先看 `live` 和 `activity`。`live=false` 只有存档，不当作实时进度或接续依据。`activity.state=maa_busy` 表示 MAA 忙于其他任务，`workflow` 是历史。排障用 `maa_status {}`。
+- `workflow.progress.items` 只列本轮。`progress.state=unverified` 时先核对，不报完成。按 `completed_tasks` 报告任务，缺失时只报队列状态。作战次数、掉落和实际消耗需单独证据。
+- `progress.rotation.state=tracked` 时，整次完成数用 `rotation.confirmed`，已含本轮。查接续前的配置用 `maa_status {}` 的 `rotation.earlier`。`handoff.state` 为 `waiting` 或 `stopping` 时稍后查状态，勿重启或重提。`profile_return.state=unconfirmed` 时队列已完成，另核对 MAA 配置，不重跑。
+- `items[].state=check` 时按 `review_step.next_action` 提示玩家。`check_account` 先核对游戏当前账号，`check_queue` 先核对队列和实际消耗。未知结果不要重跑。
+- 仅当 `can_preview_remaining=true` 时，把本轮 `workflow.id` 作为唯一参数 `remaining_from` 交给 `maa_plan`。`review.rotation.completed_items` 中的配置不会重跑。若 `review.timer_history.state=review`，说明 `items[].timer_activity` 中的定时记录，先核对是否仍需执行。确认本次队列和消耗后按 `start_request` 提交，资源授权重新取得。
+
+## 记录与定时
+
+- 问游戏刷新后用 `maa_status {"view":"game_day"}`。报告 `reference_client`、`since` 到 `as_of` 及 `next_reset_at`。仅按时间筛选，可能有其他服。离线须指定 `client`。`crossed_reset=true` 或预览有 `reset_crossings` 时勿把整队动作都算在刷新后。
+- 查本机今天的 AA# 回执用 `maa_status {"view":"today"}`。近 24 小时合看 MAA 定时用 `{"view":"recent"}`。按 `confirmed_at` 和 `source` 区分来源，配置名和序号不能确定账号身份。`other_timer_runs` 不计入完成数，`run` 仅用于本次分组。`limited` 表示记录不全，`check_latest` 时另查最近一轮。缺回执不代表未执行，勿自动补跑。
+- 预览时按 `review.game_day`、每项 `game_day.sources` 核对同类任务。`unknown` 表示缺少明细。`review.today` 和每项 `today` 按本机日期，两个范围勿相加。`reset_during_review=true` 时提醒最早的 `next_reset_at`，到点重新预览并确认。同名不保证同号或同服，同类不保证同一关卡，勿自动增删队列。
+- `review.native_timers.first` 是最近的配置切换或启动时刻。`forced=true` 时可能中断本轮。定时不继承保护或授权。用 `maa_schedule` 只读查看定时、配置和冲突。`wake_registration=verified` 只代表计划任务已匹配，仍需登录且受电源策略影响。`slots[].game_day` 是参考服。`reset_window` 提醒闪断风险，建议排在本机 `after_local` 之后。`ambiguous=true` 时只说可能。
+- 下次定时看 `next`。`projection=clock_blocked` 表示本轮时钟已到或跳过该时刻。`next=null` 再看 `enabled_count` 和 `warnings`。`last_timer_minute` 不能证明已启动。不要推断重复的本地时间会执行两次。
+- 问定时有没有跑用 `maa_schedule {"view":"recent"}`，看 `recent.runs` 的日期、配置和结果。`recent.triggers` 只说明触发或跳过。手动任务、唤醒登记和当前设置不能证明定时执行。
+- AA# 随其安装的 MAA.exe 加载。开启「启动后自动运行」时直接打开 MAA 可能提交勾选任务。不要自行改定时或补发任务。
+
+## 没有原生 MCP 连接器时
+
+仅在 Windows 已安装 AA#、宿主无原生连接器且已获准本机 PowerShell 时，用以下模板调用同一 MCP 工具。只替换最后一行的工具名和 JSON，保留行首的 `}`。JSON 内的英文单引号写成两个连续英文单引号。无需手写 JSON-RPC。此方式不会注册连接器。权限被拒绝后停止，不换通道重试。
 
 ```powershell
 & {
@@ -106,44 +149,4 @@ AA# 负责启动 MAA、选择设备、识别游戏画面和执行任务。只调
 } 'maa_desktop_status' '{}'
 ```
 
-工具返回失败时也要读取 JSON 里的 `code` 和 `next_action`，不要直接重复提交。
-
-`submitted=false` 表示这次未发送参数。`MCP_ENTRY_INVALID` 表示无法核对本机安装，请提示玩家检查安装状态并停止，不要推断未安装。`stage=launch` 时请说明客户端未能启动。`submitted=null` 表示可能已经发送，先核对现场。访问被拒绝时先停止，权限恢复后只读核对。不要重复提交。
-
-- preview.10 起优先看 `maa_desktop_status.readiness`。`ok=true` 仅表示宿主在线，`ready=true` 且 `code=VERIFIED` 对应上次通过验收。`PREPARING` 时只查进度，`RECEIPT_UNKNOWN` 时先核对现场。需要重新核对当前游戏画面时用 `maa_verify`。
-- 首次安装时即使宿主离线也看 `readiness.transfer`。报告 `phase`。下载看 `percent`，解压和核对文件看 `file_percent`、`files_done` 与 `total_files`。包下载到 100% 不代表安装完成。`can_resume=true` 代表已保存，等用户要求继续后再用 `maa_setup {"resume":true}`，带回原先指定的客户端和实例。不要自动取消用户的暂停，也不要因查询进度而重装。
-- `skill_sync` 描述刚才同步的说明，`guide_health` 只反映当前登记的说明文件。`review` 时保留用户修改，按当前 MCP 工具定义核对参数。缺少说明不等于游戏未安装，不要因此重装或重复启动任务。
-
-仅支持 Windows x64 和 ARM64。其他系统直接说明暂不支持并停止。未安装时只按 https://init.aasharp.io 的当前说明运行安装命令，已有安装也可以用同一条命令继续。无需 Git、Python、.NET SDK 或用户另装 MAA。
-
-## 准备和验收
-
-- 用 `maa_desktop_status` 确认 MAA 宿主和授权状态。安装或补齐环境用 `maa_setup`，收到 `preparing` 时查状态，按返回的 `next_action` 继续。已有账号记录交给 AA# 唤醒。只有真正需要登录或验证时才请玩家操作，之后用 `maa_setup {"resume":true}` 接续。不要索取凭据或发送个人截图。
-- 遇到 `review_maa_agreement`，直接问玩家“你同意 MAA 用户协议，并授权我这次帮你接受吗？”协议可在 MAA 中查看。收到本次明确同意后调用 `maa_confirm_agreement {"accept":true}`，若拒绝则传 `{"accept":false}` 并停止。不得推断同意。
-- 用 `maa_verify` 核对实际状态。只在验收成功后报告配置完成。安装验收不执行日常。用 `maa_docs` 查询功能说明。
-- MAA 检测到游戏资源更新并开启「自动下载更新包」时，AA# 会在空闲时完成更新。用 `maa_updates` 查看已加载版本和重试状态。不要索取 CDK 或 Token，也不要更改更新源或另装下载工具。
-
-## 定时执行
-
-- 预览官方配置看 `review.game_day` 与每项 `game_day.sources`。按各配置本次刷新后的同类回执核对，`unknown` 表示缺少明细。只问本机今天时用 `review.today` 和每项 `today`，两个范围不可相加。`reset_during_review=true` 时提醒最早的 `next_reset_at`，到点重新预览并确认。同名不保证同号或同服，同类不保证同一关卡，不自动删减或补跑。
-- `maa_plan` 的 `review.native_timers.first` 提示最早的切换配置或启动时刻。`forced=true` 时提醒可能中断本轮。`profile_relation=in_review` 只表示配置名相同，不证明登录账号相同。定时不继承本轮的保护和授权。需要细节再读 `maa_schedule`，不要自动改变定时。
-
-- 问“昨晚定时有没有跑”时，调用 `maa_schedule {"view":"recent"}`。按 `recent.runs` 的日期、配置和结果回答。`recent.triggers` 只表示定时触发或跳过，不能用时间接近、手动提交的回执、唤醒登记或当前设置代替执行证据。记录不全时不要自动补跑。
-- 定时看 `slots[].game_day` 对应的预计执行服。若有 `reset_window`，提醒可能闪断，建议排在本机 `after_local` 之后。`ambiguous=true` 时只说可能。勿自动改定时。
-- 用 `maa_schedule` 只读查看 MAA 原生定时、系统本地时间、配置切换和冲突。`wake_registration=verified` 仅代表 Windows 计划任务已匹配。用户仍须登录，唤醒受电源策略影响。定时不等于已执行。
-- 问下次定时时先看 `next`。`projection=clock_blocked` 表示本轮时钟已到或跳过了该时刻。`next=null` 时还要看 `enabled_count` 和 `warnings`。`last_timer_minute` 是当前进程记录的分钟，不能证明有任务启动。遇到重复的本地时间，不要推断会执行两次。
-- AA# 随它安装的 MAA.exe 自动加载。开启「启动后自动运行」时直接打开 MAA 可能提交勾选任务。不要替用户创建额外定时或在预计触发时间补发任务。
-
-## 日常
-
-- 查进度用 `maa_status {"view":"brief"}`。先看 `live` 和 `activity`。`live=false` 表示只有保存的记录，不能当作实时进度或接续依据。`workflow.progress.handoff.state` 为 `waiting` 或 `stopping` 时稍后查状态，勿重启或重提。恢复配置待确认时，已完成的队列不用重跑。排障用 `maa_status {}`，安装进度用 `maa_desktop_status`。
-
-- Windows 全账号日常按勾选执行作战、基建、公招、商店和领奖，不含集成战略、仓库。玩家要求保护仓库时三个范围都可传 `preserve_inventory=true`，不与资源授权混用。例如 `{"scope":"all","stage":"1-7","preserve_inventory":true}`。保护模式公招只检查，商店不购物，跳过可能消耗库存交付订单的基建，不用药、源石或抽卡。指定目标时加 `expected_accounts`，完整脱敏名单必须一致。不要把示例关卡当成用户的选择。
-- 单项用 `task`，临时字段用 `overrides`，如 `{"scope":"all","overrides":{"Fight.IsEnable":false}}`。不要猜字段。用户要求的限制无法满足就停止。可用 `aa# plan --help --json` 查看 MCP 参数。
-- 先用 `maa_plan` 核对 `review.state`、逐项 `review.items` 和 `missing_allow`，需要原始设置时再用 `maa_settings`。`blocked` 时不要启动。库存保持也可能用药或碎石。全部已保存账号的日常用 `{"scope":"all"}`，当前账号用 `{"scope":"current"}`。预览不等于已扫描。需要名单时用 `maa_accounts`。可先用 `maa_plan {"scope":"profiles"}` 检查所有配置。启动时必须按用户选择显式列出配置全名和顺序。只按明确授权同步或永久改配置。
-- 只在玩家要求执行且已核对预览时调用一次 `maa_start`。原样传入本次 `maa_plan` 的 `start_request`，仅另加明确获准的 `allow`。禁止自行拼凑或删去 `plan_id`。没有 `start_request` 时先检查范围、冲突或宿主版本。`PLAN_CHANGED` 时重新预览并确认，`PLAN_SUBMITTED`、`PLAN_EXPIRED` 或回执不明先查 `maa_status`，不要重提。不得擅自授权药剂、源石、抽卡或仓库物品。收到 `queued` 后由 AA# 独立运行。查询或中断恢复用 `maa_status`，需要跟踪时用 `maa_wait_event`。结果不明禁止重提。只停止本轮时，向 `maa_stop` 原样传 `maa_start.stop_request` 或对应的 `maa_status.activity.stop_request`。`WORKFLOW_CHANGED` 时不要去掉编号重试。`activity.state=maa_busy` 表示当前忙碌来自 AA# 工作流以外，`workflow` 是历史。只有玩家明确要求停止当前任意任务时才可无参停止。仅明确要求退出时才在空闲后使用 `maa_shutdown`。
-- 问“游戏刷新后”时用 `maa_status {"view":"game_day"}`。报告 `reference_client`、`since` 至 `as_of` 和 `next_reset_at`。仅按时间筛选，可能有其他服。离线可按玩家指定的 `client` 查询，缺少参考服先问清。定时 `crossed_reset=true` 或预览有 `reset_crossings` 时，勿把整队的每个动作都算在刷新后。
-- 查 AA# 今天完成了什么，用 `maa_status {"view":"today"}`，按 Windows 本地日期统计。查昨晚到现在或合看 MAA 定时，用 `maa_status {"view":"recent"}`，只覆盖过去 24 小时。按 `items[].confirmed_at` 和 `source` 区分 AA# 与 MAA 定时。`other_timer_runs` 不计入完成数，详情用 `maa_schedule {"view":"recent"}`。`run` 仅用于本次分组，配置名和序号不能确定账号身份。`limited` 表示记录不全，`check_latest` 时另查最近一轮。缺少回执不能断言没跑或直接补跑。
-- `workflow.progress.items` 只列本轮。接续后 `rotation.state=tracked` 时，整次完成数用 `rotation.confirmed`，已含本轮。`progress.state=unverified` 时先核对，不报完成。按 `completed_tasks` 报告任务，缺失时只报队列状态，不用计划或勾选项补全。作战次数、掉落和实际消耗需单独证据。
-- 中断后看 `maa_status.workflow.progress`。遇到 `check` 时看每项 `review_step.next_action`。`check_account` 先核对游戏当前账号，`check_queue` 先核对 MAA 队列和实际消耗。未知结果不要重跑。仅当 `can_preview_remaining=true` 时，单独用 `remaining_from` 传本次工作流 ID 给 `maa_plan`。逐项说明剩余配置和消耗，玩家确认后才可把预览的 `start_request` 交给 `maa_start`。资源授权须重新取得。
-- 接续预览中 `review.timer_history.state=review` 时，按 `items[].timer_activity` 提醒同名配置有原生定时记录，先核对是否仍需执行。`matching_tasks` 仅表示任务类型重合，不能推断同一游戏号、同一关卡或相同消耗。没有记录也不要据此判断没有跑过。
+读取失败回执的 `code` 和 `next_action`。`submitted=false` 表示未发送参数。`MCP_ENTRY_INVALID` 时停止，提示核对安装，勿推断未安装。`stage=launch` 时说明客户端未能启动。`submitted=null` 表示可能已发送，先只读核对现场，禁止重提。

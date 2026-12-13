@@ -152,8 +152,17 @@ def check(exe, root):
                 assert {**tools[name], "description": spec["description"]} == spec
                 assert "resource_update" in tools[name]["description"]
                 assert tools[name]["annotations"]["readOnlyHint"]
+            elif name == "maa_catalog":
+                native=contract(tools[name])
+                assert native["inputSchema"]["properties"].pop("tool")=={"type":"string"}
+                assert native==contract(spec)
+                assert "mcp_tools" in tools[name]["description"]
+            elif name == "maa_wait_event":
+                notice="profile_return_unconfirmed 提示核对 MAA 配置，已完成的队列无需重跑。"
+                assert notice in tools[name]["description"]
+                assert {**tools[name],"description":tools[name]["description"].replace(notice,"")}==spec
             else:
-                assert tools[name] == spec
+                assert tools[name] == spec,name
         assert set(tools) == set(legacy.TOOLS) | {"maa_" + name for name in
             ("inventory", "emulators", "connect", "verify", "setup", "self_update", "desktop_status", "confirm_agreement", "schedule")}
         assert tools["maa_schedule"]["annotations"]["readOnlyHint"]
@@ -182,7 +191,26 @@ def check(exe, root):
             value = json.loads(proc.stdout)
             assert proc.returncode == (0 if value.get("ok", True) else 1), value
             return value
-        assert once("call", "maa_catalog")["ok"]
+        index=once("call", "maa_catalog")
+        assert index["ok"] and index["version"]==info["serverInfo"]["version"] and index["examples_for"]=="maa_plan"
+        assert index["mcp_tools"]==list(tools) and index["lookup"]==dict(tool="maa_plan")
+        for name, entry in tools.items():
+            result=once("call","maa_catalog","-",payload=json.dumps({"tool":name}).encode())
+            assert result["tool"]==entry and result["version"]==index["version"],name
+            if "examples" in result:
+                assert entry["annotations"]["readOnlyHint"] and all(isinstance(item,dict) for item in result["examples"])
+                assert not any(k in item for item in result["examples"] for k in ("allow","plan_id","workflow_id","accept"))
+            if name=="maa_start": assert result["arguments_from"]==["maa_plan.start_request"]
+            if name=="maa_stop": assert result["arguments_from"]==["maa_start.stop_request","maa_status.activity.stop_request"]
+        c.call(811,"catalog",tool="maa_status")
+        snippet=c.receive(811)["result"]["structuredContent"]
+        assert snippet["tool"]==tools["maa_status"] and dict(view="brief") in snippet["examples"]
+        unknown=once("call","maa_catalog","-",payload=b'{"tool":"private-missing-name"}')
+        assert unknown["code"]=="UNKNOWN_TOOL" and not unknown["submitted"] and unknown["mcp_tools"]==list(tools)
+        assert "private-missing-name" not in json.dumps(unknown)
+        assert not (root/"workflow.json").exists() and not (root/"bootstrap-v1.json").exists()
+        assert not list(root.glob("request-*.json"))
+        print("Local catalog matched all tool schemas. No target invoked, no fake approvals or plan IDs.")
         # An entry that starts after its caller timed out receives no payload.
         # Explicit stdin with EOF must not turn into default arguments.
         for raw in (b"", b"\r\n", b'{"query":'):
@@ -311,8 +339,10 @@ def check(exe, root):
         assert c.receive(26)["error"]["code"] == -32602
         c.send("initialize", 27, protocolVersion="2024-11-05")
         assert c.receive(27)["result"]["protocolVersion"] == "2024-11-05"
-        c.call(28, "catalog")
-        assert "structuredContent" not in c.receive(28)["result"]
+        c.call(28, "catalog", tool="maa_plan")
+        old_client=c.receive(28)["result"]
+        assert "structuredContent" not in old_client
+        assert json.loads(old_client["content"][0]["text"])["tool"]==tools["maa_plan"]
         c.call(29, "wait_event", after=1, timeout=25)
     finally:
         c.close()

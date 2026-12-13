@@ -18,7 +18,7 @@ internal static partial class Cli
     {
         const int RecordLimit = 1024 * 1024;
         static readonly string[] Levels = ["debug","info","notice","warning","error","critical","alert","emergency"];
-        const string Instructions = "安装用 maa_setup，按 next_action 继续，遇到登录或授权交还玩家。验收用 maa_verify，禁止盲点和试跑。" +
+        const string Instructions = "不确定工具名或参数时用 maa_catalog 查询本版定义。安装用 maa_setup，按 next_action 继续，遇到登录或授权交还玩家。验收用 maa_verify，禁止盲点和试跑。" +
             "遇到 review_maa_agreement，直接问用户是否同意 MAA 用户协议并授权本次代为接受。仅在收到本次问题的明确答复后调用 maa_confirm_agreement，拒绝即停止。不得推断或代点。"+
             "正式任务先用 maa_plan，逐项核对 review.items 的任务、消耗和冲突。预览不扫描，blocked 时不要启动。双号共用队列用 scope=all，启动时逐号核验。profiles 启动须指定配置全名。保护仓库用 preserve_inventory=true。" +
             "MCP_CLIENT_CHANGED 时从 AA# 页重新复制配置并重连。重连后先查 maa_status，勿重提。"+
@@ -28,11 +28,58 @@ internal static partial class Cli
         readonly Arr tools = LoadTools();
         Obj? FindTool(string name) => tools.OfType<Obj>().FirstOrDefault(t=>Str(t,"name")==name);
 
+        // Some clients expose only names, shorten descriptions or have no
+        // tools/list UI. Use this connection's definitions, never the web or
+        // a remembered command line. Looking up a tool does not invoke it.
+        Obj DescribeTool(Obj args)
+        {
+            Arr Names() => new(tools.OfType<Obj>().Select(row=>row["name"]!.DeepClone()).ToArray());
+            if (!args.ContainsKey("tool"))
+            {
+                var list=Catalog(); // Keep fields used by earlier desktop clients.
+                list["version"]=BuildVersion;
+                list["mcp_tools"]=Names();
+                list["examples_for"]="maa_plan";
+                list["lookup"]=new Obj { ["tool"]="maa_plan" };
+                return list;
+            }
+            string name=Str(args,"tool");
+            if (FindTool(name) is not Obj descriptor)
+            {
+                var error=Problem("UNKNOWN_TOOL","请用 mcp_tools 中的完整工具名查询，例如 maa_plan。","catalog");
+                error["mcp_tools"]=Names();
+                error["submitted"]=false;
+                return error;
+            }
+            var result=new Obj { ["ok"]=true,["version"]=BuildVersion,["tool"]=descriptor.DeepClone() };
+            Arr? examples=name switch {
+                "maa_catalog"=>new(new Obj { ["tool"]="maa_status" }),
+                "maa_desktop_status" or "maa_profiles"=>new(new Obj()),
+                "maa_docs"=>new(new Obj { ["query"]="应用保活" }),
+                "maa_plan"=>new(new Obj { ["scope"]="current" },new Obj { ["scope"]="profiles" },
+                    new Obj { ["scope"]="all",["preserve_inventory"]=true }),
+                "maa_status"=>new(new Obj { ["view"]="brief" },new Obj { ["view"]="today" },
+                    new Obj { ["view"]="recent" },new Obj { ["view"]="game_day" }),
+                "maa_schedule"=>new(new Obj(),new Obj { ["view"]="recent" }),
+                _=>null
+            };
+            if (examples!=null)
+            {
+                Require(Flag(descriptor["annotations"],"readOnlyHint"),"只能示例只读查询");
+                foreach (var example in examples) Validate(descriptor["inputSchema"]!.AsObject(),example);
+                result["examples"]=examples;
+            }
+            // Never generate placeholder approvals, plan IDs or stop requests.
+            if (name=="maa_start") result["arguments_from"]=new Arr("maa_plan.start_request");
+            if (name=="maa_stop") result["arguments_from"]=new Arr("maa_start.stop_request","maa_status.activity.stop_request");
+            return result;
+        }
+
         // One-shot transport for clients without native stdio registration. Use the
         // same schema, authorization checks, host routing and redaction as tools/call.
         public Obj Once(string name, Obj args)
         {
-            var tool=FindTool(name) ?? throw new InvalidOperationException("Unknown MCP tool. Run aa# help.");
+            var tool=FindTool(name) ?? throw new InvalidOperationException("Unknown MCP tool. Use maa_catalog for the current list.");
             var result=Call(tool,args,true,CancellationToken.None);
             var data=result["structuredContent"]!.AsObject();
             if (result["content"] is Arr { Count: 2 } blocks && Str(blocks[1],"type")=="image")
@@ -196,8 +243,9 @@ internal static partial class Cli
                 else
                 {
                     Validate(tool["inputSchema"]!.AsObject(), args);
-                    if (duringSetup && action is not ("desktop-status" or "status" or "stop" or "wait_event" or
-                        "docs" or "catalog" or "settings" or "schedule" or "updates" or "diagnose" or "doctor"))
+                    if (action=="catalog") data=DescribeTool(args);
+                    else if (duringSetup && action is not ("desktop-status" or "status" or "stop" or "wait_event" or
+                        "docs" or "settings" or "schedule" or "updates" or "diagnose" or "doctor"))
                         data=Problem("BUSY","本连接正在准备 MAA。请查询安装进度，未提交本次操作。","setup","check_status");
                     else if (progress!=null && action=="setup")
                     {
@@ -358,7 +406,7 @@ internal static partial class Cli
                 case "tools/call":
                     var tool = FindTool(Str(p,"name"));
                     var args = p.ContainsKey("arguments") ? p["arguments"] as Obj : new Obj();
-                    if (tool==null || args==null) return Error(id,-32602,"Unknown tool or invalid arguments");
+                    if (tool==null || args==null) return Error(id,-32602,"Unknown tool or invalid arguments. Use maa_catalog for the current schema.");
                     bool structured = string.CompareOrdinal(version,"2025-06-18")>=0;
                     var token=meta["progressToken"];
                     if (meta.ContainsKey("progressToken") && !McpProgress.IsToken(token))

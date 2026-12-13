@@ -502,6 +502,14 @@
 - **复用**　[HandoffReport.cs](maa-arknights-assistant/cli/HandoffReport.cs) 和[结果测试](tests/native-diagnostics/RotationChecks.cs)采用 CC0，依赖 AA# 的记录格式。独立的 [RunProgress.cs](maa-arknights-assistant/cli/RunProgress.cs) 只负责核对队列。原有事件适配和合并程序的授权保持不变。
 - **下一步**　检查助手自带的操作说明，消除旧参数和重复提交示例，让刚接入的客户端也能完成预览、提交和重连核对。
 
+### 第 63 轮 · 助手在 MCP 内查询当前工具用法
+
+- **问题**　有的宿主只显示工具名，有的会截短参数说明。过去助手需要从长模板和命令行帮助里找用法，容易拿旧示例当成本版参数。
+- **改进**　`maa_catalog` 无参列出工具，传完整工具名获取实装版本的定义。仅提供只读示例，启动和停止只指出参数来源。安装、预览和恢复指引移到技能说明前部，保留原来的 PowerShell 模板供缺少连接器时使用。
+- **验证**　[独立客户端](tests/windows/check_cli_mcp.py)与 MCP `tools/list` 逐项核对 28 个定义，覆盖文本回复、结构化回复、未知名称和未启动 MAA 的场景。模板内容逐字未变，Windows PowerShell 5.1 与 PowerShell 7 解析通过。CRLF 版说明由 16,239 字节降至 14,426 字节。
+- **复用**　[Mcp.cs](maa-arknights-assistant/cli/Mcp.cs)、[工具定义](maa-arknights-assistant/cli/McpTools.json)与[使用指南](maa-arknights-assistant/SKILL.md)可按 CC0 复用。工具查询依赖 AA# 客户端。本机调用仍受宿主策略和用户授权约束，合并程序保留 AGPL。
+- **下一步**　参数写错时指出具体字段和允许的格式，避免重复试调用，也能在不执行目标工具的情况下核对参数。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。
