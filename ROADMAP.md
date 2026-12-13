@@ -286,6 +286,14 @@
 - **复用**　[RunProgress.cs](maa-arknights-assistant/cli/RunProgress.cs) 和[独立测试](tests/standalone/Program.cs)按 CC0 提供。通用核对只依赖步骤顺序和回执，AA# 另行解释账号与任务含义。
 - **下一步**　让持续打开的今日回执跟随队列变化，核对跨午夜、切换标签页和旧查询迟到时的显示。
 
+### 第 36 轮 · 让今日回执跟随进度和本地日期
+
+- **问题**　打开回执后，如果下一份配置跑完或电脑跨过午夜，旧列表会一直留到手动刷新。
+- **改进**　[今日回执](maa-arknights-assistant/references/tasks.md#今天跑过哪些任务)展开时沿用页面已有的检查周期。进度与日期没有变化时跳过重复查询。收起或离开页面后，旧查询返回也不会再写入列表。
+- **验证**　[面板测试](tests/windows/check_host_page.ps1)模拟同一轮两份配置依次完成、午夜、时区变化、读取恢复和关闭。[官方 MAA 隔离测试](tests/windows/check_managed_startup.ps1)用已结束的虚构记录对照页面和 MCP，移除后应自动回到空列表。两项都不提交游戏任务。
+- **复用**　[LatestSnapshot.cs](maa-arknights-assistant/cli/LatestSnapshot.cs) 是第 14 个独立 CC0 模块，适合在一个调度线程上合并频繁的读取请求。见[独立示例](tests/standalone/README.md)。合并发行物沿用 AGPL。
+- **下一步**　在豆包的双账号实测中核对休眠唤醒、跨日和切换配置时的提示。单独记录实测结果，不把模拟记录当作游戏完成凭据。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

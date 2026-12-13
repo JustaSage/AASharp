@@ -23,10 +23,12 @@ AA# preview.10 起可直接运行 `aa# examples --export` 获得本示例，也�
 
 - `maa-arknights-assistant/cli/SelectionOrder.cs` 将勾选顺序与显示顺序分开。构造时传入互不重复的名称。在同一线程上修改 `Options[i].Selected`，通过 `Position` 或 `Caption` 显示编号。`Snapshot()` 返回一份独立的名称数组，`Matches` 按顺序比较。监听 `Changed` 可在选择变化时撤销先前确认。没有桌面框架依赖，示例见 `Program.cs` 的 `CheckSelectionOrder`。
 
+- `maa-arknights-assistant/cli/LatestSnapshot.cs` 适用于只能显示最新结果的视图。用 `Offer(key, input)` 登记版本和输入，只启动它返回的请求。已有读取在进行时只保留最新一个等待项。无论读取成功或失败，在同一调度线程上调用 `Finish(request, out next)`。只有返回 `true` 时才显示结果，`next` 有值时继续处理它。`Reset()` 让旧结果失效，读取本身的取消和超时由调用方负责。见 `CheckLatestSnapshot`。
+
 `RunProgress.Report.ReviewStep` 只在有待核对项目时提供。`Confirmed` 是该项已核对的操作数。`Operation` 是还要核对的操作，所有步骤已有回执但整项未登记时为空。`Reason` 区分提交未知、结果未知、步骤之间和整项未登记。调用方可据此显示下一步核对提示。不要把它当作重试指令。
 
 `ReceiptBook.Compare` 可把计划同已核对的回执比较。先由调用方筛选同一对象和来源，再传入计划顺序、每份回执的时间和操作列表。返回交集、匹配的回执数、最近一次匹配的时刻和缺少明细的数量。重复操作在同一份回执内只算一次。传 `null` 表示明细不明，空列表表示明细已知且为空。示例见 `Program.cs` 的 `receiptMatch`。
 
-全部示例可按 CC0-1.0 复用。`ReviewWindow.cs`、`RemainingReview.cs`、`RunProgress.cs`、`RunTimeline.cs`、`ReceiptBook.cs`、`SelectionOrder.cs`、`DailyTimeline.cs`、`QueueReview.cs`、`JsonLineRpc.cs`、`SourceZip.cs`、示例项目和测试采用 CC0-1.0。其他三个源文件还可选择 AGPL-3.0-only。压缩包中的 AGPL 全文供选择该许可的使用者查阅。完整 AA# 安装包有独立的发行许可。
+全部示例可按 CC0-1.0 复用。`ReviewWindow.cs`、`RemainingReview.cs`、`RunProgress.cs`、`RunTimeline.cs`、`ReceiptBook.cs`、`SelectionOrder.cs`、`LatestSnapshot.cs`、`DailyTimeline.cs`、`QueueReview.cs`、`JsonLineRpc.cs`、`SourceZip.cs`、示例项目和测试采用 CC0-1.0。其他三个源文件还可选择 AGPL-3.0-only。压缩包中的 AGPL 全文供选择该许可的使用者查阅。完整 AA# 安装包有独立的发行许可。
 
 在完整源码仓库中可用 Python 3.11 以上运行 `python tools/check_licenses.py --export-sample AA-reuse.zip`，目标文件须尚不存在。

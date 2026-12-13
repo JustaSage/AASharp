@@ -430,6 +430,53 @@ function Assert-FixtureProfileOrder {
         }
     }
 }
+function Assert-ReceiptRefresh([int] $ProcessId,$Result) {
+    # Simulate the appearance of a completed receipt in the private test
+    # mailbox. This contains no command, pending submission or live worker.
+    $file=Join-Path $TestDir 'workflow.json'
+    if ((Get-Process -Id $ProcessId).Path -ne $maa -or $TestDir -ne $env:MAA_BRIDGE_DIR -or
+        !(Invoke-FixtureCli --bundle-info).fixture -or (Test-Path -LiteralPath $file)) {
+        throw 'Expected the empty, isolated MAA test mailbox.'
+    }
+    # Keep the assertion away from a real calendar boundary, without changing the system clock.
+    if (([DateTime]::Today.AddDays(1) - [DateTime]::Now) -lt [TimeSpan]::FromSeconds(20)) {
+        Start-Sleep -Seconds 21
+    }
+    $id=[guid]::NewGuid().ToString('N')
+    $at=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $terminal=@{
+        id=[guid]::NewGuid().ToString('N'); state='completed'; scope='current'; worker_protocol=1
+        created=($at-10); updated=$at; completed=@(1); request=@{task='Award'}
+        submission_pending=$false; receipt=$id
+        receipts=@(@{id=$id;mode='task';task='Award';confirmed_time=$at;evidence=@('Award:Completed')})
+    } | ConvertTo-Json -Compress -Depth 8
+    $bytes=[Text.Encoding]::UTF8.GetBytes($terminal)
+    $handle=[IO.File]::Open($file,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    try {
+        try { $handle.Write($bytes,0,$bytes.Length) }
+        finally { $handle.Dispose() }
+        $deadline=[datetime]::UtcNow.AddSeconds(15)
+        while ($Result.Current.Name -notmatch '已确认 1 份队列' -and [datetime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 150
+        }
+        $reported=Invoke-FixtureTool maa_status @{view='today'}
+        if ($Result.Current.Name -notmatch '已确认 1 份队列' -or !$Result.Current.Name.Contains('领奖') -or
+            $reported.confirmed -ne 1 -or $reported.items[0].completed_tasks[0] -ne 'Award') {
+            throw 'The open receipt view did not follow the simulated completion.'
+        }
+    } finally {
+        if ([IO.File]::ReadAllText($file) -cne $terminal) { throw 'Unexpected mailbox edit. Preserving the record.' }
+        [IO.File]::Delete($file)
+    }
+    $deadline=[datetime]::UtcNow.AddSeconds(15)
+    while ($Result.Current.Name -notmatch '已确认 0 份队列' -and [datetime]::UtcNow -lt $deadline) {
+        Start-Sleep -Milliseconds 150
+    }
+    if ($Result.Current.Name -notmatch '已确认 0 份队列' -or $Result.Current.Name.Contains('领奖')) {
+        throw 'The receipt summary did not return to the empty state.'
+    }
+    Write-Output 'Open WPF view followed a synthetic terminal receipt and its removal without manual refresh.'
+}
 function Assert-FixturePreview([int] $ProcessId) {
     $invoke=[System.Windows.Automation.InvokePattern]::Pattern
     $button=Find-FixtureControl $ProcessId Preview
@@ -500,11 +547,12 @@ function Assert-FixturePreview([int] $ProcessId) {
             throw 'No data should never be reported as evidence that the player has not run today.'
         }
     }
+    Assert-ReceiptRefresh $ProcessId $result
     $today.GetCurrentPattern($invoke).Invoke()
     if ((Test-Path -LiteralPath (Join-Path $TestDir 'workflow.json')) -or $today.Current.Name -ne '今日回执') {
         throw 'Closing the receipt summary should not leave a workflow or stale view.'
     }
-    Write-Output 'Opened, refreshed and closed AA# daily receipts on an empty official host.'
+    Write-Output 'Opened, refreshed and closed AA# daily receipts on an official test host.'
     $day=Find-FixtureControl $ProcessId TimerDetails
     $day.GetCurrentPattern($invoke).Invoke()
     $timers=Find-FixtureControl $ProcessId TimerResult

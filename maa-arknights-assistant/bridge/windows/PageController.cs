@@ -12,7 +12,6 @@ internal static partial class Cli
     static Obj? reviewedProtected;
     static SelectionOrder profileOrder=new([]);
     static int previewGeneration;
-    static int todayGeneration;
     static bool startingReviewed;
     static bool inspecting;
     static bool checkingMcp;
@@ -36,8 +35,14 @@ internal static partial class Cli
                 });
                 if (visible)
                 {
-                    var job=Current();
-                    await StartupHook.OnUi(()=> { RenderPage(job); return true; });
+                    Obj? job;
+                    try { job=Current(); }
+                    catch (Exception ex) when (DiagnosticReadError(ex)) { job=null; }
+                    await StartupHook.OnUi(()=>{
+                        if (job!=null) RenderPage(job);
+                        else if (TodayOpen) TodayUnavailable();
+                        return true;
+                    });
                 }
             }
             catch (Exception) { /* A closing WPF dispatcher no longer accepts UI work. */ }
@@ -99,6 +104,7 @@ internal static partial class Cli
     }
     static void RenderPage(Obj job)
     {
+        if (TodayOpen) _=FollowToday(job,DateTimeOffset.UtcNow,TimeZoneInfo.Local);
         ExpireMcpLabel();
         var state=Str(job,"state");
         bool active=ActiveStates.Contains(state);
@@ -436,29 +442,61 @@ internal static partial class Cli
 
     static bool viewingHistory;
     static bool TodayOpen=>Property(Element("TodayBody"),"Visibility")?.ToString()=="Visible";
+    readonly record struct TodayVersion(DateOnly Date,TimeSpan Offset,string Zone,string Run,int Count,string State);
+    readonly record struct TodayInput(Obj Job,DateTimeOffset Now,TimeZoneInfo Zone);
+    static readonly LatestSnapshot<TodayVersion,TodayInput> TodayReads=new();
 
     static void CloseToday()
     {
-        todayGeneration++;
+        TodayReads.Reset();
         SetVisibility(Element("TodayBody"),false);
         SetElement("Today","Content","今日回执");
         SetElement("TodayResult","Text","");
     }
 
-    static async Task ShowToday(bool refresh)
+    static void ShowToday(bool refresh)
     {
         if (!refresh && TodayOpen) { CloseToday(); return; }
-        int generation=++todayGeneration;
+        if (refresh && !TodayOpen) return;
+        TodayReads.Reset(); // The click's regular RenderPage call supplies the snapshot.
         SetElement("Today","Content","收起回执");
         SetElement("TodayRefresh","IsEnabled",false);
         SetElement("TodayResult","Text","正在核对今天收到的完成回执…");
         SetVisibility(Element("TodayBody"),true);
-        string result;
-        try { result=await Task.Run(()=>TodayText(TodayStatus(),true)); }
-        catch (Exception) { result="暂时无法读取今日回执，请稍后刷新。"; }
-        if (generation!=todayGeneration) return;
-        SetElement("TodayResult","Text",result);
+    }
+
+    static void TodayUnavailable()
+    {
+        TodayReads.Reset();
+        SetElement("TodayResult","Text","暂时无法读取今日回执，请稍后刷新。");
         SetElement("TodayRefresh","IsEnabled",true);
+    }
+
+    // The existing page observer already has the job. Ignore unrelated status
+    // changes, and resolve profile names only when the displayed evidence changes.
+    static async Task FollowToday(Obj job,DateTimeOffset now,TimeZoneInfo zone)
+    {
+        if (!TodayOpen) return;
+        var local=TimeZoneInfo.ConvertTime(now,zone);
+        string state=Str(job,"state");
+        var key=new TodayVersion(DateOnly.FromDateTime(local.DateTime),local.Offset,zone.Id,Str(job,"id"),
+            (job["completed"] as Arr)?.Count ?? 0,ActiveStates.Contains(state) ? "active" : state);
+        var request=TodayReads.Offer(key,new(job,now,zone));
+        while (request!=null)
+        {
+            SetElement("TodayRefresh","IsEnabled",false);
+            var data=request.Input;
+            string? result;
+            try { result=await Task.Run(()=>TodayText(TodaySnapshot(data.Job,data.Now,data.Zone),true)); }
+            catch (Exception) { result=null; }
+            if (TodayReads.Finish(request,out var next))
+            {
+                if (result==null) { TodayUnavailable(); return; }
+                SetElement("TodayResult","Text",result);
+                SetElement("TodayRefresh","IsEnabled",true);
+            }
+            request=next;
+        }
     }
 
     static async Task ToggleTimerDetails(bool history)
@@ -601,7 +639,7 @@ internal static partial class Cli
                     break;
                 case "Today":
                 case "TodayRefresh":
-                    await ShowToday(name=="TodayRefresh");
+                    ShowToday(name=="TodayRefresh");
                     break;
                 case "DismissPreview":
                     previewGeneration++;

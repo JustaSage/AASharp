@@ -55,6 +55,31 @@ static void CheckSelectionOrder()
 }
 CheckSelectionOrder();
 
+static void CheckLatestSnapshot()
+{
+    var view=new LatestSnapshot<int,string>();
+    var first=view.Offer(1,"initial")!;
+    Check(view.Offer(1,"unchanged")==null);
+    for (int i=2;i<=1000;i++) Check(view.Offer(i,i.ToString())==null);
+    Check(!view.Finish(first,out var next) && next is {Key:1000,Input:"1000"});
+    Check(!view.Finish(first,out var duplicate) && duplicate==null);
+    Check(view.Finish(next!,out var more) && more==null);
+    Check(view.Offer(1000,"still unchanged")==null);
+    var forced=view.Offer(1000,"manual",force:true)!;
+    Check(view.Offer(1000,"newer",force:true)==null);
+    Check(!view.Finish(forced,out next) && next?.Input=="newer");
+    Check(view.Offer(42,"pending")==null);
+    view.Reset();
+    var reopened=view.Offer(1000,"new instance")!;
+    Check(!view.Finish(next!,out more) && more==null);
+    Check(view.Finish(reopened,out more) && more==null);
+    var old=view.Offer(5,"old")!;
+    Check(view.Offer(6,"unused")==null && view.Offer(5,"replacement")==null);
+    Check(!view.Finish(old,out next) && next?.Input=="replacement");
+    Check(view.Finish(next!,out more) && more==null);
+}
+CheckLatestSnapshot();
+
 // Two in-memory streams exercise the complete exchange, without launching a server.
 static async Task CheckRpc()
 {

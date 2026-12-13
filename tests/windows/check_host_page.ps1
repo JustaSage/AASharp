@@ -126,6 +126,88 @@ if ($FixtureBridge) {
         $pending = $reviewType.GetMethod('FromPlan').Invoke($null,[object[]]@($model,'test'))
         if (!$pending) { throw 'Missing confirmation object.' }
         $cli.GetField('hostPage',$flags).SetValue($null,$view)
+        $openDay=$cli.GetMethod('ShowToday',$flags)
+        $closeDay=$cli.GetMethod('CloseToday',$flags)
+        $observeDay=$cli.GetMethod('FollowToday',$flags)
+        function Wait-DayRender([Threading.Tasks.Task] $Work) {
+            $deadline=[datetime]::UtcNow.AddSeconds(7)
+            while (!$Work.IsCompleted -and [datetime]::UtcNow -lt $deadline) {
+                $view.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::Background)
+                Start-Sleep -Milliseconds 5
+            }
+            if (!$Work.IsCompletedSuccessfully) { throw "Receipt view did not render. $($Work.Exception)" }
+        }
+        $before=[DateTimeOffset]::new(2027,1,1,23,59,50,[TimeSpan]::Zero)
+        $nextDay=$before.AddSeconds(10)
+        $utc=[TimeZoneInfo]::Utc
+        $seconds=$before.ToUnixTimeSeconds()
+        $blank=[Text.Json.Nodes.JsonNode]::Parse('{"state":"idle"}')
+        $sample=@{
+            id=('a'*32);state='completed';scope='current';worker_protocol=1
+            request=@{task='Award'};created=($seconds-60);updated=$seconds;completed=@(1)
+            receipt=('b'*32);submission_pending=$false
+            receipts=@(@{id=('b'*32);mode='task';task='Award';confirmed_time=$seconds;evidence=@('Award:Completed')})
+        }
+        $completed=[Text.Json.Nodes.JsonNode]::Parse(($sample|ConvertTo-Json -Compress -Depth 8))
+        $dayResult=Get-PageControl TodayResult
+        $priorContext=[Threading.SynchronizationContext]::Current
+        try {
+            [Threading.SynchronizationContext]::SetSynchronizationContext(
+                [Windows.Threading.DispatcherSynchronizationContext]::new($view.Dispatcher))
+            $closeDay.Invoke($null,@())
+            $openDay.Invoke($null,[object[]]@($false))
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($blank,$before,$utc)))
+            if (!$dayResult.Text.Contains('已确认 0 份队列')) { throw 'Initial receipt count should be zero.' }
+            # Keep the run ID, state, day and zone constant. Only the number of
+            # confirmed queues should wake the view during the same active run.
+            $running=@{
+                id=('c'*32);state='preparing';scope='profiles';worker_protocol=1
+                request=@{scope='profiles';profiles=@('First','Second')};profile_phases=@($false,$false)
+                total=2;created=($seconds-60);updated=$seconds;submission_pending=$false
+                completed=@();receipts=@()
+            }
+            foreach ($position in 1,2) {
+                $running.index=$position
+                $running.receipt=$position.ToString()*32
+                $running.completed+=$position
+                $running.receipts+=@{
+                    id=$running.receipt;index=$position;mode='switch';account_verification='selected_row'
+                    confirmed_time=($seconds-2+$position);evidence=@('StartUp:Completed')
+                }
+                $item=[Text.Json.Nodes.JsonNode]::Parse(($running|ConvertTo-Json -Compress -Depth 8))
+                Wait-DayRender ($observeDay.Invoke($null,[object[]]@($item,$before,$utc)))
+                if (!$dayResult.Text.Contains("已确认 $position 份队列") -or !$dayResult.Text.Contains('First') -or
+                    $dayResult.Text.Contains('Second') -ne ($position -eq 2)) {
+                    throw "The open view missed a completion in the same active run. $($dayResult.Text)"
+                }
+            }
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$before,$utc)))
+            if (!$dayResult.Text.Contains('已确认 1 份队列') -or !$dayResult.Text.Contains('领奖')) {
+                throw "A new completion did not appear while the panel stayed open. $($dayResult.Text)"
+            }
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$nextDay,$utc)))
+            if (!$dayResult.Text.Contains('2027-01-02') -or !$dayResult.Text.Contains('已确认 0 份队列') -or
+                $dayResult.Text.Contains('领奖')) { throw 'Midnight left yesterday''s result on screen.' }
+            $west=[TimeZoneInfo]::CreateCustomTimeZone('West',[TimeSpan]::FromHours(-1),'West','West')
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$nextDay,$west)))
+            if (!$dayResult.Text.Contains('2027-01-01') -or !$dayResult.Text.Contains('领奖')) {
+                throw 'Changing the display zone did not re-evaluate the date.'
+            }
+            $cli.GetMethod('TodayUnavailable',$flags).Invoke($null,@())
+            if ($dayResult.Text.Contains('领奖') -or !(Get-PageControl TodayRefresh).IsEnabled) {
+                throw 'A read failure left a stale entry or disabled manual refresh.'
+            }
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$nextDay,$west)))
+            if (!$dayResult.Text.Contains('领奖')) { throw 'An unchanged record did not recover after a read failure.' }
+            $oldRead=$observeDay.Invoke($null,[object[]]@($blank,$nextDay,$utc))
+            $closeDay.Invoke($null,@())
+            Wait-DayRender $oldRead
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$nextDay,$west)))
+            if ($dayResult.Text -or (Get-PageControl TodayBody).Visibility -ne 'Collapsed') {
+                throw 'A late reply or hidden poll repopulated the closed panel.'
+            }
+            'WPF receipt panel followed completion, midnight, zone change, read recovery and close.'
+        } finally { [Threading.SynchronizationContext]::SetSynchronizationContext($priorContext) }
         $allowed = $cli.GetField('AllowMcp',$flags)
         $allowed.SetValue($null,$true)
         $cli.GetMethod('BindPageChoices',$flags).Invoke($null,@())

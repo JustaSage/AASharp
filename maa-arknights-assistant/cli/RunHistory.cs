@@ -128,11 +128,10 @@ internal static partial class Cli
         return names;
     }
 
-    static Obj TodayStatus()
+    static Obj TodayStatus()=>TodaySnapshot(Current(),DateTimeOffset.UtcNow,TimeZoneInfo.Local);
+
+    static Obj TodaySnapshot(Obj job,DateTimeOffset now,TimeZoneInfo zone)
     {
-        var job=Current();
-        var now=DateTimeOffset.UtcNow;
-        var zone=TimeZoneInfo.Local;
         var local=TimeZoneInfo.ConvertTime(now,zone);
         var day=TodayReceipts(job,now,zone);
         var names=ReceiptNames(job,day);

@@ -47,7 +47,7 @@
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
           <Button x:Name="Today" Content="今日回执" MinWidth="104" Height="32" Margin="0,0,8,0"
-                  ToolTip="按本地日期，查看今天各轮 AA# 收到的完成回执。"/>
+                  ToolTip="按本地日期汇总 AA# 完成回执。展开时随任务进度和日期自动刷新。"/>
           <Button x:Name="Stop" Content="停止任务" MinWidth="104" Height="32" IsEnabled="False"/>
         </StackPanel>
       </Grid>

@@ -18,6 +18,7 @@
     <Compile Include="../../maa-arknights-assistant/cli/RunTimeline.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/ReceiptBook.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/SelectionOrder.cs" />
+    <Compile Include="../../maa-arknights-assistant/cli/LatestSnapshot.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/JsonLineRpc.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/SourceZip.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/ReviewWindow.cs" />
