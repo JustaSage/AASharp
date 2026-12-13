@@ -87,6 +87,19 @@ internal static partial class Cli
                     var result=new Obj { ["source"]=source,["count"]=hit.Matches,
                         ["matching_tasks"]=AccountStrings(hit.Common),["unknown"]=hit.MissingDetails };
                     if (hit.LastMatch is {} at) SetMoment(result,"last_match",RunTimeline.At(at,now,zone));
+                    if (clock!=null && source=="maa_native_timer" && hit.Matches>0)
+                    {
+                        // Only the queue has a known start and finish. Mark the
+                        // matching types without assigning a day to each task.
+                        var across=ReceiptBook.Compare(plan,timers[key].Where(clock.SpansReset)
+                            .Select(t=>(DateTimeOffset.FromUnixTimeMilliseconds(t.End!.Value),(IEnumerable<string>?)t.Tasks)),
+                            StringComparer.Ordinal);
+                        if (across.Matches>0)
+                        {
+                            result["reset_crossings"]=across.Matches;
+                            result["crossing_tasks"]=AccountStrings(across.Common);
+                        }
+                    }
                     results.Add(result);
                 }
                 Add("aa_workflow",aa[key].Select(r=>(r.When,

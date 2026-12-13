@@ -97,8 +97,8 @@ internal static partial class Cli
             }
             int matches=Int(game,"matching_profiles");
             if (matches>0) lines.Add(zh ?
-                $"刷新后有 {matches} 份同名配置完成过同类任务。请核对账号和服务器，计划保持不变。" :
-                $"Similar tasks completed since reset under {matches} profile {(matches==1?"name":"names")}. Check the account and server. The plan is unchanged.");
+                $"刷新后有 {matches} 份同名配置收到同类任务回执。请核对账号和服务器，计划保持不变。" :
+                $"Receipts since reset match {matches} profile {(matches==1?"name":"names")}. Check the account and server. The plan is unchanged.");
             if (Flag(game,"limited")) lines.Add(zh?"本游戏日的回执可能不全。":"Game day records may be incomplete.");
         }
         else if (summary["today"] is Obj today)
@@ -177,8 +177,16 @@ internal static partial class Cli
                     {
                         string tasksDone=Labels(ReviewValues(record["matching_tasks"]));
                         string last=MomentText(record,"last_match",zh);
-                        lines.Add(zh?$"   {source} · 已完成过 {tasksDone} · {count} 份回执，最近 {last}":
+                        int across=Int(record,"reset_crossings");
+                        string label=across>0?"队列包含":"已完成过";
+                        lines.Add(zh?$"   {source} · {label} {tasksDone} · {count} 份回执，最近 {last}":
                             $"   {source} · {tasksDone} · {count} matching {(count==1?"receipt":"receipts")} · Latest {last}");
+                        if (across>0)
+                        {
+                            string affected=Labels(ReviewValues(record["crossing_tasks"]));
+                            lines.Add(zh?$"   其中 {across} 份定时回执跨刷新。请查日志核对「{affected}」的执行时间。":
+                                $"   {across} across reset. Check logs for the timing of {affected}.");
+                        }
                     }
                     if (Int(record,"unknown")>0) lines.Add(zh?$"   {source} · 有回执缺少任务明细，请核对。":
                         $"   {source} · Some receipts have no task details.");

@@ -564,6 +564,10 @@ Check(afterReset.Date==new DateOnly(2028,3,1) && afterReset.Start.EqualsExact(re
 Check(!beforeReset.Contains(resetAt) && beforeReset.Contains(resetAt.AddTicks(-1)) &&
     afterReset.Contains(resetAt.ToUniversalTime()) && !afterReset.Contains(afterReset.Next));
 Check(afterReset.Next-afterReset.Start==TimeSpan.FromDays(1));
+Check(afterReset.CompletedAcrossReset(resetAt.AddTicks(-1),resetAt.ToUniversalTime()) &&
+    !afterReset.CompletedAcrossReset(resetAt,resetAt.AddTicks(1)) &&
+    !afterReset.CompletedAcrossReset(resetAt.AddDays(-2),afterReset.Next) &&
+    !afterReset.CompletedAcrossReset(resetAt.AddDays(-1),resetAt.AddTicks(-1)));
 var repeatedHour=ServiceDay.At(earlier,TimeSpan.FromHours(-7),new TimeOnly(4,0));
 Check(repeatedHour.Contains(later) && repeatedHour.Contains(earlier));
 var yearEnd=ServiceDay.At(new DateTimeOffset(2027,1,1,0,0,0,TimeSpan.Zero),TimeSpan.Zero,new TimeOnly(4,0));

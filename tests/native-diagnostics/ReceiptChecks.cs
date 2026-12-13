@@ -114,6 +114,12 @@ internal static partial class Cli
             Str(atReset,"next_reset_at")=="2027-01-02T04:00:00.000+08:00","include exact reset with zero elapsed time");
         Check(Int(Game(fresh,opening,"YoStarJP"),"confirmed")==4 &&
             Int(Game(fresh,opening,"YoStarEN"),"confirmed")==5,"different clocks filter same receipts");
+        var crossing=atReset["items"]!.AsArray().Single(row=>Str(row,"source")=="maa_native_timer");
+        Check(Int(atReset,"timer_reset_crossings")==1 && Flag(crossing,"crossed_reset") &&
+            Str(crossing,"started_at")=="2027-01-01T03:59:59.900+08:00" &&
+            Int(Game(fresh,opening,"YoStarJP"),"timer_reset_crossings")==0 &&
+            !Json(rolling).Contains("crossed_reset") && ReceiptText(atReset,true).Contains("跨刷新") &&
+            ReceiptText(atReset,false).Contains("across reset"),"count a crossing once by the chosen clock, not by task");
         var remote=Game(fresh,opening,"Official",TimeZoneInfo.Utc);
         Check(Str(remote,"since")=="2026-12-31T20:00:00.000+00:00" && Str(remote,"server_offset")=="+08:00" &&
             Str(remote,"game_date")=="2027-01-01" && Int(remote,"confirmed")==2 &&
@@ -171,6 +177,20 @@ internal static partial class Cli
         Check(!Flag(tail["game_day"],"includes_native_timers") && !Json(tail).Contains("maa_native_timer") &&
             Int(tail["game_day"],"matching_profiles")==1 && Json(history)==unchanged &&
             !Json(mixed).Contains(keyA) && bytes.SequenceEqual(File.ReadAllBytes(TimerFile)),"continuation uses its own timer interval");
+        var exactStart=opening.AddDays(-1).ToUnixTimeMilliseconds();
+        var spanTimer=earlyTimer with { Start=exactStart-1, ProfileKey=keyA };
+        Saved(spanTimer,spanTimer,Timer(24,compareAt) with {Start=exactStart,ProfileKey=keyA,Tasks=["Award"]},
+            Timer(25,compareAt) with {Start=exactStart-1,ProfileKey=keyA,Tasks=["StartUp"]},
+            Timer(26,compareAt) with {Start=exactStart-1,ProfileKey=keyA,Tasks=[],Result="failed"});
+        var withSpans=CompareProfiles(true);
+        var detail=withSpans["items"]![0]!["game_day"]!["sources"]![1]!;
+        Check(Int(detail,"count")==2 && Int(detail,"reset_crossings")==1 &&
+            ReviewValues(detail["crossing_tasks"]).SequenceEqual(new[]{"Fight"}) &&
+            !Json(withSpans["items"]![0]!["today"]!).Contains("reset_crossings") &&
+            !Json(CompareProfiles(false)).Contains("reset_crossings"),"crossing types are a subset of matching completed timers");
+        var advisory=ReviewText(new Obj {["ok"]=true,["scope"]="profiles",["review"]=withSpans},true);
+        Check(advisory.Contains("1 份定时回执跨刷新") && advisory.Contains("核对「作战」的执行时间"),
+            "do not date individual tasks in a crossing queue");
         File.Delete(TimerFile);
         Console.WriteLine("Profile review: same snapshot, distinct game days, local compatibility, missing detail and continuation OK");
         var span=GameClock.PreviewWindow(mixed)!;

@@ -110,6 +110,8 @@ Windows preview.10 支持 `maa_status {"view":"brief"}`。适合回答「两个�
 - 说明 `reference_client`、`server_offset` 和 `game_date`。`since` 是本次刷新，`as_of` 是查询时刻，`next_reset_at` 是下次刷新，三者含各自的本地 UTC 偏移。查询包含从 `since` 到 `as_of` 的已确认回执，两端均计入。参考服只定义时间范围，其他服也可能出现。
 - 游戏日与近 24 小时的计数和来源字段相同。按证据回答，勿自行推断每个账号的游戏内完成状态。
 
+`timer_reset_crossings` 是游戏日完成清单里跨过参考服刷新点的 MAA 定时数量，已经包含在 `timer_confirmed` 中。`crossed_reset=true` 的行另有 `started_at`。预览时，`game_day.sources` 中定时来源的 `reset_crossings` 和 `crossing_tasks` 仅指匹配到的跨刷新定时及任务类型。不要把跨刷新队列的每个动作都算到完成回执所在的游戏日。没有标记也不能推断 AA# 队列的开始时间。
+
 询问「昨晚到现在，自动和定时加起来跑了什么」时，调用 [`maa_status {"view":"recent"}`](tasks.md#合看近-24-小时)。按 `since` 到 `as_of` 的连续 24 小时回答，两个时间都含本地 UTC 偏移。只问今天时按本地日期筛选，不把昨晚的记录计入。
 
 - `items` 按 `confirmed_at` 倒序。`source` 为 `aa_workflow` 或 `maa_native_timer`。`profile`、`completed_tasks` 缺失时保留未知。定时行没有 AA# 的 `run`、`index` 或 `scope`。

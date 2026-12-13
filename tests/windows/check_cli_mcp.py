@@ -205,6 +205,7 @@ def check(exe, root):
         game = once("call","maa_status",'{"view":"game_day","client":"YoStarEN"}')
         assert game["ok"] and game["view"]=="game_day" and game["reference_client"]=="YoStarEN"
         assert game["client_source"]=="explicit" and game["server_offset"]=="-07:00"
+        assert game["timer_reset_crossings"]==0
         assert game["items"]==[] and game["confirmed"]==0 and game["since"]<=game["as_of"]
         assert not any(k in game for k in ("activity","workflow","setup","gui"))
         assert not (root/"timer-history-v1.json").exists()

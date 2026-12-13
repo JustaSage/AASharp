@@ -442,9 +442,15 @@ function Assert-RecentReceipts([int] $ProcessId,$Result,[long] $At) {
         !(Invoke-FixtureCli --bundle-info).fixture -or (Test-Path -LiteralPath $store)) {
         throw 'Expected the isolated test host without any previous timers.'
     }
-    $ending=($At-3600)*1000
+    # Place the timer around the most recent 04:00 on the fixture's official
+    # server, independently of the Windows time zone. Never set a future end.
+    $zone=[TimeSpan]::FromHours(8)
+    $server=[DateTimeOffset]::FromUnixTimeSeconds($At).ToOffset($zone)
+    $opening=[DateTimeOffset]::new($server.Date.AddHours(4),$zone)
+    if ($opening -gt $server) { $opening=$opening.AddDays(-1) }
+    $ending=[Math]::Min($At*1000,$opening.AddMinutes(5).ToUnixTimeMilliseconds())
     $entry=@{
-        Id=[guid]::NewGuid().ToString('N'); Start=($ending-1000); End=$ending; Result='completed'
+        Id=[guid]::NewGuid().ToString('N'); Start=$opening.AddMinutes(-5).ToUnixTimeMilliseconds(); End=$ending; Result='completed'
         ProfileKey=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
             [Text.Encoding]::UTF8.GetBytes('Default'))).ToLowerInvariant()
         Tasks=@('Fight')
@@ -501,6 +507,24 @@ function Assert-RecentReceipts([int] $ProcessId,$Result,[long] $At) {
             $report.aa_confirmed -ne $expectedAA -or $report.timer_confirmed -ne $expectedTimer) {
             throw "Server day, next reset or receipt count disagrees between WPF and MCP. $summary"
         }
+        $terminal=Invoke-FixtureCli status --game-day Official --json
+        if ($terminal.client_source -ne 'explicit' -or $terminal.confirmed -ne $report.confirmed -or
+            $terminal.reference_client -ne $report.reference_client -or $terminal.game_date -ne $report.game_date -or
+            $terminal.timer_reset_crossings -ne $expectedTimer -or $report.timer_reset_crossings -ne $expectedTimer -or
+            $summary.Contains('（跨刷新）') -ne [bool]$expectedTimer) {
+            throw 'WPF, CLI and MCP disagreed about a timer spanning the server reset.'
+        }
+        if ($expectedTimer) {
+            foreach ($payload in $report,$terminal) {
+                $observed=@($payload.items | Where-Object { $_.source -eq 'maa_native_timer' })
+                if ($observed.Count -ne 1 -or !$observed[0].crossed_reset -or
+                    ([DateTimeOffset]$observed[0].started_at).ToUnixTimeMilliseconds() -ne $entry.Start -or
+                    ([DateTimeOffset]$observed[0].confirmed_at).ToUnixTimeMilliseconds() -ne $ending) {
+                    throw 'The timer no longer has the exact synthetic start and finish.'
+                }
+            }
+        }
+        Write-Output 'WPF, CLI and MCP agreed on the crossing marker and exact timer evidence.'
         $game.GetCurrentPattern($invoke).Invoke()
         $deadline=[datetime]::UtcNow.AddSeconds(15)
         while (($Result.Current.Name.Contains('游戏日') -or !$Result.Current.Name.Contains('AA# 已确认 1 份队列')) -and

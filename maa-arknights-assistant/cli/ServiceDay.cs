@@ -33,6 +33,11 @@ public sealed class ServiceDay
     /// For history, also check that the observation is not in the future.</summary>
     public bool Contains(DateTimeOffset instant) => Start<=instant && instant<Next;
 
+    /// <summary>Did an operation already in progress at the opening boundary
+    /// finish in this interval? A start exactly at the boundary belongs here.</summary>
+    public bool CompletedAcrossReset(DateTimeOffset started,DateTimeOffset finished) =>
+        started<Start && Contains(finished);
+
     /// <summary>Time during which every input service is still on its observed date.</summary>
     public sealed record Interval(DateTimeOffset Start,DateTimeOffset End)
     {

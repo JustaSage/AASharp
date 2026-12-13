@@ -595,7 +595,11 @@ class PlanBox(Mailbox):
             assert game["server_offset"]=="+08:00" and game["view"]=="game_day"
             since,as_of,reset=(datetime.fromisoformat(game[k]) for k in ("since","as_of","next_reset_at"))
             assert since<=as_of<reset and reset-since==timedelta(days=1)
-            assert game["items"]==[r for r in recent["items"] if datetime.fromisoformat(r["confirmed_at"])>=since]
+            def comparable(r):
+                return {k:v for k,v in r.items() if k not in ("crossed_reset","started_at","started_day_offset","confirmed_day_offset")}
+            assert [comparable(r) for r in game["items"]]==[comparable(r) for r in recent["items"]
+                if datetime.fromisoformat(r["confirmed_at"])>=since]
+            assert game["timer_reset_crossings"]==sum(bool(r.get("crossed_reset")) for r in game["items"])
             assert game["limited"] and timer.read_bytes()==before
             text=self.command("status","--game-day","YoStarKR")
             assert "Game day" in text and "YoStarKR" in text and "UTC+09:00" in text

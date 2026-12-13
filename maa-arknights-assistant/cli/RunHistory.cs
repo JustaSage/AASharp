@@ -169,11 +169,18 @@ internal static partial class Cli
         }
         // Keep independent receipts even when the same profile, tasks and
         // local clock time appear in both sources. Sort by absolute instant.
+        int crossing=0;
         foreach (var timer in timers)
         {
             var end=DateTimeOffset.FromUnixTimeMilliseconds(timer.End!.Value);
             var row=new Obj { ["source"]="maa_native_timer" };
             SetMoment(row,"confirmed",RunTimeline.At(end,now,zone));
+            if (period==ReceiptPeriod.GameDay && clock!.SpansReset(timer))
+            {
+                SetMoment(row,"started",RunTimeline.At(DateTimeOffset.FromUnixTimeMilliseconds(timer.Start),now,zone));
+                row["crossed_reset"]=true;
+                crossing++;
+            }
             if (names.TryGetValue(timer.ProfileKey,out string? name)) row["profile"]=name;
             if (timer.Tasks.Length!=0) row["completed_tasks"]=AccountStrings(timer.Tasks.Distinct(StringComparer.Ordinal));
             rows.Add((end,row));
@@ -186,7 +193,10 @@ internal static partial class Cli
         if (since is {} from)
         {
             if (period==ReceiptPeriod.GameDay)
+            {
                 foreach (var field in clock!.Describe(zone)) result[field.Key]=field.Value!.DeepClone();
+                result["timer_reset_crossings"]=crossing;
+            }
             else result["since"]=TimeZoneInfo.ConvertTime(from,zone).ToString(LocalInstant,CultureInfo.InvariantCulture);
             result["aa_confirmed"]=window.Rows.Count;
             result["timer_confirmed"]=timers.Length;
@@ -249,10 +259,15 @@ internal static partial class Cli
                 ? string.Join(zh?"、":", ",ReviewValues(kinds).Select(k=>ReviewLabel(k,zh)))
                 : zh?"任务明细缺失":"Task details unavailable";
             string time=Clock(row,"confirmed_at");
+            if (Flag(row,"crossed_reset"))
+                time=Clock(row,"started_at")+" → "+time+(zh?"（跨刷新）":" (across reset)");
             string group=runs>1 && Str(row,"scope")=="all" ? zh?$"第 {run} 组 · ":$"Group {run} · " : "";
             string source=!combined?"":timer?(zh?"MAA 定时 · ":"MAA timer · "):"AA# · ";
             lines.Add($"{time} · {source}{group}{who} · {tasks}");
         }
+        if (Int(report,"timer_reset_crossings")>0)
+            lines.Add(zh?"跨刷新队列按完成时间计入。每项任务在哪一天执行，需另查日志。":
+                "Timers across reset count by completion. Check the logs for individual task times.");
         if (game) lines.Add(zh?"仅按完成时间筛选，可能包含其他服的回执。":
             "Filtered by completion time only. Receipts from other servers may appear.");
         if (combined) lines.Add(zh?"仅列已确认完成的回执。未列出也可能已运行。":
