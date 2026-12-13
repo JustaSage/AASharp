@@ -57,6 +57,7 @@ SAMPLE = {
     APP + "cli/SelectionOrder.cs",
     APP + "cli/LatestSnapshot.cs",
     APP + "cli/VerifiedTransfer.cs",
+    APP + "cli/McpProgress.cs",
     APP + "cli/JsonLineRpc.cs",
     APP + "cli/SourceZip.cs",
     APP + "cli/ReviewWindow.cs",

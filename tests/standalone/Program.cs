@@ -232,6 +232,61 @@ static async Task CheckTransfer()
 }
 await CheckTransfer();
 
+static async Task CheckMcpProgress()
+{
+    foreach (JsonNode token in new JsonNode[]{JsonValue.Create(0),JsonValue.Create("安装 1")})
+    {
+        var clock=new TransferClock();
+        var sent=new List<JsonObject>();
+        var progress=new McpProgress(token,sent.Add,clock);
+        Check(progress.Report("download","10%"));
+        Check(!progress.Report("download","11%"));
+        Check(progress.Report("verify","Checking"));
+        Check(!progress.Report("download","12%"));
+        clock.Advance(1);
+        Check(!progress.Report("verify","Checking"));
+        Check(progress.Report("unpack","1 of 5 files"));
+        await progress.DisposeAsync();
+        Check(sent.Count==3 && !progress.Report("done","Late notification"));
+        for (int i=0;i<sent.Count;i++)
+        {
+            var data=sent[i]["params"]!.AsObject();
+            Check(sent[i]["method"]!.GetValue<string>()=="notifications/progress" &&
+                !sent[i].ContainsKey("id") && !data.ContainsKey("total") &&
+                JsonNode.DeepEquals(data["progressToken"],token) && data["progress"]!.GetValue<long>()==i+1);
+        }
+    }
+    Check(!McpProgress.IsToken(null) && !McpProgress.IsToken(new JsonObject()) &&
+        !McpProgress.IsToken(JsonValue.Create(true)) && !McpProgress.IsToken(JsonValue.Create(1.25)));
+    using var started=new ManualResetEventSlim();
+    using var release=new ManualResetEventSlim();
+    var clock2=new TransferClock();
+    var delivered=new List<string>();
+    var slow=new McpProgress("slow",note=>{
+        started.Set();
+        if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("blocked producer");
+        delivered.Add(note["params"]!["message"]!.GetValue<string>());
+    },clock2);
+    try
+    {
+        Check(slow.Report("a","start") && started.Wait(TimeSpan.FromSeconds(5)));
+        for (int n=1;n<=100;n++)
+        {
+            clock2.Advance(1);
+            Check(slow.Report("a",$"row {n}"));
+        }
+    }
+    finally { release.Set(); }
+    await slow.DisposeAsync();
+    Check(delivered.Count==9 && delivered[0]=="start" && delivered[1]=="row 93" && delivered[^1]=="row 100");
+    using var cancel=new CancellationTokenSource();
+    cancel.Cancel();
+    await using var dropped=new McpProgress("cancel",_=>throw new Exception("late update"),cancellationToken:cancel.Token);
+    Check(!dropped.Report("a","cancelled"));
+    Console.WriteLine("MCP progress: token types, increasing sequence, throttling, slow output, finalization and cancellation passed.");
+}
+await CheckMcpProgress();
+
 // Two in-memory streams exercise the complete exchange, without launching a server.
 static async Task CheckRpc()
 {
@@ -605,6 +660,8 @@ Console.WriteLine("CC0 sources work without MAA, game data, Windows UI, network 
 sealed class TransferClock : TimeProvider
 {
     public long Seconds { get; private set; }
+    public override long TimestampFrequency=>1;
+    public override long GetTimestamp()=>Seconds;
     Deadline? next;
     public override ITimer CreateTimer(TimerCallback callback,object? state,TimeSpan dueTime,TimeSpan period)
     {

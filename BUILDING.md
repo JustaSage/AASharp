@@ -34,6 +34,8 @@ dotnet run --project tests/standalone -c Release
 
 可选的 `dotnet run --project tests/windows/install-native -c Release -- --resume-official-maa <当前架构官方完整包的绝对路径>` 需要联网。它先核对本机已有 ZIP，将除末尾 64 KiB 外的内容复制到临时缓存，再向固定的官方地址请求末段，按整包 SHA-256 验证、解压、检查登记和卸载。它不会启动游戏或使用真实安装目录。此测试要求下载源支持该范围请求。
 
+`dotnet run --project tests/windows/cli-flow -c Release -- --test-setup-archive <当前架构官方完整包的绝对路径>` 用已校验的本地 ZIP 填充完整缓存，在同一条 MCP 连接上测试安装进度通知、状态查询与明确取消。它使用新建的测试目录，在交给 MAA 前停止，不需要联网、模拟器或游戏账号。
+
 ### 新功能怎样提供独立源码
 
 本项目有权自行授权的新实现、文档、样例和测试默认选用 `CC0-1.0`。新增文件时先查贡献和引用来源，再按完整路径写入 `REUSE.toml`。已授出的许可继续有效。涉及上游内部实现或任务数据的部分保留原许可。给通用逻辑传入普通值或快照，避免在可复用文件里引入 MAA 程序集、游戏资源或用户数据。

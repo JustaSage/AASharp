@@ -17,6 +17,7 @@ internal static partial class Cli
         ("cli/SelectionOrder.cs","Build an ordered selection from numbered checkboxes"),
         ("cli/LatestSnapshot.cs","Refresh a view without publishing stale results"),
         ("cli/VerifiedTransfer.cs","Resume HTTPS downloads and verify the entire file"),
+        ("cli/McpProgress.cs","Send bounded MCP progress updates during one request"),
         ("cli/JsonLineRpc.cs","Check JSON-RPC requests and replies over two UTF-8 streams"),
         ("cli/SourceZip.cs","Package UTF-8 sources and compare archives without extracting them"),
         ("cli/ReviewWindow.cs","Expire and consume reviewed requests across clients"),

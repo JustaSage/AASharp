@@ -382,6 +382,14 @@
 - **复用**　MCP 接入与测试按 CC0 提供，依赖 AA# 的授权、安装和状态逻辑，交接代码保留原文件的许可。[使用说明](maa-arknights-assistant/references/native-mcp.md#查看安装进度)列出取消边界。合并发行物沿用 AGPL。
 - **下一步**　核对一次只能发出一项工具请求的助手是否也能收到进度。
 
+### 第 48 轮 · 主动向等待中的 MCP 客户端报告安装进度
+
+- **问题**　有的助手需要等工具返回，无法在同一连接里再发一次查询。首次下载和解压因此像是卡住了。
+- **改进**　客户端在 `maa_setup` 请求的 `_meta` 中提供 `progressToken` 时，AA# 按 [MCP 规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/progress)发送进度。通知使用原令牌，正文只包含步骤和计数。默认不发送，实际返回状态仍以请求回执为准。[接入说明](maa-arknights-assistant/references/native-mcp.md#查看安装进度)区分通知序号和阶段百分比。
+- **验证**　[独立测试](tests/standalone/Program.cs)让接收端暂停，同时提交一百次更新，最近八条留在队列中。检查字符串和数字令牌、递增序号、限频、取消和完成。[协议测试](tests/windows/cli-flow/SetupConnectionCases.cs)使用官方 x64 ZIP 填充完整缓存，收到校验、解压和核对通知，同一连接可查询文件数。在交接前明确取消，没有启动 MAA 或创建任务。
+- **复用**　[McpProgress.cs](maa-arknights-assistant/cli/McpProgress.cs) 为第 16 个独立 CC0 模块，依赖 .NET 基础库。接收端由调用方提供，通知模块不编入桥接。合并发行物沿用 AGPL。
+- **下一步**　由实际接入的助手在获准的测试环境里核对进度通知、意外断线和重连，保留不支持通知时的只读查询入口。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

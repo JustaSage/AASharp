@@ -137,7 +137,7 @@ internal static partial class Cli
         }
     }
 
-    static Obj InvokeModel(string action,Obj p,CancellationToken cancellation=default)
+    static Obj InvokeModel(string action,Obj p,CancellationToken cancellation=default,Action<MaaProgress>? report=null)
     {
         // The transport exposes task state, not the native installation or IPC details.
         static void Trim(JsonNode? value)
@@ -150,18 +150,18 @@ internal static partial class Cli
                 obj.Remove(key);
             foreach(var pair in obj) Trim(pair.Value);
         }
-        var reply=CallModel(action,p,cancellation);
+        var reply=CallModel(action,p,cancellation,report);
         Trim(reply);
         return reply;
     }
 
-    static Obj CallModel(string action,Obj p,CancellationToken cancellation=default)
+    static Obj CallModel(string action,Obj p,CancellationToken cancellation=default,Action<MaaProgress>? report=null)
     {
         // A reviewed submission belongs to the host that produced the preview.
         // Never start a new host to retry a request with an uncertain outcome.
         if (action=="start" && p.ContainsKey("plan_id")) return DesktopRequest(action,p);
         if (action is "setup" or "start" or "connect" or "repair" or "configure" or "accounts" or "plan" or "profiles")
-            return CallHost(action,p,true,cancellation);
+            return CallHost(action,p,true,cancellation,report);
         if (action=="desktop-status") return ObserveDesktop(p);
         if (action is "verify" or "confirm_agreement") return DesktopRequest(action,p);
         // These operations observe the MAA instance that owns the job. The MCP
@@ -193,7 +193,7 @@ internal static partial class Cli
         return result;
     }
 
-    static Obj CallHost(string action,Obj p,bool launch,CancellationToken cancellation=default)
+    static Obj CallHost(string action,Obj p,bool launch,CancellationToken cancellation=default,Action<MaaProgress>? report=null)
     {
         cancellation.ThrowIfCancellationRequested();
         var result=DesktopRequest(action,p);
@@ -202,7 +202,7 @@ internal static partial class Cli
         if (action=="setup") {
             cancellation.ThrowIfCancellationRequested();
             var ready=ProvisionPrivateMaa(Path.GetDirectoryName(PrivateMaaExe)!,true,
-                Str(p,"offline_maa") is {Length:>0} local ? local : null,pause:cancellation);
+                Str(p,"offline_maa") is {Length:>0} local ? local : null,report:report,pause:cancellation);
             if (!Flag(ready,"ok"))
             {
 #if !MAA_HOST

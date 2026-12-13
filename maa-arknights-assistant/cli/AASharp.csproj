@@ -35,7 +35,7 @@
     <EmbeddedResource Include="*.ps1;*.json" LogicalName="%(Filename)%(Extension)" />
     <!-- Keep the offline example ZIP independent of user files and of MAA.
          Only sources in the standalone project are eligible for export. -->
-    <EmbeddedResource Include="AccountsNames.cs;QueueReview.cs;DailyTimeline.cs;RunProgress.cs;RunTimeline.cs;ReceiptBook.cs;SelectionOrder.cs;LatestSnapshot.cs;VerifiedTransfer.cs;ReviewWindow.cs;SourceZip.cs;JsonLineRpc.cs"
+    <EmbeddedResource Include="AccountsNames.cs;QueueReview.cs;DailyTimeline.cs;RunProgress.cs;RunTimeline.cs;ReceiptBook.cs;SelectionOrder.cs;LatestSnapshot.cs;VerifiedTransfer.cs;McpProgress.cs;ReviewWindow.cs;SourceZip.cs;JsonLineRpc.cs"
                       LogicalName="examples/maa-arknights-assistant/cli/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../bridge/windows/RemainingReview.cs;../bridge/windows/ResourceWatch.cs;../bridge/windows/WindowLabels.cs"
                       LogicalName="examples/maa-arknights-assistant/bridge/windows/%(Filename)%(Extension)" />

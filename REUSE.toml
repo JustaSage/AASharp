@@ -75,6 +75,7 @@ path = [
   "maa-arknights-assistant/cli/JsonLineRpc.cs",
   "maa-arknights-assistant/cli/LatestSnapshot.cs",
   "maa-arknights-assistant/cli/Mcp.cs",
+  "maa-arknights-assistant/cli/McpProgress.cs",
   "maa-arknights-assistant/cli/McpCheck.cs",
   "maa-arknights-assistant/cli/McpTools.json",
   "maa-arknights-assistant/cli/PlanPreview.cs",

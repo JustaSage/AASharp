@@ -126,6 +126,10 @@ Windows preview.10 的 `maa_desktop_status` 可附带 `guide_health`。AA# 每�
 
 关闭标准输入时，AA# 会继续处理已受理的那一次准备，直到交接完成或失败。此处指正常 EOF，宿主强制结束进程可能中断下载。要明确取消正在等待的准备请求，使用同一请求 ID 的 [MCP 取消通知](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation)。下载期间可以保留可核对的部分。已开始的解压会安全收尾，已经交给 MAA 的动作无法撤回。再次连接后先用 `maa_desktop_status` 核对，不要重提。
 
+需要实时显示的客户端可以按 [MCP 进度规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/progress)在 `tools/call` 的 `params._meta.progressToken` 传入本连接中唯一的字符串或整数。[逐请求协商](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/progress)时保留原协议元数据。令牌属于传输层，无须模型填写，不要放进 `arguments`。
+
+AA# 只在客户端请求时为 `maa_setup` 发送 `notifications/progress`。`progressToken` 原样对应本次请求。`progress` 是已发送更新的递增序号，未设置 `total`。请直接显示 `message` 中的步骤与实际百分比。通知可能跳过中间数值，收到最终回执后结束。客户端未请求通知时仍可查 `maa_desktop_status`。不要根据进度消息推断环境已经通过验收。
+
 **安装 MAA 时**，即使顶层为 `DESKTOP_REQUIRED`，也先看 `readiness`。如果 `next_action=check_status`，等待后再查即可。`readiness.transfer` 只在有可核对的下载或安装进度时出现。它与游戏任务的 `workflow.progress` 分开。
 
 | 字段 | 含义 |

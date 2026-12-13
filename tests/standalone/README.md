@@ -8,6 +8,7 @@ AA# preview.10 起可直接运行 `aa# examples --export` 获得本示例，也�
 
 - `maa-arknights-assistant/cli/VerifiedTransfer.cs` 用于有固定长度和 SHA-256 的 HTTPS 文件。调用 `await VerifiedTransfer.FetchAsync(client, uri, scratch, length, sha256, report, token)`，由调用方选择可信地址和重定向策略，提供独占、可读写且可定位的临时流。请关闭 HTTP 自动解压。网络中断或取消后保留流内容，下次用同一份文件和相同校验值继续。`report` 可能在后台线程执行，`Reused` 表示本次沿用的前缀长度。直到正常返回才可使用从零开始的流。如需限制没有进展的时间，可在 `sha256` 后传入 `TimeSpan.FromSeconds(90)`，再按名指定 `report` 和 `cancellationToken`。该重载在连接与写入进度时重置计时，校验阶段停表。停滞抛出 `TimeoutException`，主动取消仍是 `OperationCanceledException`。调用方还可设置自己的总时限。见 `CheckTransfer`，示例只生成模拟响应。
 
+- `maa-arknights-assistant/cli/McpProgress.cs` 为一项 MCP 请求发送进度。仅在调用方提供字符串或整数令牌时使用 `await using var progress = new McpProgress(token, send)`，再调用 `progress.Report("copy", "Copied 5 of 10 files")`。发送回调在后台运行，调用方负责序列化同一条连接上的写入，且须在返回最终回复前完成 `DisposeAsync`。一秒内同一阶段最多接受一条变更，慢接收端可跳过旧样本，最多保留八条待发消息。只传可公开的文字。见 `CheckMcpProgress`。
 - `maa-arknights-assistant/cli/JsonLineRpc.cs` 只依赖 .NET 基础库。向 `new JsonLineRpc(读取回复的流, 写入请求的流)` 提供两个流，顺序调用 `CallAsync` 或 `NotifyAsync`。每条回复必须是单行 UTF-8，默认上限 1 MiB，结果必须是与请求编号匹配的对象。默认拒绝主动推送。可将 `ignoreNotification` 设为允许略过的方法名，每次等待最多略过 32 条同名且不含编号的通知。调用者负责超时、关闭流和结束进程。失败后不再使用原通道。
 - `maa-arknights-assistant/cli/SourceZip.cs` 用 `SourceZip.Create` 将相对路径和 UTF-8 文件内容组成 ZIP。文件名按序排列，CRLF 统一为 LF，使用固定时间、文件属性和无压缩存储。`SourceZip.Matches(stream, expected)` 从流的当前位置比到末尾，最多读预期长度加一字节，不解压。用于比对已知内容，不验证签名。
 
@@ -32,6 +33,6 @@ AA# preview.10 起可直接运行 `aa# examples --export` 获得本示例，也�
 
 `ReceiptBook.Compare` 可把计划同已核对的回执比较。先由调用方筛选同一对象和来源，再传入计划顺序、每份回执的时间和操作列表。返回交集、匹配的回执数、最近一次匹配的时刻和缺少明细的数量。重复操作在同一份回执内只算一次。传 `null` 表示明细不明，空列表表示明细已知且为空。示例见 `Program.cs` 的 `receiptMatch`。
 
-全部示例可按 CC0-1.0 复用。`ReviewWindow.cs`、`RemainingReview.cs`、`RunProgress.cs`、`RunTimeline.cs`、`ReceiptBook.cs`、`SelectionOrder.cs`、`LatestSnapshot.cs`、`VerifiedTransfer.cs`、`DailyTimeline.cs`、`QueueReview.cs`、`JsonLineRpc.cs`、`SourceZip.cs`、示例项目和测试采用 CC0-1.0。其他三个源文件还可选择 AGPL-3.0-only。压缩包中的 AGPL 全文供选择该许可的使用者查阅。完整 AA# 安装包有独立的发行许可。
+全部示例可按 CC0-1.0 复用。`ReviewWindow.cs`、`RemainingReview.cs`、`RunProgress.cs`、`RunTimeline.cs`、`ReceiptBook.cs`、`SelectionOrder.cs`、`LatestSnapshot.cs`、`VerifiedTransfer.cs`、`McpProgress.cs`、`DailyTimeline.cs`、`QueueReview.cs`、`JsonLineRpc.cs`、`SourceZip.cs`、示例项目和测试采用 CC0-1.0。其他三个源文件还可选择 AGPL-3.0-only。压缩包中的 AGPL 全文供选择该许可的使用者查阅。完整 AA# 安装包有独立的发行许可。
 
 在完整源码仓库中可用 Python 3.11 以上运行 `python tools/check_licenses.py --export-sample AA-reuse.zip`，目标文件须尚不存在。

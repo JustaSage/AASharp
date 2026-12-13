@@ -63,11 +63,11 @@ internal static partial class Cli
         readonly Queue<long> calls = new();
         readonly object writer = new();
         readonly CancellationTokenSource closing = new();
-        readonly Dictionary<string, (Task Task, CancellationTokenSource Cancel)> waits = new();
+        readonly Dictionary<string, (Task Task,CancellationTokenSource Cancel,string? Token)> waits = new();
         // Setup can spend minutes preparing a first installation. Keep the
         // input loop free for an independent status call, ping or cancellation.
         // Only the input loop changes this slot. The runner owns its reply.
-        (string Id,Task Run,CancellationTokenSource Cancel)? setup;
+        (string Id,Task Run,CancellationTokenSource Cancel,string? Token)? setup;
         string? legacy;
         bool initialized;
         volatile int threshold = -1;
@@ -164,7 +164,8 @@ internal static partial class Cli
             }
         }
 
-        Obj Call(Obj tool, Obj args, bool structured, CancellationToken cancellation,bool duringSetup=false)
+        Obj Call(Obj tool,Obj args,bool structured,CancellationToken cancellation,
+            bool duringSetup=false,McpProgress? progress=null)
         {
             string action = Str(tool,"name")[4..] switch {
                 "self_update" => "self-update", "desktop_status" => "desktop-status", var name => name
@@ -196,6 +197,12 @@ internal static partial class Cli
                     if (duringSetup && action is not ("desktop-status" or "status" or "stop" or "wait_event" or
                         "docs" or "catalog" or "settings" or "schedule" or "updates" or "diagnose" or "doctor"))
                         data=Problem("BUSY","本连接正在准备 MAA。请查询安装进度，未提交本次操作。","setup","check_status");
+                    else if (progress!=null && action=="setup")
+                    {
+                        progress.Report("host","正在检查 MAA 连接。");
+                        data=InvokeModel(action,args,cancellation,item=>
+                            progress.Report(item.Step.ToString(),item.Summary(true)));
+                    }
                     else data = action == "wait_event" ? Poll(args, cancellation) : InvokeModel(action,args,cancellation);
                     // A query can land before the first progress frame or just
                     // after the archive is installed. Do not suggest reopening
@@ -351,15 +358,29 @@ internal static partial class Cli
                     var args = p.ContainsKey("arguments") ? p["arguments"] as Obj : new Obj();
                     if (tool==null || args==null) return Error(id,-32602,"Unknown tool or invalid arguments");
                     bool structured = string.CompareOrdinal(version,"2025-06-18")>=0;
+                    var token=meta["progressToken"];
+                    if (meta.ContainsKey("progressToken") && !McpProgress.IsToken(token))
+                        return Error(id,-32602,"Invalid progress token");
+                    string? tokenKey=token?.ToJsonString();
+                    if (tokenKey!=null && (setup?.Token==tokenKey ||
+                        waits.Values.Any(w=>!w.Task.IsCompleted && w.Token==tokenKey)))
+                        return Error(id,-32602,"Progress token already in use");
                     if (Str(tool,"name")=="maa_setup" && setup==null)
                     {
                         var cancel=new CancellationTokenSource();
-                        var task=Task.Run(()=>{
-                            var response=Call(tool,args,structured,cancel.Token);
+                        var task=Task.Run(async ()=>{
+                            Obj response;
+                            try
+                            {
+                                await using var updates=token==null ? null :
+                                    new McpProgress(token,Send,cancellationToken:cancel.Token);
+                                response=Call(tool,args,structured,cancel.Token,progress:updates);
+                            }
+                            catch (IOException) { return; } // Client output closed during delivery.
                             if (cancel.IsCancellationRequested) return;
                             try { Send(Reply(id,response,modern,method)); } catch (IOException) { }
                         });
-                        setup=(requestId,task,cancel);
+                        setup=(requestId,task,cancel,tokenKey);
                         return null;
                     }
                     if (Str(tool,"name")=="maa_wait_event" && Int(args,"timeout",1)!=0)
@@ -377,7 +398,7 @@ internal static partial class Cli
                         {
                             var response=Call(tool,args,structured,cancel.Token);
                             try { Send(Reply(id,response,modern,method)); } catch (IOException) { }
-                        }),cancel));
+                        }),cancel,tokenKey));
                         return null;
                     }
                     result=Call(tool,args,structured,closing.Token,duringSetup:setup!=null);

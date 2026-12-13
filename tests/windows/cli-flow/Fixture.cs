@@ -59,6 +59,18 @@ internal static class Fixture
 {
     public static int Main(string[] args)
     {
+        if (args is ["--test-setup-archive",var archive])
+        {
+            var temp=Directory.CreateTempSubdirectory("AA-setup-status-");
+            Environment.SetEnvironmentVariable("MAA_BRIDGE_DIR",temp.FullName);
+            Environment.SetEnvironmentVariable("MAA_GUI_EXE",null);
+            try
+            {
+                File.WriteAllText(Path.Combine(temp.FullName,"fixture-only"),"");
+                return Cli.CheckSetupArchive(archive);
+            }
+            finally { temp.Delete(true); }
+        }
         var root = Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR");
         if (string.IsNullOrEmpty(root) || !File.Exists(Path.Combine(root, "fixture-only"))) return 2;
         if (args is ["--test-desktop"]) return Cli.TestDesktop();

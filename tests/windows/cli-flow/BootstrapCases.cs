@@ -198,10 +198,10 @@ internal static partial class Cli
             progress.Publish(item with {Step=MaaStep.Connecting});
             progress.Publish(item);
             Expect(item,BootstrapStatus(Offline()));
-            foreach (bool cancel in new[]{false,true})
+            foreach (var (cancel,progressToken) in new (bool,JsonNode?)[]{(false,null),(false,"setup-one"),(true,47)})
             {
                 using var child=Reader("mcp");
-                try { CheckSetupConnection(child,progress,item,cancel); }
+                try { CheckSetupConnection(child,progress,item,cancel,progressToken); }
                 finally { if (!child.HasExited) child.Kill(); }
             }
             var busy=CallHost("setup",new(),true);
