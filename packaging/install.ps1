@@ -26,6 +26,70 @@ $stage = 'platform'
 $failure = 'UNSUPPORTED_PLATFORM'
 $hint = 'AA# requires Windows x64 or ARM64 with Windows PowerShell 5.1 or PowerShell 7.'
 $installed = $false
+$pendingStep = $null
+
+# Cover process creation as well as execution. A native program can wait
+# before it even enters Main, so a timeout after Start() alone is too late.
+# Arguments are values, never pieces of a command line.
+function Invoke-AASharpProcess {
+    param(
+        [string] $Program,
+        [string[]] $Arguments,
+        [int] $TimeoutMs,
+        [switch] $Queue
+    )
+    $runner = [PowerShell]::Create()
+    $async = $null
+    try {
+        $invoke = {
+            param($Program, [string[]] $Arguments, $Queue, $Until)
+            $ErrorActionPreference = 'Stop'
+            $PSNativeCommandUseErrorActionPreference = $false
+            if ([DateTime]::UtcNow -gt $Until) { return }
+            if ($Queue) {
+                $proc = Start-Process -FilePath $Program -ArgumentList 'bootstrap','--queue' -WindowStyle Hidden -PassThru
+                try {
+                    [PSCustomObject]@{ Running = (-not $proc.WaitForExit(1200)) }
+                } finally { $proc.Dispose() }
+            } else {
+                $lines = @(& $Program @Arguments)
+                [PSCustomObject]@{ Output = ($lines -join [Environment]::NewLine); ExitCode = $LASTEXITCODE }
+            }
+        }
+        $null = $runner.AddScript($invoke.ToString()).AddArgument($Program).AddArgument($Arguments).AddArgument($Queue.IsPresent).AddArgument([DateTime]::UtcNow.AddMilliseconds($TimeoutMs))
+        $async = $runner.BeginInvoke()
+        if (-not $async.AsyncWaitHandle.WaitOne($TimeoutMs)) { return $null }
+        $results = $runner.EndInvoke($async)
+        # A nonzero native exit code can set HadErrors with no ErrorRecord.
+        # Keep the program's structured response, including VERSION_CONFLICT.
+        if ($runner.Streams.Error.Count -gt 0) { throw $runner.Streams.Error[0] }
+        if ($results.Count -eq 1) { return $results[0] }
+        if ($results.Count -gt 1) { throw 'Unexpected number of command receipts.' }
+        return $null
+    } finally {
+        # Never stop or replay an unacknowledged installation. Disposing a
+        # still-running pipeline would block this caller again.
+        if (-not $async -or $async.IsCompleted) { $runner.Dispose() }
+    }
+}
+
+function New-AASharpTimeout([string] $Step, [bool] $Installed) {
+    $retryRead = $Step -in 'verify','status'
+    $next = if ($Step -eq 'verify') { 'check_package' } else { 'check_status' }
+    $message = if ($Step -eq 'verify') {
+        'Package verification did not finish in time. No installation was requested. Check Windows for a prompt.'
+    } elseif ($Step -eq 'status') {
+        'Status is not available yet. Wait and use -Status again. Do not start another installation.'
+    } else {
+        'The request may still be running. Check Windows for a prompt, then use -Status. Do not submit it again.'
+    }
+    [ordered]@{
+        ok=$false; installed=$(if ($Step -notin 'install','upgrade') { $Installed })
+        ready=$false; state='needs_attention'; stage=$Step
+        code=$(if ($retryRead) { 'COMMAND_TIMEOUT' } else { 'RECEIPT_UNKNOWN' })
+        next_action=$next; retryable=$retryRead; message=$message
+    }
+}
 
 function Write-AASharpStep([string] $Message) {
     if (-not $Json) { Write-Host $Message }
@@ -118,9 +182,16 @@ try {
     $stage = 'verify'
     $failure = 'INVALID_PACKAGE'
     $hint = 'The AA# installer could not be verified. Check the Windows architecture and release.'
-    $info = & $package --bundle-info | ConvertFrom-Json
-    if ($LASTEXITCODE -ne 0 -or $info.ok -ne $true -or $info.fixture -ne $false -or
-        $info.version -ne $version -or $info.architecture -ne $arch -or $info.runtime -ne 'dotnet-single-file') { throw $hint }
+    # -Status already requires the installed package with its exact SHA-256.
+    # Bootstrap checks the installed record and embedded bridge before reading
+    # status. Do not cold-start a second process just to repeat that check.
+    if (-not $Status) {
+        $checkResult = Invoke-AASharpProcess $package @('--bundle-info') 60000
+        if (-not $checkResult) { $pendingStep = 'verify'; throw $hint }
+        $info = $checkResult.Output | ConvertFrom-Json
+        if ($checkResult.ExitCode -ne 0 -or $info.ok -ne $true -or $info.fixture -ne $false -or
+            $info.version -ne $version -or $info.architecture -ne $arch -or $info.runtime -ne 'dotnet-single-file') { throw $hint }
+    }
     if ($Check) {
         Write-AASharpResult ([ordered]@{ok=$true;ready=$false;state='checked';code='PACKAGE_VERIFIED';architecture=$arch;version=$version;sha256=$sha;message="AA# $release ($arch) verified. No changes made."})
         return
@@ -130,33 +201,48 @@ try {
     $hint = 'AA# could not finish installing. Check your user folder and available disk space.'
     if (-not $Status) {
         Write-AASharpStep 'Checking installation...'
-        $result = & $package install --terminal --json | ConvertFrom-Json
+        $process = Invoke-AASharpProcess $package @('install','--terminal','--json') 120000
+        $pendingStep = 'install'
+        if (-not $process) { throw $hint }
+        $result = $process.Output | ConvertFrom-Json
+        if ($result.ok -isnot [bool] -or (!$result.ok -and !$result.code)) { throw $hint }
+        $pendingStep = $null
         if ($result.code -eq 'VERSION_CONFLICT') {
             # Native installer verifies that the candidate is strictly newer.
-            $result = & $package install --upgrade --json | ConvertFrom-Json
+            $process = Invoke-AASharpProcess $package @('install','--upgrade','--json') 120000
+            $pendingStep = 'upgrade'
+            if (-not $process) { throw $hint }
+            $result = $process.Output | ConvertFrom-Json
+            if ($result.ok -isnot [bool] -or (!$result.ok -and !$result.code)) { throw $hint }
+            $pendingStep = $null
         }
-        if ($LASTEXITCODE -ne 0 -or $result.ok -ne $true) {
+        if ($process.ExitCode -ne 0 -or $result.ok -ne $true) {
             if (-not $result.code) { throw $hint }
             if (-not $Json -and $result.code -eq 'DESKTOP_RUNNING') { Write-Host 'Exit MAA when idle, then run the same command again.' }
             else { Write-AASharpResult $result }
             return
         }
+    } else {
+        $stage = 'status'
+        $failure = 'INSTALL_RECORD_INVALID'
+        $hint = 'The current AA# installation could not be confirmed. Check the version and installation status.'
     }
     $active = Get-Content -LiteralPath $pointer -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($active.path -ne $exe -or $active.sha256 -ne $sha -or $active.version -ne $version -or
-        $active.bridge_sha256 -ne $info.bridge_sha256 -or -not (Test-AASharpPackage $exe)) { throw $hint }
+        $active.bridge_sha256 -notmatch '^[0-9a-f]{64}$' -or
+        (-not $Status -and $active.bridge_sha256 -ne $info.bridge_sha256) -or
+        -not (Test-AASharpPackage $exe)) { throw $hint }
     $installed = $true
     $stage = 'setup'
     $failure = 'SETUP_UNCONFIRMED'
     $hint = 'Check AA# setup progress before retrying. No task has been requested.'
     if ($Start) {
-        $proc = Start-Process -FilePath $exe -ArgumentList 'bootstrap','--queue' -WindowStyle Hidden -PassThru
-        try {
-            if (-not $proc.WaitForExit(1200)) {
-                Write-AASharpResult ([ordered]@{ok=$true;installed=$true;ready=$false;state='preparing';code='PREPARING';version=$version;next_action='check_status';message='AA# is preparing MAA. Check progress with -Status.'})
-                return
-            }
-        } finally { $proc.Dispose() }
+        $proc = Invoke-AASharpProcess -Program $exe -Queue -TimeoutMs 30000
+        if (-not $proc) { $pendingStep = 'setup'; throw $hint }
+        if ($proc.Running) {
+            Write-AASharpResult ([ordered]@{ok=$true;installed=$true;ready=$false;state='preparing';code='PREPARING';version=$version;next_action='check_status';message='AA# is preparing MAA. Check progress with -Status.'})
+            return
+        }
         $Status = $true
     }
     # The installed CLI launches the GUI independently. Keep the exact result
@@ -167,18 +253,28 @@ try {
     if ($MaaZip) { $options += @('--maa-zip', (Get-Item -LiteralPath $MaaZip).FullName) }
     if ($Json) { $options += '--json' }
     if (-not $Status) { Write-AASharpStep 'Preparing MAA. The first download and verification can take several minutes.' }
-    $reply = & $exe @options
+    $limit = if ($Status) { 30000 } else { 1200000 }
+    $process = Invoke-AASharpProcess $exe $options $limit
+    if (-not $process) { $pendingStep = if ($Status) { 'status' } else { 'setup' }; throw $hint }
+    $reply = $process.Output
+    if (-not $Status -and -not $reply) { $pendingStep = 'setup' }
     if (-not $reply) { throw $hint }
     $reply
 } catch {
-    if ($_.Exception -is [UnauthorizedAccessException] -or $_.CategoryInfo.Category -eq 'PermissionDenied') {
+    if ($pendingStep) {
+        Write-AASharpResult (New-AASharpTimeout $pendingStep $installed)
+        return
+    }
+    $cause = $_.Exception.GetBaseException()
+    if ($cause -is [UnauthorizedAccessException] -or $_.CategoryInfo.Category -eq 'PermissionDenied' -or
+        ($cause -is [ComponentModel.Win32Exception] -and $cause.NativeErrorCode -in 5,740,1260)) {
         $failure = 'PERMISSION_DENIED'
         $hint = 'Access denied. Check the current user and host permissions.'
     }
     Write-AASharpResult ([ordered]@{ok=$false;installed=$installed;ready=$false;state='needs_attention';code=$failure;stage=$stage;message=$hint})
     if (-not $Json) { throw }
 } finally {
-    if ($temp -and $package -and [IO.Path]::GetDirectoryName($package) -eq $temp) {
+    if ($temp -and $package -and [IO.Path]::GetDirectoryName($package) -eq $temp -and $pendingStep -notin 'verify','install','upgrade') {
         Remove-Item -LiteralPath $package -Force -ErrorAction SilentlyContinue
         if ([IO.Directory]::Exists($temp) -and [IO.Directory]::GetFileSystemEntries($temp).Length -eq 0) {
             [IO.Directory]::Delete($temp, $false)

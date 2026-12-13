@@ -10,6 +10,10 @@
 4. 核对程序的 `--version`、源码 ZIP 的提交、更新清单和标签。对两个架构分别运行 [check_distribution.ps1](../tests/windows/check_distribution.ps1)，在可运行的对应系统上核对 [check_cli_bundle.py](../tests/windows/check_cli_bundle.py) 和 `--licenses`。测试版的 `--bundle-info` 返回 `fixture=true`，不得用于发布。
 5. 计算全部附件的 SHA-256。签名脚本的校验清单名为 `SHA256SUMS`，官方网页约定的下载名是 `SHA256SUMS.txt`。发布前核对实际文件名、源地址和指引中的哈希。只有通过验收的正式安装包才能写入一行安装脚本。
 
+## 一行安装脚本
+
+运行 [进程回执测试](../tests/windows/check_bootstrap_process.ps1)，确认超时后不会再次提交安装。再用 `-Check -Json` 核对已固定的版本和校验值，用 `-Status -Json` 只读查询同一版本的安装。未安装时后者应返回 `NOT_INSTALLED`，无需下载。详见[超时处理](../maa-arknights-assistant/references/setup.md#安装回执)。
+
 ## 从已有程序和源码提取许可
 
 如果已按同一提交生成了两份安装包和根目录直接包含项目文件的 `AASharp-source-<提交号>.zip`，可单独运行 `./packaging/Write-ReleaseNotices.ps1 -Destination <附件目录> -Revision <完整提交号>`。脚本核对两份程序的产品名称和版本、源码包的必要文件，从归档提取两份许可，写入 `SOURCE.txt`。它不会覆盖现有声明。版本检查不能代替从对应提交构建和核对校验值。

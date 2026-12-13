@@ -2,6 +2,14 @@
 
 这是基于 MAA v6.23.3 的非官方本地集成。GUI 负责加载 MaaCore、管理连接、保存设置和运行任务。Agent 通过同一用户的本地文件请求和回执操作接入的 GUI。无需另装 maa-cli，不监听网络端口。一次只运行一个接入的 GUI。与普通 MAA 同时控制一个模拟器会冲突。首次启用前先让原来正在跑的任务结束。
 
+## 安装回执
+
+使用仓库里的 [Windows 安装脚本](../../packaging/install.ps1) 时，先看 `code` 和 `next_action`。`-Status -Json` 只检查这个版本，不会下载、安装或启动游戏。
+
+- `COMMAND_TIMEOUT` 表示这次读取超时。验证安装包时可再次运行 `-Check -Json`，查询进度时可稍后再查 `-Status -Json`。
+- `RECEIPT_UNKNOWN` 表示没有拿到可靠的安装、升级或环境准备回执。原请求可能还在运行。先查看 Windows 提示，再用 `-Status -Json` 核对。不要自动重复提交。安装状态未知时 `installed` 为 `null`，只读查询也可能暂时看不到新版本。
+- `PERMISSION_DENIED` 表示当前用户或宿主不允许操作。停止并告知用户。
+
 ## Windows 桌面版
 
 Windows AA# 使用独立的官方 MAA 安装。按[Windows 安装指南](../../INSTALL.md)核对本次版本，从开始菜单启动 **AA#**，再按[原生 MCP 接入说明](native-mcp.md)连接宿主。运行安装包、CLI 和 MCP 都不需要 Python，也无需手工构建或更换 DLL。

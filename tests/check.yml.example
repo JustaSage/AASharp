@@ -16,6 +16,9 @@ jobs:
           persist-credentials: false
       - name: Check explicit source licenses and exceptions
         run: python -B tools/check_licenses.py
+      - name: Check installer timeouts and uncertain receipts without installing
+        shell: pwsh
+        run: ./tests/windows/check_bootstrap_process.ps1
       - name: Run Python tests including the simulated GUI and ADB workflows
         run: python -B -m unittest discover -s tests -v
       - uses: actions/setup-dotnet@v4

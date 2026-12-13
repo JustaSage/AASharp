@@ -53,6 +53,7 @@ python -B -m unittest discover -s tests -v
 dotnet run --project tests/native-accounts -c Release
 dotnet run --project tests/native-diagnostics -c Release
 dotnet run --project tests/windows/install-native -c Release
+pwsh -NoProfile -File ./tests/windows/check_bootstrap_process.ps1
 python -B tests/windows/check_plan.py (Get-Command dotnet).Source
 python -B tests/windows/check_cli_flow.py (Get-Command dotnet).Source
 python -B tests/windows/check_hosted_flow.py (Get-Command dotnet).Source

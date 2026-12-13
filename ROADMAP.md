@@ -22,6 +22,14 @@
 - **复用**　[DailyTimeline.cs](maa-arknights-assistant/cli/DailyTimeline.cs) 按 CC0 提供。它只接收本地时间、配置和日程值，不需要 MAA、Windows 服务或系统时钟。
 - **下一步**　让中断后的用户能辨认哪些队列有成功回执，哪些队列尚未运行，避免整批重跑。
 
+### 第 3 轮 · 安装超时后不重复提交
+
+- **问题**　隔离测试遇到 Windows 在程序进入主函数前停住。旧脚本会一直等，单次查询安装进度也要冷启动两次。
+- **改进**　[安装脚本](packaging/install.ps1)把创建进程和执行命令都计入限时。只读查询只启动一次程序，仍核对文件哈希和安装记录。写入结果未知时标记 `RECEIPT_UNKNOWN`，引导先查进度，保留收到的失败回执。
+- **验证**　[进程测试](tests/windows/check_bootstrap_process.ps1)在 PowerShell 7 验证特殊字符路径、非零返回、超时及延迟完成一次。用已安装的 preview.9 只读核对 `-Check` 和 `-Status`，安装指针不变。本机 Windows PowerShell 5.1 仅做语法检查，执行策略拒绝脚本文件。
+- **复用**　新增脚本函数和测试按 CC0 提供。`Invoke-AASharpProcess` 的普通参数调用可独立取用，`-Queue` 分支和[结果约定](maa-arknights-assistant/references/setup.md#安装回执)针对 AA#。
+- **下一步**　把任务中断也区分为已核对完成、执行结果待确认和尚未开始，防止重新执行已消耗资源的队列。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。
