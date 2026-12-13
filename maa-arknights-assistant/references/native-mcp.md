@@ -23,6 +23,8 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 
 开发版 preview.10 的 `maa_start` 要求提供本次预览的编号。确认后直接把 `maa_plan` 返回的 `start_request` 作为参数，另加本次明确获准的 `allow`。两次调用可以来自不同客户端，需连接同一 MAA 宿主。缺少编号、设置变化、重复提交及回执不明的处理见[按确认过的计划启动](tasks.md#按确认过的计划启动)。
 
+`maa_schedule` 的 `slots[].game_day` 说明原生定时预计属于哪个游戏日。`reset_window` 出现时解释[游戏闪断风险](manual/06-schedule.md#定时遇到游戏刷新)，给出带时区的 `after_local`。若 `maa_plan` 的 `review.native_timers.first.reset_window` 有值，风险对应 `start_at`，不要将提前切换配置的 `at` 当作实际开始。
+
 ## 接入自检
 
 开发版 preview.10 可以直接在 MAA 的「AA#」页检查连接。

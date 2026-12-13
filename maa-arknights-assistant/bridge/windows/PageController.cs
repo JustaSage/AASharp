@@ -94,6 +94,9 @@ internal static partial class Cli
                 notes.Add("定时可能冲突，请查看明细");
             if (warnings.Any(w=>Str(w,"code") is "PROFILE_MISMATCH_RISK" or "PROFILE_MISMATCH_SKIP" or "PROFILE_MISSING"))
                 notes.Add("执行时配置可能不符");
+            if (next["reset_window"] is Obj risk) notes.Add(ResetAdvice(risk,true));
+            else if (warnings.Any(w=>Str(w,"code")=="GAME_RESET_WINDOW"))
+                notes.Add("有定时可能遇到游戏闪断，请看「未来 24 小时」");
             if (Flag(plan,"forced")) notes.Add("强制定时可能中断当前任务");
             SetElement("TimerNote","Text",string.Join("。",notes)+"。");
         }

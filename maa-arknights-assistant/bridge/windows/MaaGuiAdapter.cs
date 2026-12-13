@@ -90,7 +90,8 @@ internal static partial class Gui
         Call(req.Window,"Close");
         return true;
     }
-    internal static string Client => Get(Runtime, "ClientType").ToString() switch {
+    internal static string Client => ClientCode(Runtime);
+    static string ClientCode(object runtime) => Get(runtime, "ClientType").ToString() switch {
         "EN" => "YoStarEN", "JP" => "YoStarJP", "KR" => "YoStarKR", "Txwy" => "txwy", var x => x! };
     static bool Pc => (bool)Get(Get(T("ViewModels.UI.SettingsViewModel"), "ConnectSettings"), "IsPCConnectConfig");
     static PropertyInfo Property(object o, string name) => (o as Type ?? o.GetType()).GetProperty(name)

@@ -146,6 +146,11 @@ internal static partial class Cli
             string name=VisibleLabel(Str(row,"profile"));
             string heading=$"{When(row["start_at"])}  ·  #{Int(row,"slot")}  {name}";
             heading+=ClockLabel(row["start_clock"]);
+            if (row["game_day"] is Obj day)
+            {
+                string date=Str(day,"game_date"),client=Str(day,"reference_client"),server=Str(day,"server_start")[11..];
+                heading+=zh ? $"  ·  {client} {server}，游戏日 {date}" : $"  ·  {client} {server}, game day {date}";
+            }
             if (Flag(row,"current_minute") && row["start_clock"]==null)
                 heading+=zh?"  本分钟，请核对执行状态":"  Due now, check status";
             if (Flag(row,"temporary")) heading+=zh?"  临时定时":"  Temporary";
@@ -157,6 +162,7 @@ internal static partial class Cli
             if (row["switch_at"]!=null)
                 events.Add((zh?"切换配置 ":"Switch ")+When(row["switch_at"])+ClockLabel(row["switch_clock"]));
             if (events.Count!=0) lines.Add("   "+string.Join(" · ",events));
+            if (row["reset_window"] is Obj risk) lines.Add("   "+ResetAdvice(risk,zh));
             if (Str(row,"projection")=="clock_blocked") continue;
             if (!Flag(row,"profile_exists")) lines.Add(zh?"   配置不存在":"   Profile missing");
             if (row["switch_preempted_by"]!=null)

@@ -15,6 +15,7 @@ internal static partial class Gui
         var timers=Get(Get(Factory,"Root"),"Timers");
         var items=((IEnumerable)Get(timers,"List")).Cast<object>().Take(8).ToArray();
         bool custom=(bool)Get(timers,"CustomConfig");
+        string active=ActiveProfile;
         var slots=new Arr();
         for (int i=0;i<items.Length;i++)
         {
@@ -24,21 +25,43 @@ internal static partial class Gui
             slots.Add(new Obj {
                 ["slot"]=i+1,["temporary"]=Optional(timer,"IsEnabled")==null,
                 ["hour"]=(int)Get(timer,"Hour"),["minute"]=(int)Get(timer,"Minute"),
-                ["profile"]=custom ? target : ActiveProfile,
+                ["profile"]=custom ? target : active,
                 ["profile_exists"]=!custom || (target.Length>0 && HasProfile(target)),
-                ["different_config"]=target!=ActiveProfile
+                ["different_config"]=target!=active
             });
         }
         string? taskName=Assembly.GetEntryAssembly()?.GetType("MaaWpfGui.Utilities.ScheduledWakeUp")?
             .GetField("_taskName",BindingFlags.Static|BindingFlags.NonPublic)?.GetValue(null) as string;
         var result=new Obj {
-            ["ok"]=true,["pid"]=Environment.ProcessId,["profile"]=ActiveProfile,["busy"]=HasNativeTask,
+            ["ok"]=true,["pid"]=Environment.ProcessId,["profile"]=active,["busy"]=HasNativeTask,
             ["custom_profile"]=custom,["forced"]=(bool)Get(timers,"ForceScheduledStart"),
             ["wake_enabled"]=(bool)Get(timers,"ScheduledWakeUp"),["task_name"]=taskName,
             ["run_on_startup"]=(bool)Get(Startup,"RunDirectly"),
             ["skip_startup_run"]=Environment.GetCommandLineArgs().Contains("--skip-startup-auto-run",StringComparer.OrdinalIgnoreCase),
             ["auto_load"]=StartupHook.Managed,["slots"]=slots
         };
+        if (slots.Count!=0)
+        {
+            // Resolve clocks in this dispatcher turn. No queue, login name
+            // or unrelated profile needs to be read to show a reset warning.
+            var clients=new Obj();
+            foreach (var name in slots.OfType<Obj>().Where(s=>s["profile_exists"]!.GetValue<bool>())
+                .Select(s=>s["profile"]!.GetValue<string>()).Prepend(active).Distinct(StringComparer.Ordinal))
+            {
+                try
+                {
+                    if (name==active) clients[name]=Client;
+                    else
+                    {
+                        var configs=Get(Get(Factory,"Root"),"Configurations");
+                        var config=Property(configs,"Item").GetValue(configs,[name])!;
+                        clients[name]=ClientCode(Get(Get(config,"Gui"),"RuntimeSettings"));
+                    }
+                }
+                catch { /* Leave an unknown clock out of the forecast. */ }
+            }
+            result["timer_clients"]=clients;
+        }
         // The timer callback records this local minute before attempting any
         // action. It only limits the forecast for this process, never history.
         try

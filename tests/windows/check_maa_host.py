@@ -198,6 +198,9 @@ def check(dotnet, mock, hook, exe, root):
             assert "timer_observations" not in timers and "timer_tracking" not in timers
             assert timers["next"]["queue"]["account_mode"] == "configured"
             assert timers["next"]["queue"]["uses"] == ["medicine", "stone"]
+            assert timers["next"]["game_day"]["reference_client"]=="Official"
+            assert timers["next"]["game_day"]["server_offset"]=="+08:00"
+            assert "timer_clients" not in timers and "game_day" not in timers["slots"][1]
             assert timers["slots"][1]["projection"] == "preempted"
             assert not any(name in json.dumps(timers) for name in ["original", "alternate", "never-export-this"])
             # Both paths use the very same queue. A direct, non-timer invocation

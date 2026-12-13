@@ -120,6 +120,7 @@ internal static partial class Cli
             return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text))) switch
             {
                 "af43911d553754b97d159a72fa1bddcc4713b5bbd6bb9ef1694424c73aa8b75a" or // a55f276
+                "7c45fb72c2b516c2c9b79d20d5b12e0eadb70977bf0628b5b2ad9c19e89d568d" or // fdd89d6
                 "5c47bd418968e2964cff39e87b68e05b0a3a66efdfd0a28372c9139dcb37d420" or // e9af334
                 "4fa4f5ab673daeea3baf373db2255e21868febd292bae0743bef65b46aaacc82" or // 2c30a86
                 "52195668afb2bada5359c44f747f817e18ed3e2735ef7f9df67e0e92a0d735a2" or // 8a83e7a

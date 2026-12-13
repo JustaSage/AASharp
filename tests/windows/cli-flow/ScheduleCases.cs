@@ -69,6 +69,57 @@ internal static partial class Cli
         var repeated=DescribeSchedule(clock,new DateTime(2026,11,1,0,57,0),"verified",zone);
         Require(Has(repeated,"CLOCK_AMBIGUOUS") && Str(repeated["next"],"start_clock")=="ambiguous" &&
             HumanSchedule(repeated).Contains("local time repeats") && repeated["order"]!.AsArray().Count==1,"fall repeat");
+        var east=TimeZoneInfo.CreateCustomTimeZone("East",TimeSpan.FromHours(8),"East","East");
+        var server=new Obj {["ok"]=true,["profile"]="Default",["custom_profile"]=true,["auto_load"]=true,
+            ["timer_clients"]=new Obj { ["Default"]="Official",["Morning"]="YoStarKR",["West"]="YoStarEN",["Extra"]="private" },
+            ["slots"]=new Arr(Timer(1,3,59),Timer(2,4,0),Timer(3,4,10),Timer(4,4,11),Timer(5,4,0)) };
+        before=Json(server);
+        var reset=DescribeSchedule(server,start,"off",east);
+        var slots=reset["slots"]!.AsArray();
+        Require(Str(slots[0]!["game_day"],"game_date")=="2026-12-31" && slots[0]!["reset_window"]==null &&
+            Str(slots[1]!["game_day"],"game_date")=="2027-01-01" && Str(slots[1]!["reset_window"],"after_local")=="2027-01-01T04:10:00.000+08:00" &&
+            slots[2]!["reset_window"]!=null && slots[3]!["reset_window"]==null && slots[4]!["reset_window"]==null &&
+            slots[4]!["game_day"]==null && reset["warnings"]!.AsArray().Count(w=>Str(w,"code")=="GAME_RESET_WINDOW")==2,
+            "reset interval includes 04:00 and 04:10, not adjacent minutes or shadowed starts");
+        Require(Json(server)==before && !Json(reset).Contains("timer_clients") && !Json(reset).Contains("private") &&
+            ForecastText(reset,true).Contains("游戏闪断") && HumanSchedule(reset).Contains("after 01-01 04:10"),
+            "read-only, redacted and bilingual reset advice");
+        server["slots"]=new Arr(Timer(1,3,5,"Morning"),Timer(2,19,0,"West"));
+        var remote=DescribeSchedule(server,start,"off",east);
+        Require(Str(remote["first_action"],"action")=="switch_profile" && remote["first_action"]!["reset_window"]!=null &&
+            Str(remote["next"]!["game_day"],"server_start")=="2027-01-01T04:05" &&
+            Str(remote["next"]!["reset_window"],"after_local")=="2027-01-01T03:10:00.000+08:00" &&
+            Str(remote["slots"]![1]!["reset_window"],"after_local")=="2027-01-01T19:10:00.000+08:00",
+            "KR and EN timers use their own clocks at launch");
+        server["slots"]=new Arr(Timer(1,3,12,"Morning"));
+        var onlySwitch=DescribeSchedule(server,start,"off",east);
+        Require(Str(onlySwitch["first_action"],"at")=="2027-01-01T03:10" &&
+            onlySwitch["first_action"]!["reset_window"]==null && !Has(onlySwitch,"GAME_RESET_WINDOW"),
+            "switch time inside the reset interval does not imply a risky start");
+        server["slots"]=new Arr(Timer(1,4,5,"Morning"));
+        var tooLate=new DateTime(2027,1,1,4,4,0);
+        var mismatch=DescribeSchedule(server,tooLate,"off",east);
+        Require(Str(mismatch["next"],"projection")=="check_profile" &&
+            Str(mismatch["next"]!["game_day"],"reference_client")=="Official" && Has(mismatch,"GAME_RESET_WINDOW"),
+            "missed preparation follows the projected profile clock");
+        server["forced"]=true;
+        var skipped=DescribeSchedule(server,tooLate,"off",east);
+        Require(Str(skipped["next"],"projection")=="skip" && !Has(skipped,"GAME_RESET_WINDOW") &&
+            skipped["next"]!["game_day"]==null,"skip is not a launch");
+        server["slots"]=new Arr(Timer(1,1,4));
+        var repeatedZone=TimeZoneInfo.CreateCustomTimeZone("Repeated",TimeSpan.FromHours(5),"R","RS","RD",[season]);
+        var possible=DescribeSchedule(server,new DateTime(2026,11,1,0,1,0),"off",repeatedZone);
+        Require(Flag(possible["next"]!["reset_window"],"ambiguous") && possible["next"]!["game_day"]==null &&
+            Str(possible["next"]!["reset_window"],"after_local")=="2026-11-01T01:10:00.000+05:00" &&
+            HumanSchedule(possible).Contains("+05:00"),"ambiguous start checks both offsets without assigning a definite date");
+        server["slots"]=new Arr(Timer(1,2,4));
+        var missing=DescribeSchedule(server,new DateTime(2026,3,8,1,15,0),"off",repeatedZone);
+        Require(missing["next"]==null && !Has(missing,"GAME_RESET_WINDOW"),"missing clock cannot cause a reset warning");
+        server["slots"]=new Arr(Timer(1,4,1));
+        server.Remove("timer_clients");
+        var legacy=DescribeSchedule(server,start,"off",east);
+        Require(legacy["next"]!["game_day"]==null && !Has(legacy,"GAME_RESET_WINDOW"),"missing clock data must not default to Official");
+        Console.WriteLine("Per-timer server days, reset boundaries, switches, projected profiles, skipped and repeated starts passed.");
         // Two different targets one minute apart: the second pre-switch
         // happens before the first start, even when the first target was active.
         raw["slots"]=new Arr(Timer(1,0,5),Timer(2,0,6,"Morning"));

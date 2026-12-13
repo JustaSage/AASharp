@@ -430,6 +430,14 @@
 - **复用**　[ServiceDay.CommonWindow](maa-arknights-assistant/cli/ServiceDay.cs) 以 CC0 导出，用于多个固定偏移服务，空集合和无交集返回空值。合并程序沿用 AGPL。
 - **下一步**　核对原生定时的开始时刻与服务器刷新窗口，提前说明可能中断的队列。
 
+### 第 54 轮 · 定时开始遇到游戏闪断时提前提醒
+
+- **问题**　原生定时按 Windows 本机时间执行，服务器刷新却使用自己的时区。普通定时错过切换配置时，还可能运行另一份队列。
+- **改进**　[定时预告](maa-arknights-assistant/references/manual/06-schedule.md#定时遇到游戏刷新)按推演的活动配置列出服务器时间和游戏日。依据 [MAA 手册](https://docs.maa.plus/zh-cn/manual/introduction/others.html)，对服务器时间 04:00 至 04:10 含边界分钟的开始给出本机时间建议。只读提醒，不改动定时或强制执行选项。
+- **验证**　[时间推演用例](tests/windows/cli-flow/ScheduleCases.cs)覆盖刷新前后、韩服和美服、只切配置、切换错过、强制跳过、同分钟抢占、客户端缺失和本地时钟跳过与重复。区分定时触发和实际完成。
+- **复用**　[GameClock.cs](maa-arknights-assistant/cli/GameClock.cs) 和定时预演为 CC0，依赖 AA# 的计划数据结构。独立模块 `ServiceDay` 与 `DailyTimeline` 可单独导出。读取 MAA 的适配文件沿用 AGPL。
+- **下一步**　核对定时实际结果和预计游戏日的差异，重点检查执行中跨刷新点的队列。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

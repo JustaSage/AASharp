@@ -57,6 +57,8 @@ internal static partial class Cli
         result.Remove("timer_observations");
         result.Remove("timer_tracking");
         result.Remove("timer_save_failed");
+        var clients=result["timer_clients"] as Obj;
+        result.Remove("timer_clients");
         var rows=result["slots"]!.AsArray();
         var warnings=new Arr();
         bool custom=Flag(result,"custom_profile"),force=Flag(result,"forced");
@@ -174,6 +176,11 @@ internal static partial class Cli
             }
             row["projection"]=item.StartPreemptedBy!=null ? "preempted" :
                 item.Mismatch ? (force ? "skip" : "check_profile") : "scheduled";
+            if (Str(row,"projection") is "scheduled" or "check_profile")
+            {
+                ProjectTimerClock(row,start,zone,Str(clients,item.ActiveAtStart));
+                if (row["reset_window"]!=null) Warn("GAME_RESET_WINDOW",slot);
+            }
             result["next"] ??= row.DeepClone();
         }
         if (firstAction is { } pending)
@@ -187,6 +194,11 @@ internal static partial class Cli
                 first["profile_exists"]=pending.Slot.Available;
             }
             if (pending.Clock==DailyTimeline.ClockState.Ambiguous) first["ambiguous"]=true;
+            // An upcoming switch can belong to tomorrow's occurrence. Its
+            // trigger time alone says nothing about today's projected start.
+            var row=indexed[pending.Slot.Number];
+            if (Str(row,"start_at")==Stamp(pending.StartAt) && row["reset_window"] is Obj risk)
+                first["reset_window"]=risk.DeepClone();
             result["first_action"]=first;
         }
         return result;

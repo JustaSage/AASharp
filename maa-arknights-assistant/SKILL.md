@@ -129,6 +129,7 @@ AA# 负责启动 MAA、选择设备、识别游戏画面和执行任务。只调
 - `maa_plan` 的 `review.native_timers.first` 提示最早的切换配置或启动时刻。`forced=true` 时提醒可能中断本轮。`profile_relation=in_review` 只表示配置名相同，不证明登录账号相同。定时不继承本轮的保护和授权。需要细节再读 `maa_schedule`，不要自动改变定时。
 
 - 问“昨晚定时有没有跑”时，调用 `maa_schedule {"view":"recent"}`。按 `recent.runs` 的日期、配置和结果回答。`recent.triggers` 只表示定时触发或跳过，不能用时间接近、手动提交的回执、唤醒登记或当前设置代替执行证据。记录不全时不要自动补跑。
+- 定时看 `slots[].game_day` 对应的预计执行服。若有 `reset_window`，提醒可能闪断，建议排在本机 `after_local` 之后。`ambiguous=true` 时只说可能。勿自动改定时。
 - 用 `maa_schedule` 只读查看 MAA 原生定时、系统本地时间、配置切换和冲突。`wake_registration=verified` 仅代表 Windows 计划任务已匹配。用户仍须登录，唤醒受电源策略影响。定时不等于已执行。
 - 问下次定时时先看 `next`。`projection=clock_blocked` 表示本轮时钟已到或跳过了该时刻。`next=null` 时还要看 `enabled_count` 和 `warnings`。`last_timer_minute` 是当前进程记录的分钟，不能证明有任务启动。遇到重复的本地时间，不要推断会执行两次。
 - AA# 随它安装的 MAA.exe 自动加载。开启「启动后自动运行」时直接打开 MAA 可能提交勾选任务。不要替用户创建额外定时或在预计触发时间补发任务。

@@ -37,6 +37,40 @@ internal static partial class Cli
         }
     }
 
+    // MAA's manual advises starting after 04:10 server time. Include the
+    // boundary minute in the advisory. This is never a scheduling decision.
+    static void ProjectTimerClock(Obj row,DateTime local,TimeZoneInfo zone,string client)
+    {
+        if (GameClock.OffsetHours(client)==null || zone.IsInvalidTime(local)) return;
+        bool repeated=zone.IsAmbiguousTime(local);
+        TimeSpan[] offsets=repeated ? zone.GetAmbiguousTimeOffsets(local) : [zone.GetUtcOffset(local)];
+        foreach (var offset in offsets)
+        {
+            var instant=new DateTimeOffset(local,offset);
+            var clock=GameClock.For(client,instant)!;
+            var server=instant.ToOffset(clock.Day.Start.Offset);
+            if (!repeated)
+            {
+                var info=clock.Describe(zone);
+                info["server_start"]=server.ToString(ClockFormat,CultureInfo.InvariantCulture);
+                row["game_day"]=info;
+            }
+            if (instant-clock.Day.Start>=TimeSpan.FromMinutes(11)) continue;
+            var end=TimeZoneInfo.ConvertTime(clock.Day.Start.AddMinutes(10),zone);
+            row["reset_window"]=new Obj { ["ambiguous"]=repeated,
+                ["after_local"]=end.ToString(LocalInstant,CultureInfo.InvariantCulture) };
+        }
+    }
+
+    static string ResetAdvice(Obj warning,bool zh)
+    {
+        var end=DateTimeOffset.ParseExact(Str(warning,"after_local"),LocalInstant,CultureInfo.InvariantCulture);
+        string local=end.ToString(Flag(warning,"ambiguous") || TimeZoneInfo.Local.IsAmbiguousTime(end)
+            ? "MM-dd HH:mm zzz" : "MM-dd HH:mm",CultureInfo.InvariantCulture);
+        return zh ? $"定时开始可能遇到游戏闪断，建议安排在本机 {local} 之后" :
+            $"A server reset may interrupt this start. Consider a time after {local} local time.";
+    }
+
     static Obj GameDayStatus(Obj request)
     {
         Options(request,"view","client");

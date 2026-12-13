@@ -135,6 +135,7 @@ internal static partial class Cli
                 lines.Add(zh?$"MAA 定时 #{Int(first,"slot")} 最早可能在 {at} {action}{target}。":
                     $"MAA timer #{Int(first,"slot")} may {action} {target} at {at}.");
                 if (Flag(first,"ambiguous")) lines.Add(zh?"这个本地时间会重复，请核对记录。":"This local time repeats. Check activity.");
+                if (first["reset_window"] is Obj risk) lines.Add(ResetAdvice(risk,zh));
                 if (first["profile_exists"]!=null && !Flag(first,"profile_exists"))
                     lines.Add(zh?"定时指向的配置不存在，请检查设置。":"The scheduled profile is missing. Check MAA settings.");
                 lines.Add(Flag(timers,"forced")

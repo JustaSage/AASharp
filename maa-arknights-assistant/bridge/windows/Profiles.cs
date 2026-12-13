@@ -40,8 +40,7 @@ internal static partial class Gui
         var profiles=ProfileNames().Select(name=>{
             var cfg=Property(configs,"Item").GetValue(configs,[name])!;
             var gui=Get(cfg,"Gui"); var runtime=Get(gui,"RuntimeSettings"); var connect=Get(gui,"ConnectSettings");
-            var client=Get(runtime,"ClientType").ToString() switch {
-                "EN"=>"YoStarEN","JP"=>"YoStarJP","KR"=>"YoStarKR","Txwy"=>"txwy",var x=>x };
+            var client=ClientCode(runtime);
             bool pc=Get(connect,"Config").ToString()=="PC";
             var tasks=Items(cfg).Select((item,index)=>{
                 string kind=Kind(item);
