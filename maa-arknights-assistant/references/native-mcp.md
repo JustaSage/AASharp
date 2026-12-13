@@ -86,6 +86,8 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 
 切换 Profile 可能重启 MAA。预览含 `review.program_update` 时先告诉用户。若 `maa_start` 返回 `PLAN_CHANGED` 且 `reason=pending_update_changed`，说明预览后待更新状态发生变化，未提交任务。先检查更新状态，再重新预览，不要复用旧的 `start_request`。
 
+MAA 已退出时，用 `maa_inventory` 的 `maa.program_update` 查看安装目录中保存的状态。`source=saved` 使用 `installed_version`，不代表当前有 MAA 进程在运行。已核对待更新记录时也有 `target_version`。`maa_self_update {"view":"rollback"}` 返回的 `pending_maa_version` 指下次启动可能应用的版本，若上一版 AA# 不支持，`ROLLBACK_PENDING_UPDATE` 会提示保留当前版本。
+
 普通 CLI 命令默认输出英文摘要，重定向和管道也保持该格式。脚本需要机器可读结果时显式传 `--json`。原生 `mcp` 始终使用标准输入输出传递 JSON-RPC，`mcp --config` 始终打印 JSON 配置，二者均不需要 `--json` 或 Python。
 
 从 Python 版 `mcp_server.py` 或旧版命令迁移时，先备份宿主配置，再替换同一个 `maa-gui` 条目，只保留一套同名工具。保留其他 MCP 服务和原有 MAA 文件。

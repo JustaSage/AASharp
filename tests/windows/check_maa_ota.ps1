@@ -141,6 +141,25 @@ try {
         throw 'Unexpected package or release notes. Leave the fixture stopped.'
     }
     $notesHash = (Get-FileHash -LiteralPath $notes).Hash
+    $checkpoint = (Get-FileHash -LiteralPath $pointer).Hash
+    $disk = (Invoke-FixtureCli updates --json).program_update
+    $inventory = (Invoke-FixtureCli call maa_inventory).maa.program_update
+    foreach ($state in $disk,$inventory) {
+        if ($state.source -ne 'saved' -or $state.installed_version -ne $table.previous -or $state.running_version -or
+            $state.state -ne 'restart_pending' -or $state.target_version -ne $table.current -or
+            ($state | ConvertTo-Json -Compress) -match 'UpdatePackage|\.zip|path|token|cdk') {
+            throw 'The saved report leaked details or confused an installed version with a running process.'
+        }
+    }
+    $summary = & $exe --text updates
+    if ($LASTEXITCODE -or !($summary -match 'v6\.23\.3 is installed.*v6\.23\.4.*next launch')) {
+        throw 'Offline CLI did not identify the scheduled version.'
+    }
+    $guard = & $exe --json self-update --check-rollback | ConvertFrom-Json
+    if ($guard.code -ne 'ROLLBACK_PENDING_UPDATE' -or $guard.can_rollback -or
+        $guard.maa_version -ne $table.previous -or $guard.pending_maa_version -ne $table.current -or
+        $checkpoint -ne (Get-FileHash -LiteralPath $pointer).Hash) { throw 'Offline check missed the pending version.' }
+    Assert-StoppedFixture
     'MAA downloaded the verified OTA, applied game resources and saved the pending package.'
     Start-FixtureClient
     try {

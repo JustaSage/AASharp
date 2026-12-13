@@ -566,6 +566,14 @@
 - **复用**　[版本核对与展示](maa-arknights-assistant/cli/DiagnosticsUpdates.cs)和[轮换预览](maa-arknights-assistant/cli/PlanPreview.cs)采用 CC0，依赖 AA# 的 JSON 与路径工具。[读取 MAA 配置](maa-arknights-assistant/bridge/windows/ResourceUpdates.cs)仍按 AGPL 分发。
 - **下一步**　结合实际助手部署和双号日常反馈，核对接续、重启提示与跨版本的使用体验。切换后的队列执行结果仍须单独确认。
 
+### 第 71 轮 · MAA 关闭后也能查下一次启动的版本
+
+- **问题**　退出 MAA 会保留待安装的程序包。此时只核对现有程序，容易误以为可以退回尚不支持下一版本的 AA#。
+- **改进**　`aa# updates` 及 `maa_inventory` 可查看已安装版本和保存的待更新记录。只解析登记目录中的更新名称和包名，主文件缺失时核对备用文件。回退检查和实际切换都核对当前版本与待更新目标，不返回本地包名和配置原文。
+- **验证**　[安装测试](tests/windows/install-native/UpgradeChecks.cs)覆盖有效目标、缺件、主配置和备用配置优先级、重复字段、隐私数据和兼容版本。[真实升级测试](tests/windows/check_maa_ota.ps1)在 MAA 已退出、更新尚未生效时分别查询 CLI、MCP 和回退条件，核对程序保持关闭。
+- **复用**　[安装位置与版本记录](maa-arknights-assistant/cli/ProvisionLocations.cs)、[回退检查](maa-arknights-assistant/cli/InstallationUpdates.cs)和两份测试均采用 CC0，仍需 AA# 对应的安装逻辑。读取本机记录不会把外部配置及上游资源纳入源码示例。
+- **下一步**　等待真实助手的双号日常验收。优先核对计划与最终回执一致、原配置恢复和跨版本接续。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

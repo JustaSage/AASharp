@@ -82,7 +82,7 @@ internal static partial class Cli
         // locks, before replacing guides, the Windows entry or the active pointer.
         Obj CheckRollback(Obj active,Obj? candidate)
         {
-            string maa="";
+            string maa="",pending="";
             Obj Report(string code,string message,string next="keep_current")
             {
                 bool allowed=code=="ROLLBACK_AVAILABLE";
@@ -93,6 +93,7 @@ internal static partial class Cli
                 if (ParseVersion(Str(active,"version")) is {} current) result["installed_version"]=DisplayVersion(current);
                 if (ParseVersion(Str(candidate,"version")) is {} previous) result["candidate_version"]=DisplayVersion(previous);
                 if (maa!="") result["maa_version"]=maa;
+                if (pending!="") result["pending_maa_version"]=pending;
                 return result;
             }
             if (candidate==null) return Report("NO_PREVIOUS_VERSION","本机没有保留上一版 AA#。");
@@ -107,15 +108,21 @@ internal static partial class Cli
                     return Report("MAA_DESTINATION_OCCUPIED","无法核对当前 MAA，保留现有版本和配置。","check_installation");
                 maa=Str(app,"version");
                 // Older registrations predate the list and used only v6.23.3.
-                bool supported=candidate["maa_versions"] is Arr versions
-                    ? versions.Any(v=>v is JsonValue item && item.TryGetValue<string>(out var version) && version==maa)
-                    : maa=="v6.23.3";
-                if (!supported)
+                bool Supports(string name)=>candidate["maa_versions"] is Arr versions
+                    ? versions.Any(v=>v is JsonValue item && item.TryGetValue<string>(out var version) && version==name)
+                    : name=="v6.23.3";
+                if (!Supports(maa))
                     return Report("ROLLBACK_MAA_VERSION","上一版 AA# 未确认支持当前 MAA，已保留当前版本和配置。");
                 string digest=Str(candidate,"bridge_sha256");
                 if (!Regex.IsMatch(digest,@"\A[a-f0-9]{64}\z") || (!ExtensionReady(folder,digest) &&
                     (digest!=BundledDigest || Path.Exists(ExtensionPath(folder,digest)))))
                     return Report("ROLLBACK_COMPONENT_UNAVAILABLE","上一版 AA# 的 MAA 组件缺失或已变动，已保留当前版本和配置。");
+                var next=SavedProgramUpdate(folder,maa);
+                if (next.State=="unverified")
+                    return Report("ROLLBACK_UPDATE_UNVERIFIED","无法核对下次启动时的 MAA 更新，请检查更新设置后重试。","check_updates");
+                pending=next.Target;
+                if (pending!="" && !Supports(pending))
+                    return Report("ROLLBACK_PENDING_UPDATE","MAA 下次启动时将尝试更新，上一版 AA# 未确认支持目标版本。请保留当前 AA#。");
             }
             if (Active()) return Report("BUSY","请等待当前工作流结束后重新检查。","check_status");
             if (DesktopRunning()) return Report("DESKTOP_RUNNING","请等任务完成并退出 MAA 后重新检查。","close_desktop");

@@ -126,6 +126,12 @@ internal static partial class Cli
         }
         var result=new Obj { ["ok"] = true, ["updates"] = CheckUpdates(gui) };
         if (ProgramReport(gui) is {} program) result["program_update"]=program;
+        else if (gui["pid"]==null && string.Equals(shared,PrivateMaaExe,StringComparison.OrdinalIgnoreCase))
+        {
+            var directory=Path.GetDirectoryName(PrivateMaaExe)!;
+            if (PrivateAppPath(directory,out var installed)!=null)
+                result["program_update"]=SavedProgramReport(directory,installed);
+        }
         if (gui["resource_update"] is Obj live) result["resource_update"]=live.DeepClone();
         return result;
     }

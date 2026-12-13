@@ -51,7 +51,7 @@ internal static partial class Cli
                 case "inventory":
                     Options(p,"host");
                     return new Obj { ["ok"]=true,["state"]="inventory_only",["live_bridge"]="unverified",
-                        ["bundle"]=BundleInfo(), ["installation"]=InstalledAssistant(p), ["maa"]=EnsureMaa(false),
+                        ["bundle"]=BundleInfo(), ["installation"]=InstalledAssistant(p), ["maa"]=MaaInventory(),
                         ["emulators"]=Emulators(new()) };
                 case "emulators": return Emulators(p);
                 case "connect": Options(p,"provider","manager","index","client","replace"); return Provision(action,p);

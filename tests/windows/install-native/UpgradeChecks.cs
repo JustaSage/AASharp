@@ -71,10 +71,34 @@ internal static partial class Cli
         Atomic(pointer,record);
         Check("ROLLBACK_AVAILABLE");
         Require(BinaryHash(config)==initial && !File.Exists(ExtensionPath(app,BundledDigest)));
+        var settings=Path.Combine(app,"config","gui.new.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(settings)!);
+        const string future="v6.23.5";
+        string package=$"MAAComponent-OTA-{SupportedMaa}_{future}-win-{WindowsArch}.zip";
+        var pending=new Obj { ["Update"]=new Obj { ["Name"]=future, ["UpdatePackage"]=package, ["Other"]="private-value" } };
+        Atomic(settings,pending);
+        string savedSettings=BinaryHash(settings);
+        Check("ROLLBACK_UPDATE_UNVERIFIED"); // Registered but not present.
+        File.WriteAllText(Path.Combine(app,package),"test only");
+        Check("ROLLBACK_PENDING_UPDATE");
+        var next=manager.Update(view);
+        Require(Str(next,"pending_maa_version")==future && !JsonSerializer.Serialize(next).Contains("private-value") &&
+            !JsonSerializer.Serialize(next).Contains(package) && BinaryHash(settings)==savedSettings);
+        File.Move(settings,settings+".bak");
+        Check("ROLLBACK_PENDING_UPDATE");
+        File.WriteAllText(settings,"""{"Update":{"UpdatePackage":""}}""",Encoding.UTF8);
+        Check("ROLLBACK_AVAILABLE"); // A current primary overrides a stale backup.
+        File.WriteAllText(settings,"""{"Update":{},"Update":{}}""");
+        Check("ROLLBACK_UPDATE_UNVERIFIED");
+        Atomic(settings,pending);
+        previous["maa_versions"]=new Arr(SupportedMaa,future);
+        Atomic(pointer,record);
+        Check("ROLLBACK_AVAILABLE");
+        Require(Str(manager.Update(view),"pending_maa_version")==future);
         File.AppendAllText(Str(previous,"path"),"modified after preview");
         Check("INVALID_CANDIDATE");
         Require(BinaryHash(config)==initial);
-        Console.WriteLine("Local rollback preflight: missing images, mixed MAA, absent bridge, busy desktop and changed target passed.");
+        Console.WriteLine("Local rollback: missing images, mixed MAA, absent bridge, queued update, backup, busy desktop and changed target passed.");
     }
 
     static void CheckOfficialUpgrade(string home,string directory)

@@ -145,6 +145,8 @@ internal static partial class Cli
             "INVALID_CANDIDATE" when action=="self-update"=>"AA# could not verify the saved version. Your current version is unchanged.",
             "ROLLBACK_MAA_VERSION"=>"The saved AA# version hasn't been verified with this MAA version. Keep your current setup.",
             "ROLLBACK_COMPONENT_UNAVAILABLE"=>"The saved AA# version is missing its original MAA component. Your current setup is unchanged.",
+            "ROLLBACK_UPDATE_UNVERIFIED"=>"Check the pending package in MAA Update Settings before restoring the previous AA# version.",
+            "ROLLBACK_PENDING_UPDATE"=>$"MAA {Str(r,"pending_maa_version")} is queued for the next launch. Keep your current AA# version.",
             "DESKTOP_RUNNING"=>"Close AA# and its MAA window before updating.",
             "MAA_DESTINATION_OCCUPIED"=>"AA# could not verify the MAA installation folder. Your files were kept. Check the folder before retrying.",
             "MAA_DOWNLOAD_FAILED" or "MAA_DOWNLOAD_TIMEOUT"=>"Could not download MAA. Check your connection and try again.",
@@ -390,6 +392,7 @@ internal static partial class Cli
             "capture_test"=>$"Capture verified: {Int(r,"width")} x {Int(r,"height")}.",
             "self-update" when Str(r,"state")=="rollback_available"=>
                 $"You can restore AA# {Str(r,"candidate_version","(previous version)")}. No changes made.\n"+
+                (r["pending_maa_version"]!=null ? $"MAA {Str(r,"pending_maa_version")} is queued for the next launch.\n" : "")+
                 "To restore it, run aa# self-update --rollback.",
             "self-update" when Str(r,"state")=="available"=>"An update is available.",
             "self-update" when Str(r,"state")=="current"=>"AA# is up to date.",
@@ -425,8 +428,13 @@ internal static partial class Cli
             : StateName(Str(updates,"program","unknown"));
         var update=result["program_update"] as Obj;
         string notice=ProgramNotice(update,false);
-        string app=notice!="" ? notice : update==null ? $"MAA: {program}" : program=="Unknown" ?
-            $"MAA {Str(update,"running_version")} is running." : $"MAA {Str(update,"running_version")} · {program}";
+        string app;
+        if (notice!="") app=notice;
+        else if (update==null) app=$"MAA: {program}";
+        else if (Str(update,"source")=="saved")
+            app=$"MAA {Str(update,"installed_version")} is installed. No saved update is queued.";
+        else app=program=="Unknown" ? $"MAA {Str(update,"running_version")} is running." :
+            $"MAA {Str(update,"running_version")} · {program}";
         if (notice!="" && Str(live,"program_notice")=="mirror_requires_cdk") app+="\n"+program;
         return $"{app}\nGame resources{version}{route}: {progress}";
     }
