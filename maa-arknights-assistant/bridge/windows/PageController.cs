@@ -10,6 +10,7 @@ internal static partial class Cli
     static RemainingReview? reviewedTail;
     static string reviewedTailId="";
     static Obj? reviewedProtected;
+    static ServiceDay.Interval? previewDates;
     static SelectionOrder profileOrder=new([]);
     static int previewGeneration;
     static bool startingReviewed;
@@ -135,6 +136,7 @@ internal static partial class Cli
         SetElement("RunDetails","Text",detail);
         SetVisibility(Element("RunDetails"),detail!="");
         previewRun=Flag(report,"can_preview_remaining") && !nativeBusy ? Str(job,"id") : "";
+        ExpireDayPreview(DateTimeOffset.UtcNow);
         if (reviewedTail!=null && (reviewedTail.Source!=previewRun || SettingUp || inspecting ||
             PageReviews.Read(reviewedTailId)?.Revision!=QueueRevision))
         {
@@ -172,6 +174,7 @@ internal static partial class Cli
 
     static void ClearPreviewActions()
     {
+        previewDates=null;
         reviewedTail?.Cancel();
         reviewedTail=null;
         if (reviewedTailId!="") PageReviews.Take(reviewedTailId);
@@ -190,6 +193,18 @@ internal static partial class Cli
             SelectedScope()=="profiles" ? "仅供检查。要运行，请选「按顺序选配置」。" : "查看任务与消耗，不切号、不执行。");
     }
 
+    static bool ExpireDayPreview(DateTimeOffset now)
+    {
+        if (previewDates==null || previewDates.Contains(now)) return false;
+        ClearPreviewActions();
+        SetElement("PreviewTime","Text","游戏日已改变，请重新预览。");
+        SetElement("PreviewResult","Text","已清除上个游戏日的回执和确认。请按当前游戏日核对任务。");
+        return true;
+    }
+
+    static bool PageReviewCurrent(string id)=>PageReviews.Read(id) is {} stamp &&
+        stamp.Revision==QueueRevision && stamp.SameDay(DateTimeOffset.UtcNow);
+
     static void PageUnloaded(object sender,EventArgs _)
     {
         if (!ReferenceEquals(sender,hostPage)) return;
@@ -203,7 +218,7 @@ internal static partial class Cli
 
     static void ConfirmRemainingChanged(object? sender,EventArgs _) =>
         SetElement("StartRemaining","IsEnabled",reviewedTail?.Source==previewRun &&
-            PageReviews.Read(reviewedTailId)?.Revision==QueueRevision &&
+            PageReviewCurrent(reviewedTailId) &&
             sender!=null && Property(sender,"IsChecked") is true && !startingReviewed && !SettingUp && !inspecting);
 
     static void AccessChanged(object? sender,EventArgs _)
@@ -319,7 +334,7 @@ internal static partial class Cli
         Property(Element("ConfirmProtected"),"IsChecked") is true &&
         Property(Element("PreviewProtected"),"IsChecked") is true &&
         SelectedScope()==Str(reviewedProtected,"scope") && SelectionMatches(reviewedProtected) &&
-        PageReviews.Read(Str(reviewedProtected,"plan_id"))?.Revision==QueueRevision;
+        PageReviewCurrent(Str(reviewedProtected,"plan_id"));
 
     static void ConfirmProtectedChanged(object? sender,EventArgs _) =>
         SetElement("StartProtected","IsEnabled",CanStartProtected());
@@ -334,6 +349,7 @@ internal static partial class Cli
     static async Task StartReviewed(bool protect)
     {
         if (startingReviewed || (protect ? reviewedProtected==null : reviewedTail==null)) return;
+        if (ExpireDayPreview(DateTimeOffset.UtcNow)) return;
         var selected=protect ? (CanStartProtected() ? reviewedProtected : null) :
             reviewedTail!.Take(previewRun,Property(Element("ConfirmRemaining"),"IsChecked") is true);
         if (selected!=null)
@@ -369,6 +385,7 @@ internal static partial class Cli
             {
                 string message=Str(result,"code")=="PLAN_EXPIRED" ? "预览已失效，请先核对当前任务。" :
                     Str(result,"message",Str(result,"error","未确认提交结果，请先核对当前任务。"));
+                if (Str(result,"reason")=="game_day_changed") SetElement("PreviewResult","Text","");
                 SetElement("PreviewTime","Text",message);
             }
         }
@@ -407,6 +424,12 @@ internal static partial class Cli
                 if (local) PageReviews.Take(Str(result["start_request"],"plan_id"));
                 return;
             }
+            previewDates=GameClock.PreviewWindow(result["review"] as Obj);
+            if (ExpireDayPreview(DateTimeOffset.UtcNow))
+            {
+                if (local) PageReviews.Take(Str(result["start_request"],"plan_id"));
+                return;
+            }
             string text=result["review"] is Obj ? ReviewText(result,true) :
                 Str(result,"message",Str(result,"error","本次无法读取任务，请在 MAA 中检查配置。"));
             SetElement("PreviewResult","Text",text);
@@ -433,7 +456,7 @@ internal static partial class Cli
                     ? "沿用上次任务设置，已开启保护仓库。" : "沿用上次任务设置，未开启保护仓库。");
                 bool identified=review["items"] is Arr rows && rows.All(row=>IsPrintable(Str(row,"profile")));
                 string tailId=Str(result["start_request"],"plan_id");
-                if (identified && PageReviews.Read(tailId)?.Revision==QueueRevision &&
+                if (identified && PageReviewCurrent(tailId) &&
                     remainingFrom==previewRun && !SettingUp && !inspecting && !Gui.HasNativeTask &&
                     Property(hostPage!,"IsVisible") is true && RemainingReview.FromPlan(result,remainingFrom) is {} pending)
                 {

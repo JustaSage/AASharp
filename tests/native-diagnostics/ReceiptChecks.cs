@@ -173,6 +173,43 @@ internal static partial class Cli
             !Json(mixed).Contains(keyA) && bytes.SequenceEqual(File.ReadAllBytes(TimerFile)),"continuation uses its own timer interval");
         File.Delete(TimerFile);
         Console.WriteLine("Profile review: same snapshot, distinct game days, local compatibility, missing detail and continuation OK");
+        var span=GameClock.PreviewWindow(mixed)!;
+        Check(span.Start==opening.AddHours(-1) && span.End==opening && span.Contains(compareAt) &&
+            !span.Contains(span.Start.AddTicks(-1)) && !span.Contains(opening) &&
+            !Flag(mixed["game_day"],"reset_during_review"),"intersection of mixed client dates");
+        var near=new Obj { ["items"]=new Arr(PlanRow("A","Official"),PlanRow("B","YoStarKR")) };
+        AttachReceiptReview(history,near,true,opening.AddMinutes(-15),localZone);
+        Check(Flag(near["game_day"],"reset_during_review") && Str(near["game_day"],"next_reset_at")=="2027-01-01T04:00:00.000+08:00" &&
+            ReviewText(new Obj {["ok"]=true,["scope"]="profiles",["review"]=near},true).Contains("临近刷新"),
+            "warn when the first reset falls in the preview lifetime");
+        var cache=new ReviewWindow<ReviewedPlan>(ReviewLifetime,3);
+        var stamp=new ReviewedPlan("","selection","target","",0);
+        Check(stamp.SameDay(DateTimeOffset.UnixEpoch) && GameClock.PreviewWindow(new Obj())==null,
+            "no game-day expiry for a preview without receipt comparisons");
+        var realNow=DateTimeOffset.UtcNow;
+        foreach (var stale in new[] {
+            new ServiceDay.Interval(realNow.AddHours(-2),realNow.AddHours(-1)),
+            new ServiceDay.Interval(realNow.AddHours(1),realNow.AddHours(2)) })
+        {
+            var oldStamp=stamp with {Dates=stale};
+            var ticket=cache.Add(oldStamp);
+            var request=new Obj {["plan_id"]=ticket};
+            var submitted=new Obj {["plan_submission"]=SubmissionMark(ticket),["id"]="submitted",["state"]="completed"};
+            Check(Str(MatchReview(submitted,request,ticket,cache,out _),"code")=="PLAN_SUBMITTED",
+                "known prior submission must win over expiry");
+            var changed=MatchReview(new Obj(),request,ticket,cache,out _);
+            Check(Str(changed,"code")=="PLAN_CHANGED" && Str(changed,"reason")=="game_day_changed" &&
+                Str(changed,"next_action")=="preview_again" && cache.Read(ticket)==null &&
+                HumanFailure("start",changed!).Contains("game day"),"stale clock consumes ticket before validation");
+            var otherTicket=cache.Add(oldStamp);
+            Check(Str(ConsumeReview(otherTicket,cache,oldStamp),"reason")=="game_day_changed" &&
+                Str(ConsumeReview(otherTicket,cache,oldStamp),"code")=="PLAN_EXPIRED",
+                "expiry during validation prevents the final write and is one-shot");
+        }
+        var inDate=stamp with {Dates=new(realNow.AddHours(-1),realNow.AddHours(1))};
+        var freshTicket=cache.Add(inDate);
+        Check(ConsumeReview(freshTicket,cache,inDate)==null && cache.Read(freshTicket)==null,"active date accepts exactly once");
+        Console.WriteLine("Day change: mixed-client expiry, clock rollback, duplicate precedence, commit-time validation OK");
         var previous=second;
         for (int i=3;i<134;i++)
         {

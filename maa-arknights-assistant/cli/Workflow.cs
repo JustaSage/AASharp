@@ -143,8 +143,7 @@ internal static partial class Cli
         {
             if (stamp.Roster!="") job["roster_pin"]=stamp.Roster;
             job["plan_submission"]=SubmissionMark(planId);
-            if ((window==Reviews && !AllowMcp) || !ReferenceEquals(window.Take(planId),stamp)) return ExpiredPlan();
-            if (stamp.Revision!=QueueRevision) return InterveningRun();
+            if (ConsumeReview(planId,window,stamp) is Obj change) return change;
         }
         else if (p.ContainsKey("expected_accounts"))
             job["roster_pin"] = RosterPin(p["expected_accounts"], Str(gui, "client"));

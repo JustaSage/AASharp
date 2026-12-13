@@ -568,6 +568,12 @@ var repeatedHour=ServiceDay.At(earlier,TimeSpan.FromHours(-7),new TimeOnly(4,0))
 Check(repeatedHour.Contains(later) && repeatedHour.Contains(earlier));
 var yearEnd=ServiceDay.At(new DateTimeOffset(2027,1,1,0,0,0,TimeSpan.Zero),TimeSpan.Zero,new TimeOnly(4,0));
 Check(yearEnd.Date==new DateOnly(2026,12,31) && yearEnd.Next.Year==2027);
+var sharedDate=ServiceDay.CommonWindow([yearEnd, ServiceDay.At(yearEnd.Next.AddMinutes(-5),
+    TimeSpan.FromHours(1),new TimeOnly(4,0))]);
+Check(sharedDate!=null && sharedDate.Start==yearEnd.Next.AddHours(-1) && sharedDate.End==yearEnd.Next &&
+    sharedDate.Contains(sharedDate.Start) && !sharedDate.Contains(sharedDate.Start.AddTicks(-1)) &&
+    !sharedDate.Contains(sharedDate.End) && sharedDate.Contains(sharedDate.End.AddTicks(-1)));
+Check(ServiceDay.CommonWindow([])==null && ServiceDay.CommonWindow([beforeReset,afterReset])==null);
 // The scheduler and manual runs can both issue record 7. One bad snapshot
 // must neither double count the good source nor pick a winner for record 8.
 (string Source,int Number,string Result)[] observations=[

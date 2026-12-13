@@ -422,6 +422,14 @@
 - **复用**　[PlanPreview.cs](maa-arknights-assistant/cli/PlanPreview.cs) 与 [ReviewText.cs](maa-arknights-assistant/cli/ReviewText.cs) 采用 CC0，依赖 AA# 里的计划结构。可单独取用 CC0 的 `ReceiptBook.Compare` 和 `ServiceDay.At`。合并程序仍为 AGPL。
 - **下一步**　防止在服务器换日后使用上一游戏日的预览确认新任务。
 
+### 第 53 轮 · 避免换日后沿用旧确认
+
+- **问题**　03:59 预览的同类任务到了 04:00 可能属于上一游戏日。多服轮换还会先后经过不同的刷新点，原本只检查 15 分钟有效期和设置变化。
+- **改进**　[预览确认](maa-arknights-assistant/references/tasks.md#按确认过的计划启动)取所选配置当前游戏日的交集。提前提示即将刷新，跨界后清除旧回执与确认。收到提交时和写入工作流前分别复核。只影响带游戏日对照、尚未提交的预览。已登记提交优先返回原任务，已启动队列继续运行。
+- **验证**　模拟混服的最早刷新、回拨至前一天、临界时刻、提交复核中换日、重复提交和重新确认。WPF 在刷新前最后一刻保留按钮，到点清除编号、接续操作和勾选。测试没有更改 Windows 时间或运行游戏。
+- **复用**　[ServiceDay.CommonWindow](maa-arknights-assistant/cli/ServiceDay.cs) 以 CC0 导出，用于多个固定偏移服务，空集合和无交集返回空值。合并程序沿用 AGPL。
+- **下一步**　核对原生定时的开始时刻与服务器刷新窗口，提前说明可能中断的队列。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

@@ -39,8 +39,20 @@ internal static partial class Cli
         game["as_of"]=TimeZoneInfo.ConvertTime(now,zone).ToString(LocalInstant,CultureInfo.InvariantCulture);
         game["unavailable_profiles"]=items.Count(i=>GameClock.OffsetHours(Str(i,"client"))==null);
         Compare(items,today,null);
+        var days=new List<ServiceDay>();
         foreach (var group in items.GroupBy(i=>Str(i,"client")))
-            if (GameClock.For(group.Key,now) is {} clock) Compare(group,game,clock);
+        {
+            if (GameClock.For(group.Key,now) is not {} clock) continue;
+            days.Add(clock.Day);
+            Compare(group,game,clock);
+        }
+        if (ServiceDay.CommonWindow(days) is {} span)
+        {
+            string Local(DateTimeOffset at)=>TimeZoneInfo.ConvertTime(at,zone).ToString(LocalInstant,CultureInfo.InvariantCulture);
+            game["latest_reset_at"]=Local(span.Start);
+            game["next_reset_at"]=Local(span.End);
+            game["reset_during_review"]=span.End-now<=ReviewLifetime;
+        }
         review["today"]=today;
         review["game_day"]=game;
 

@@ -64,7 +64,7 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 
 开发版 preview.10 可从「AA# → 运行预览」或 `aa# plan --profiles` 检查所有官方配置。加上 `--protect` 比较保护仓库后的任务变化。助手用 `maa_plan` 获取同一份[逐项预览](maa-arknights-assistant/references/tasks.md#运行预览)。预览不扫描账号、不保存设置，也不会启动任务。在「MAA 定时执行」点[未来 24 小时](maa-arknights-assistant/references/manual/06-schedule.md#未来-24-小时)，可核对各时段的队列、消耗和配置冲突。遇到[本地时钟回拨或跳时](maa-arknights-assistant/references/manual/06-schedule.md#调时或唤醒后怎样看下一次)，页面会提示哪次开始或切换配置可能被跳过。
 
-**再跑一次，会不会重复？** 预览官方配置时，AA# 会逐份检查[游戏刷新后完成过的同类任务](maa-arknights-assistant/references/tasks.md#今天有同类任务吗)，标明 AA# 和 MAA 定时各自的回执。不同服分别换日，昨晚完成的任务在凌晨仍能看到。配置可能换过账号，作战也可能换了关卡，是否继续由你决定。
+**再跑一次，会不会重复？** 预览官方配置时，AA# 会逐份检查[游戏刷新后完成过的同类任务](maa-arknights-assistant/references/tasks.md#今天有同类任务吗)，标明 AA# 和 MAA 定时各自的回执。不同服分别换日，昨晚完成的任务在凌晨仍能看到。确认前若有配置换日，请按新回执重新预览。已经启动的任务会继续。配置可能换过账号，作战也可能换了关卡，是否继续由你决定。
 
 想从桌面跑两份配置，进入「AA# → 运行预览 → [按顺序选配置](maa-arknights-assistant/references/tasks.md#按顺序选配置)」。先勾「晚班」再勾「早班」，上方就会显示「晚班 → 早班」。勾选[保护仓库](maa-arknights-assistant/references/tasks.md#保护仓库)，点「查看预览」，核对账号范围、任务和理智消耗，再确认运行。也可直接选择当前账号或全部已登录账号。**MAA 主页与定时任务仍用原设置。**
 

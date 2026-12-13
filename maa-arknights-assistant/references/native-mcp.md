@@ -19,6 +19,8 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 
 多配置预览优先看 [`review.game_day` 与各项 `game_day.sources`](tasks.md#今天有同类任务吗)，每份按各自参考服对照。`review.today` 和各项 `today` 保留本机日历日口径，两个范围不可相加。参考服缺失时标明已知范围，勿借用另一配置的时区或据此删改任务。
 
+当 `review.game_day.reset_during_review=true` 时提醒玩家，`next_reset_at` 是所选配置中最早的下次刷新时刻。到点重新预览，之前的 `plan_id` 不能用于新游戏日。`PLAN_CHANGED` 且 `reason=game_day_changed` 时复查回执并重新确认。原请求若已提交，以 `PLAN_SUBMITTED` 返回的记录为准，不重试。
+
 开发版 preview.10 的 `maa_start` 要求提供本次预览的编号。确认后直接把 `maa_plan` 返回的 `start_request` 作为参数，另加本次明确获准的 `allow`。两次调用可以来自不同客户端，需连接同一 MAA 宿主。缺少编号、设置变化、重复提交及回执不明的处理见[按确认过的计划启动](tasks.md#按确认过的计划启动)。
 
 ## 接入自检

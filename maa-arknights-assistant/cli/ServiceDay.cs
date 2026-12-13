@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: CC0-1.0
 using System;
+using System.Collections.Generic;
 
 namespace AASharp;
 
@@ -31,4 +32,28 @@ public sealed class ServiceDay
     /// <summary>Includes the opening instant, excludes the next reset.
     /// For history, also check that the observation is not in the future.</summary>
     public bool Contains(DateTimeOffset instant) => Start<=instant && instant<Next;
+
+    /// <summary>Time during which every input service is still on its observed date.</summary>
+    public sealed record Interval(DateTimeOffset Start,DateTimeOffset End)
+    {
+        public bool Contains(DateTimeOffset instant) => Start<=instant && instant<End;
+    }
+
+    /// <summary>Intersect daily intervals from different clocks. An empty
+    /// input or disjoint intervals have no common window.</summary>
+    public static Interval? CommonWindow(IEnumerable<ServiceDay> days)
+    {
+        ArgumentNullException.ThrowIfNull(days);
+        using var rows=days.GetEnumerator();
+        if (!rows.MoveNext()) return null;
+        var start=rows.Current.Start;
+        var end=rows.Current.Next;
+        while (rows.MoveNext())
+        {
+            if (rows.Current.Start>start) start=rows.Current.Start;
+            if (rows.Current.Next<end) end=rows.Current.Next;
+            if (start>=end) return null;
+        }
+        return new(start,end);
+    }
 }

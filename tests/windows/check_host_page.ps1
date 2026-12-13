@@ -325,6 +325,27 @@ if ($FixtureBridge) {
             $confirm.IsChecked = $choice
             if ($button.IsEnabled -ne $choice) { throw 'Confirmation and button disagree.' }
         }
+        $spanField=$cli.GetField('previewDates',$flags)
+        $expire=$cli.GetMethod('ExpireDayPreview',$flags)
+        $span=[Activator]::CreateInstance($spanField.FieldType,[object[]]@($nextDay.AddHours(-1),$nextDay))
+        $spanField.SetValue($null,$span)
+        (Get-PageControl PreviewResult).Text='Old receipt'
+        if ($expire.Invoke($null,@($nextDay.AddTicks(-1))) -or !$button.IsEnabled) {
+            throw 'The last tick of the old game day must remain usable.'
+        }
+        if (!$expire.Invoke($null,@($nextDay)) -or $button.IsEnabled -or $confirm.IsChecked -or $cache.Read($prior) -or
+            (Get-PageControl PreviewResult).Text.Contains('Old receipt') -or
+            !(Get-PageControl PreviewTime).Text.Contains('游戏日已改变') -or $null -ne $pending.Take('test',$true)) {
+            throw 'A confirmation, submission ID or stale receipt survived a game day change.'
+        }
+        if ($expire.Invoke($null,@($nextDay.AddMilliseconds(-1)))) { throw 'The old review came back after a clock rollback.' }
+        Write-Output 'Changing game day removed the receipt, confirmation, cached ID and pending continuation.'
+        $pending = $reviewType.GetMethod('FromPlan').Invoke($null,[object[]]@($model,'test'))
+        $cli.GetField('reviewedTail',$flags).SetValue($null,$pending)
+        $prior = $cache.Add($stamp)
+        $cli.GetField('reviewedTailId',$flags).SetValue($null,$prior)
+        $confirm.IsChecked=$true
+        if (!$button.IsEnabled) { throw 'Unable to confirm a new preview after a reset.' }
         $event = $view.GetType().GetEvent('Unloaded')
         $handler = [Delegate]::CreateDelegate($event.EventHandlerType,$cli.GetMethod('PageUnloaded',$flags))
         $event.AddEventHandler($view,$handler)

@@ -11,10 +11,13 @@ internal static partial class Cli
     sealed record ReviewedPlan(string LastRun,string Selection,string Target,string Roster,int Expected)
     {
         public long Revision { get; init; }=QueueRevision;
+        public ServiceDay.Interval? Dates { get; init; }
+        public bool SameDay(DateTimeOffset now)=>Dates?.Contains(now)??true;
     }
-    static readonly ReviewWindow<ReviewedPlan> Reviews = new(TimeSpan.FromMinutes(15),64);
+    static readonly TimeSpan ReviewLifetime=TimeSpan.FromMinutes(15);
+    static readonly ReviewWindow<ReviewedPlan> Reviews = new(ReviewLifetime,64);
     // The local page and remote clients cannot consume one another's previews.
-    static readonly ReviewWindow<ReviewedPlan> PageReviews = new(TimeSpan.FromMinutes(15),1);
+    static readonly ReviewWindow<ReviewedPlan> PageReviews = new(ReviewLifetime,1);
     sealed record ReviewContext(string LastRun,ReviewWindow<ReviewedPlan> Window)
     {
         public long Revision { get; }=QueueRevision;
@@ -47,7 +50,9 @@ internal static partial class Cli
         var fields=StartFields(request);
         var expected=request["expected_accounts"] as Arr;
         var stamp=new ReviewedPlan(before.LastRun,Pin(CanonicalPlan(fields)!),PlanTarget(gui,result,pins),
-            expected==null ? "" : RosterPin(expected,Str(gui,"client")),expected?.Count ?? 0) { Revision=before.Revision };
+            expected==null ? "" : RosterPin(expected,Str(gui,"client")),expected?.Count ?? 0)
+            { Revision=before.Revision, Dates=GameClock.PreviewWindow(review) };
+        if (!stamp.SameDay(DateTimeOffset.UtcNow)) return GameDayChanged();
         fields["plan_id"]=before.Window.Add(stamp);
         result["start_request"]=fields;
         return result;
@@ -121,6 +126,14 @@ internal static partial class Cli
     static Obj InterveningRun() => Problem("PLAN_CHANGED",
         "预览后 MAA 已开始过其他任务。请核对执行结果并重新预览，未重复提交。","plan","check_run");
 
+    static Obj GameDayChanged()
+    {
+        var problem=Problem("PLAN_CHANGED","所选配置的游戏日已改变。请重新预览并核对回执，未提交任务。",
+            "plan","preview_again");
+        problem["reason"]="game_day_changed";
+        return problem;
+    }
+
     static Obj ChangedPlan(string id,ReviewWindow<ReviewedPlan> window)
     {
         window.Take(id);
@@ -129,6 +142,15 @@ internal static partial class Cli
     }
 
     static string SubmissionMark(string id) => Pin(JsonValue.Create(id)!);
+
+    // Commit-time recheck. Reading profile settings and update state can take
+    // long enough for a new day to begin after the initial MatchReview.
+    static Obj? ConsumeReview(string id,ReviewWindow<ReviewedPlan> window,ReviewedPlan stamp)
+    {
+        if ((window==Reviews && !AllowMcp) || !ReferenceEquals(window.Take(id),stamp)) return ExpiredPlan();
+        if (stamp.Revision!=QueueRevision) return InterveningRun();
+        return stamp.SameDay(DateTimeOffset.UtcNow) ? null : GameDayChanged();
+    }
 
     static Obj? MatchReview(Obj job,Obj input,string id,ReviewWindow<ReviewedPlan> window,out ReviewedPlan? stamp)
     {
@@ -147,6 +169,11 @@ internal static partial class Cli
         {
             window.Take(id);
             return InterveningRun();
+        }
+        if (!stamp.SameDay(DateTimeOffset.UtcNow))
+        {
+            window.Take(id);
+            return GameDayChanged();
         }
         if (stamp.LastRun!=Str(job,"id")) return ChangedPlan(id,window);
         if (stamp.Selection!=Pin(CanonicalPlan(StartFields(input))!))

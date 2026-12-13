@@ -158,6 +158,7 @@ internal static partial class Cli
             "GAME_CLOCK_REQUIRED"=>"Choose a reference clock. Run aa# status --game-day followed by Official, Bilibili, txwy, YoStarEN, YoStarJP or YoStarKR.",
             "DESKTOP_REQUIRED"=>"Open AA# from the Start menu.",
             "PLAN_REQUIRED" or "PLAN_ARGUMENTS"=>"Preview the task with maa_plan and use its start_request.",
+            "PLAN_CHANGED" when Str(r,"reason")=="game_day_changed"=>"A selected profile changed game days. Check the new receipts with aa# plan --profiles before starting.",
             "PLAN_CHANGED"=>"The tasks, account settings or device changed. Review them again before starting.",
             "PLAN_SUBMITTED"=>"This plan was already submitted. Run aa# status to check the original task.",
             "PLAN_EXPIRED"=>"This preview expired. Check aa# status before requesting a new one.",

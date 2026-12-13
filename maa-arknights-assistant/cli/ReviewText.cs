@@ -89,6 +89,12 @@ internal static partial class Cli
             shareClock=clocks.Length>0 && clocks.Length==items.Count &&
                 clocks.All(c=>Str(c,"reference_client")==Str(clocks[0],"reference_client"));
             if (shareClock) lines.Add(GameDayCaption(clocks[0],zh));
+            if (Flag(game,"reset_during_review") && GameClock.PreviewWindow(summary) is {} period)
+            {
+                string at=period.End.ToString("MM-dd HH:mm zzz",CultureInfo.InvariantCulture);
+                lines.Add(zh?$"临近刷新。本机 {at} 起请重新预览。":
+                    $"Reset soon. Preview again from {at} local time.");
+            }
             int matches=Int(game,"matching_profiles");
             if (matches>0) lines.Add(zh ?
                 $"刷新后有 {matches} 份同名配置完成过同类任务。请核对账号和服务器，计划保持不变。" :

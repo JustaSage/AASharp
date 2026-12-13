@@ -17,6 +17,15 @@ internal static partial class Cli
         internal static GameClock? For(string client,DateTimeOffset now)=>
             OffsetHours(client) is int hours ? new(client,ServiceDay.At(now,TimeSpan.FromHours(hours),new TimeOnly(4,0))) : null;
 
+        // Called only on a preview built by this process. Never read either
+        // boundary from a caller's start request or an archived workflow.
+        internal static ServiceDay.Interval? PreviewWindow(Obj? review)
+        {
+            if (review?["game_day"] is not Obj summary || summary["next_reset_at"]==null) return null;
+            DateTimeOffset Read(string field)=>DateTimeOffset.ParseExact(Str(summary,field),LocalInstant,CultureInfo.InvariantCulture);
+            return new(Read("latest_reset_at"),Read("next_reset_at"));
+        }
+
         internal Obj Describe(TimeZoneInfo zone)
         {
             string Local(DateTimeOffset at)=>TimeZoneInfo.ConvertTime(at,zone).ToString(LocalInstant,CultureInfo.InvariantCulture);

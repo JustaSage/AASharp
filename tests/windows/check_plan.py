@@ -152,6 +152,10 @@ class PlanBox(Mailbox):
         assert review["game_day"]["matching_profiles"]==0 and not review["game_day"]["unavailable_profiles"]
         assert all(item["game_day"]["reference_client"]=="Official" and not item["game_day"]["sources"]
                    for item in review["items"])
+        assert review["game_day"]["next_reset_at"]==review["items"][0]["game_day"]["next_reset_at"]
+        assert review["game_day"]["latest_reset_at"]==review["items"][0]["game_day"]["since"]
+        stamp,reset=(datetime.fromisoformat(review["game_day"][key]) for key in ("as_of","next_reset_at"))
+        assert review["game_day"]["reset_during_review"]==(reset-stamp<=timedelta(minutes=15))
         assert [item["profile"] for item in review["items"]] == PROFILES
         assert review["items"][0]["combat"][0]["uneven_series"]
         assert review["items"][0]["tasks"] == ["StartUp", "Award", "Fight"]
