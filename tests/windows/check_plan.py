@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: CC0-1.0
 """Run the real Windows planner against synthetic profile snapshots only."""
+import hashlib
 import json
 from datetime import datetime, timedelta
 import os
@@ -417,8 +418,58 @@ class PlanBox(Mailbox):
         assert plan["review"]["items"][0]["tasks"] == ["StartUp","Award","Mall"]
         assert self.clickable(plan,clean["id"]) == plan["remaining_request"]
         assert self.clickable(plan,stopped["id"]) is None
+        self.timer_history_cases(clean["id"],plan["remaining_request"])
         print("Confirmed profile prefix, fresh approval, stale/partial rejection and protected tail passed.")
         return clean["id"]
+
+    def timer_history_cases(self, source, selection):
+        # Only the observed native queue file is evidence. A nearby log entry,
+        # a prior timer or a different profile cannot complete this AA# batch.
+        path = self.root / "timer-history-v1.json"
+        checkpoint = self.root / "workflow.json"
+        saved = checkpoint.read_bytes()
+        original = json.loads(saved)
+        edge = round(original["updated"] * 1000)
+        assert not path.exists()
+        def record(serial, name, start, end, result="completed", tasks=("Award",)):
+            return dict(Id=f"{serial:032x}", ProfileKey=hashlib.sha256(name.encode()).hexdigest(),
+                        Start=edge+start, End=edge+end if end is not None else None, Result=result, Tasks=tasks)
+        def check(data, expected):
+            path.write_text(json.dumps(data),encoding="utf-8")
+            self.reads.clear()
+            plan = self.preview({"remaining_from":source})
+            assert self.reads == ["status","profiles"] and plan["remaining_request"] == selection
+            assert plan["review"]["timer_history"]["state"] == expected, plan["review"]["timer_history"]
+            assert not plan["missing_allow"] and self.clickable(plan,source) == selection
+            assert all(key not in json.dumps(plan) for key in ("ProfileKey","secret-task","private path"))
+            return plan["review"]["items"][0].get("timer_activity")
+        try:
+            # The new observations follow the terminal workflow receipt.
+            assert time.time()*1000 >= edge+6
+            ignored = [record(1, PROFILES[0],1,2), record(2,PROFILES[1],-9,-1),
+                       record(3,PROFILES[1],5,1), record(4,PROFILES[1],1,2,tasks=["secret-task"]),
+                       record(5,PROFILES[1],86400000,86400001)]
+            assert check(dict(schema=1,runs=ignored),"no_match") is None
+            overlap = record(6,PROFILES[1],-1,1)
+            matched = record(7,PROFILES[1],2,4,tasks=["Award","Fight"])
+            activity = check(dict(schema=1,runs=ignored+[overlap]),"review")
+            assert activity["timing"]=="overlap" and activity["count"]==1
+            activity = check(dict(schema=1,runs=ignored+[overlap,matched,matched]),"review")
+            assert activity["timing"]=="after" and activity["state"]=="completed" and activity["count"]==2
+            assert activity["matching_tasks"]==["Award"] and "ended_at" in activity
+            assert "Task types also completed by timers" in self.command("plan","--remaining")
+            unclosed = record(8,PROFILES[1],6,None,"running",())
+            activity = check(dict(schema=1,runs=[unclosed]),"review")
+            assert activity["state"]=="unverified" and not activity["matching_tasks"] and "ended_at" not in activity
+            assert check(dict(schema=99,runs=[]),"unavailable") is None
+            assert saved==checkpoint.read_bytes()
+            changed = dict(original,updated=original["created"]-10)
+            checkpoint.write_text(json.dumps(changed),encoding="utf-8")
+            assert check(dict(schema=1,runs=[matched]),"unknown_time") is None
+        finally:
+            checkpoint.write_bytes(saved)
+            path.unlink(missing_ok=True)
+        print("Native timers since interruption annotated only the selected profile without changing the request.")
 
     def clickable(self, plan, source):
         proc = subprocess.run([str(self.exe), "--test-review", source], input=json.dumps(plan),

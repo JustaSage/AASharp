@@ -122,6 +122,14 @@ Check(RunTimeline.Project(boundary,null,[boundary],afterMidnight,east)==null);
 Check(RunTimeline.Project(boundary,afterMidnight,[afterMidnight,boundary],afterMidnight,east)==null);
 Check(RunTimeline.Project(boundary,afterMidnight,[beforeMidnight],afterMidnight,east)==null);
 Check(RunTimeline.Project(boundary,afterMidnight,[],boundary,east)==null);
+Check(RunTimeline.CompareActivity(null,boundary,afterMidnight,afterMidnight)==RunTimeline.Timing.Unknown);
+Check(RunTimeline.CompareActivity(boundary,beforeMidnight,null,afterMidnight)==RunTimeline.Timing.Unknown);
+Check(RunTimeline.CompareActivity(boundary,beforeMidnight,beforeMidnight,afterMidnight)==RunTimeline.Timing.Before);
+Check(RunTimeline.CompareActivity(boundary,beforeMidnight,boundary,afterMidnight)==RunTimeline.Timing.Overlap);
+Check(RunTimeline.CompareActivity(boundary,boundary,null,afterMidnight)==RunTimeline.Timing.Overlap);
+Check(RunTimeline.CompareActivity(boundary,afterMidnight,null,afterMidnight)==RunTimeline.Timing.After);
+Check(RunTimeline.CompareActivity(boundary,afterMidnight,boundary,afterMidnight)==RunTimeline.Timing.Unknown);
+Check(RunTimeline.CompareActivity(boundary,afterMidnight,null,boundary)==RunTimeline.Timing.Unknown);
 // Synthetic fall-back. 01:15 can occur after 01:45 without the clock evidence being contradictory.
 var atTwo=new DateTime(1,1,1,2,0,0);
 var rule=TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(new(2026,1,1),new(2026,12,31),TimeSpan.FromHours(1),
@@ -142,6 +150,8 @@ Check(skipped[1].ActiveAtStart=="A" && skipped[1].CompetingStart==null && skippe
 var jump=DailyTimeline.Project([new(1,new(2,0),"B"),new(2,new(3,5))],spring,"A",2,null,seasonal);
 Check(jump[0].StartClock==DailyTimeline.ClockState.Missing && jump[1].ActiveAtStart=="B");
 var afterFallback=TimeZoneInfo.ConvertTime(later,seasonal).DateTime;
+// 01:15 after the fall transition follows 01:45 before it in real time.
+Check(RunTimeline.CompareActivity(earlier,TimeZoneInfo.ConvertTime(later,seasonal),null,later)==RunTimeline.Timing.After);
 var repeated=DailyTimeline.Project([new(1,new(1,35))],afterFallback,"A",2,null,seasonal);
 Check(repeated.Count==1 && repeated[0].StartClock==DailyTimeline.ClockState.Ambiguous);
 var held=DailyTimeline.Project([new(1,new(1,45),"B"),new(2,new(1,46),"C")],

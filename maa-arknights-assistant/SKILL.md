@@ -59,3 +59,4 @@ if ($hash -ne $app.sha256) { throw 'Invalid AA# installation' }
 - 查今天是否完成时，先核对 `workflow.progress.timeline` 和各项的 `confirmed_at`。日期按 Windows 本地日历计算。AA# 的上次结果不能证明 MAA 定时已执行，缺少回执时间就说明日期未知。
 - 汇报时按 `maa_status.workflow.progress.items` 分账号或配置说明结果。`progress.state=unverified` 时先核对，不报完成。`completed_tasks` 只列核对过的任务类型。缺少明细时只报告队列状态，不要拿计划、当前勾选或次数上限补全结果。作战次数、掉落和实际消耗需单独证据。
 - 中断后看 `maa_status.workflow.progress`。`check` 表示本号可能已经执行，不要整批重跑。仅当 `can_preview_remaining=true` 时，单独用 `remaining_from` 传本次工作流 ID 给 `maa_plan`。逐项说明剩余配置和消耗，玩家确认后才可把预览的 `start_request` 交给 `maa_start`。资源授权须重新取得。
+- 接续预览中 `review.timer_history.state=review` 时，按 `items[].timer_activity` 提醒同名配置有原生定时记录，先核对是否仍需执行。`matching_tasks` 仅表示任务类型重合，不能推断同一游戏号、同一关卡或相同消耗。没有记录也不要据此判断没有跑过。

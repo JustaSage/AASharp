@@ -358,6 +358,23 @@ def check(dotnet, mock, hook, exe, root):
             request = plan["remaining_request"]
             assert request == dict(scope="profiles", profiles=["test"], preserve_inventory=True, remaining_from=batch)
             assert len(runs()) == 7 and not mcp.call("start", remaining_from=batch)["ok"]
+            assert plan["review"]["timer_history"]["state"] == "no_match"
+            # The new host actually observes a native timer, independently
+            # of the AA# rotation. It must invalidate the old review and be
+            # visible in the fresh preview without editing the AA# receipt.
+            native = timer_case("completed")["runs"][0]
+            assert native["profile"] == "test" and native["state"] == "completed"
+            assert mcp.call("start", **plan["start_request"])["code"] == "PLAN_CHANGED"
+            plan = mcp.call("plan", remaining_from=batch)
+            assert plan["remaining_request"] == request and len(runs()) == 7
+            assert plan["review"]["timer_history"]["state"] == "review"
+            activity = plan["review"]["items"][0]["timer_activity"]
+            assert activity["state"] == "completed" and activity["timing"] == "after"
+            assert activity["count"] == 1 and "Award" in activity["matching_tasks"]
+            assert activity["started_at"] == native["started_at"]
+            assert "ProfileKey" not in json.dumps(plan) and "never-export-this" not in json.dumps(plan)
+            assert current()["completed"] == [1] and current()["id"] == batch
+            print("A simulated native timer invalidated the old preview and appeared in the next one without changing the AA# receipt.")
             selected = plan["start_request"]
             assert selected == dict(request, plan_id=selected["plan_id"])
             key = submit(mcp, **selected)

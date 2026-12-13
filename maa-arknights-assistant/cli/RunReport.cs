@@ -116,10 +116,8 @@ internal static partial class Cli
         return day+" "+local.ToString(showOffset || TimeZoneInfo.Local.IsAmbiguousTime(local) ? "HH:mm zzz":"HH:mm",CultureInfo.InvariantCulture);
     }
 
-    static Obj WorkflowTimeline(Obj job,Arr? items)
+    static RunTimeline.Window? WorkflowTimes(Obj job,DateTimeOffset now,Dictionary<int,int>? last)
     {
-        var clock=new Obj { ["source"]="aa_workflow", ["state"]="inconsistent" };
-        if (!job.ContainsKey("created")) { clock["state"]="missing"; return clock; }
         static DateTimeOffset ReadTime(Obj row,string name)
         {
             double seconds=Num(row,name);
@@ -131,30 +129,37 @@ internal static partial class Cli
             var created=ReadTime(job,"created");
             DateTimeOffset? updated=job.ContainsKey("updated") ? ReadTime(job,"updated") : null;
             var times=new List<DateTimeOffset?>();
-            var last=new Dictionary<int,int>();
-            if (items!=null && job["receipts"] is Arr receipts)
+            if (last!=null && job["receipts"] is Arr receipts)
                 foreach (var row in receipts.OfType<Obj>())
                 {
                     last[Int(row,"index",1)]=times.Count;
                     times.Add(row.ContainsKey("confirmed_time") ? ReadTime(row,"confirmed_time") : null);
                 }
-            var range=RunTimeline.Project(created,updated,times,DateTimeOffset.UtcNow,TimeZoneInfo.Local);
-            if (range==null) return clock;
-            SetMoment(clock,"submitted",range.First);
-            if (range.Last is {} end)
-            {
-                SetMoment(clock,"updated",end);
-                clock["spans_dates"]=range.SpansDates;
-                clock["offset_changed"]=range.OffsetChanged;
-            }
-            clock["state"]="recorded";
-            if (items!=null)
-                foreach (var item in items.OfType<Obj>())
-                    if (Str(item,"state")=="completed" && last.TryGetValue(Int(item,"index"),out int receipt) &&
-                        range.Checkpoints[receipt] is {} confirmed) SetMoment(item,"confirmed",confirmed);
+            return RunTimeline.Project(created,updated,times,now,TimeZoneInfo.Local);
         }
         catch (Exception ex) when (ex is FormatException or ArgumentOutOfRangeException or OverflowException)
-        { /* Inconsistent timestamps never change queue verification or authorization. */ }
+        { return null; } // Never change queue verification or authorization because of timestamps.
+    }
+
+    static Obj WorkflowTimeline(Obj job,Arr? items)
+    {
+        var clock=new Obj { ["source"]="aa_workflow", ["state"]="inconsistent" };
+        if (!job.ContainsKey("created")) { clock["state"]="missing"; return clock; }
+        var last=new Dictionary<int,int>();
+        var range=WorkflowTimes(job,DateTimeOffset.UtcNow,items==null ? null : last);
+        if (range==null) return clock;
+        SetMoment(clock,"submitted",range.First);
+        if (range.Last is {} end)
+        {
+            SetMoment(clock,"updated",end);
+            clock["spans_dates"]=range.SpansDates;
+            clock["offset_changed"]=range.OffsetChanged;
+        }
+        clock["state"]="recorded";
+        if (items!=null)
+            foreach (var item in items.OfType<Obj>())
+                if (Str(item,"state")=="completed" && last.TryGetValue(Int(item,"index"),out int receipt) &&
+                    range.Checkpoints[receipt] is {} confirmed) SetMoment(item,"confirmed",confirmed);
         return clock;
     }
 

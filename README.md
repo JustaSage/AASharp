@@ -74,7 +74,7 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 
 开发版 preview.10 在 AA# 页的「当前任务」和 `aa# status` 里按账号或配置显示结果。例如「早班 · 已完成 · 唤醒、领奖、作战」「晚班 · 尚未开始」。[完成清单](maa-arknights-assistant/references/tasks.md#查看各账号的完成清单)来自 MAA 回执，之后改动勾选项不会改写记录。跨零点时会标明哪天提交、每个账号哪天收到完成回执。仅凭「作战已完成」无法知道刷了几次或消耗了多少理智。
 
-两份配置之间中断时，点「预览剩余配置」核对清单。无需额外资源授权时，勾选确认后可直接继续。也可以使用 `aa# plan --remaining` 或让助手[只继续剩余配置](maa-arknights-assistant/references/tasks.md#中断后只继续剩余配置)。
+两份配置之间中断时，点「预览剩余配置」或运行 `aa# plan --remaining`。如果中断期间 MAA 定时跑过同名配置，预览会标出记录中已完成的同类任务，同时提示下一次可能切换配置或启动的时刻。无需额外资源授权时，核对后可直接继续。也可以让助手[只继续剩余配置](maa-arknights-assistant/references/tasks.md#中断后只继续剩余配置)。
 
 支持本机 MCP 的助手可以通过 `maa_status` 查询进度，通过 `maa_wait_event` 补读告警。默认连续 10 分钟没有可识别进展时提醒一次，提醒不会自动停止任务。最近 512 条事件保存在本机。能否主动显示通知取决于助手的 MCP 支持。详见[任务参数与停止](maa-arknights-assistant/references/tasks.md)和[故障排查](maa-arknights-assistant/references/manual/05-troubleshooting.md)。
 

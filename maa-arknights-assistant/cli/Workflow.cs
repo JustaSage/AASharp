@@ -91,7 +91,7 @@ internal static partial class Cli
         string? previous=null;
         if (p.ContainsKey("remaining_from"))
         {
-            var (selection,error)=RemainingProfiles(gui,p,false,out inventory);
+            var (selection,error)=RemainingProfiles(gui,p,false,out inventory,out _);
             if (error!=null) return error;
             previous=Str(p,"remaining_from");
             p=selection!;

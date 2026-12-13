@@ -9,6 +9,20 @@ public static class RunTimeline
 {
     public readonly record struct Moment(DateTimeOffset Local, int DayOffset);
 
+    public enum Timing { Unknown, Before, Overlap, After }
+
+    /// <summary>Compare an observed interval to a recorded boundary. Equal
+    /// timestamps overlap. An open interval that started earlier has no known
+    /// end, so it cannot establish activity at or after the boundary.</summary>
+    public static Timing CompareActivity(DateTimeOffset? boundary,DateTimeOffset start,
+        DateTimeOffset? end,DateTimeOffset now)
+    {
+        if (boundary==null || boundary>now || start>now || end>now || end<start) return Timing.Unknown;
+        if (start>boundary) return Timing.After;
+        if (start==boundary || end>=boundary) return Timing.Overlap;
+        return end==null ? Timing.Unknown : Timing.Before;
+    }
+
     public sealed record Window(Moment First, Moment? Last, IReadOnlyList<Moment?> Checkpoints)
     {
         public bool SpansDates => Last is {} end && First.DayOffset != end.DayOffset;

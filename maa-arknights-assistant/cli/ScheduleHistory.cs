@@ -142,6 +142,14 @@ internal static partial class Cli
         return result;
     }
 
+    static string NativeTimerState(string result,bool zh) => result switch {
+        "completed"=>zh?"任务已完成":"tasks completed",
+        "failed"=>zh?"有任务失败":"task error",
+        "running"=>zh?"执行中":"running",
+        "stopped"=>zh?"已停止":"stopped",
+        _=>zh?"队列已启动，结果待核对":"queue started, outcome unverified"
+    };
+
     static string RecentTimersText(Obj recent,bool zh)
     {
         var lines=new List<string>{zh?"过去 24 小时 · MAA 原生定时":"Past 24 hours · native MAA timers"};
@@ -154,13 +162,7 @@ internal static partial class Cli
                 string end=MomentText(run,"ended",zh,offsets);
                 if (end!="" && end!=span) span+=" → "+end;
                 string profile=VisibleLabel(Str(run,"profile"));
-                string state=Str(run,"state") switch {
-                    "completed"=>zh?"任务已完成":"tasks completed",
-                    "failed"=>zh?"有任务失败":"task error",
-                    "running"=>zh?"执行中":"running",
-                    "stopped"=>zh?"已停止":"stopped",
-                    _=>zh?"队列已启动，结果待核对":"queue started, outcome unverified"
-                };
+                string state=NativeTimerState(Str(run,"state"),zh);
                 if (run?["tasks"] is Arr tasks)
                     state+=" · "+string.Join(zh?"、":", ",ReviewValues(tasks).Select(t=>ReviewLabel(t,zh)));
                 lines.Add(span+" · "+(profile==""?"":profile+" · ")+state);

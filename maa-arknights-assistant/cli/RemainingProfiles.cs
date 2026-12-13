@@ -17,11 +17,11 @@ internal static partial class Cli
     // prefixes ending between profiles can be skipped. A disk record cannot
     // grant permissions or select the new request on behalf of the caller.
     static (Obj? Request, Obj? Error) RemainingProfiles(Obj gui,Obj input,bool preview,
-        out Dictionary<string,Obj>? configs)
+        out Dictionary<string,Obj>? configs,out Obj job)
     {
         configs=null;
         string source=Str(input,"remaining_from");
-        var job=Current();
+        job=Current();
         if (!(preview && source=="latest") && (!RunId(source) || source!=Str(job,"id")))
             return (null, RemainingProblem("REMAINING_STALE"));
         if (preview && input.Count!=1) return (null, RemainingProblem("REMAINING_ARGUMENTS"));
@@ -59,12 +59,64 @@ internal static partial class Cli
 
     static Obj PreviewRemaining(Obj gui,Obj input,ReviewContext? before)
     {
-        var (request,error)=RemainingProfiles(gui,input,true,out var configs);
+        var (request,error)=RemainingProfiles(gui,input,true,out var configs,out var job);
         if (error!=null) return error;
         var selected=request!.DeepClone().AsObject();
         selected.Remove("remaining_from");
         var (result,pins)=ProfilePlan(gui,selected,inspect:true,inventory:configs);
         if (Flag(result,"ok")) result["remaining_request"]=request;
+        if (result["review"] is Obj review) AttachTimerHistory(job,review);
         return RememberPlan(before,gui,request,result,pins);
+    }
+
+    // "Not started" belongs to a single AA# workflow. A native timer may
+    // have used that profile independently. This is display-only evidence.
+    static void AttachTimerHistory(Obj job,Obj review)
+    {
+        var now=DateTimeOffset.UtcNow;
+        var history=new Obj { ["source"]="maa_native_timer",["state"]="unknown_time" };
+        review["timer_history"]=history;
+        if (WorkflowTimes(job,now,new())?.Last is not {} boundary) return;
+        SetMoment(history,"since",boundary);
+        var records=CheckedTimers(TimerObservations()).ToList();
+        bool limited=TimerSaveFailed || now-boundary.Local>TimeSpan.FromDays(1);
+        try { records.AddRange(PreviousTimers()); }
+        catch (Exception ex) when (DiagnosticReadError(ex)) { limited=true; }
+
+        var observed=RecentTimers(records,now).ToArray();
+        history["limited"]=limited || observed.Length>=32;
+        int matches=0;
+        foreach (var item in review["items"]!.AsArray().OfType<Obj>())
+        {
+            string name=Str(item,"profile");
+            if (name.Length==0) continue;
+            string key=DiagnosticHash(name);
+            var confirmed=new HashSet<string>(StringComparer.Ordinal);
+            Obj? activity=null;
+            int count=0;
+            foreach (var run in observed)
+            {
+                if (run.ProfileKey!=key) continue;
+                var start=DateTimeOffset.FromUnixTimeMilliseconds(run.Start);
+                DateTimeOffset? end=run.End is long ms ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : null;
+                var timing=RunTimeline.CompareActivity(boundary.Local,start,end,now);
+                if (timing is not (RunTimeline.Timing.After or RunTimeline.Timing.Overlap)) continue;
+                count++;
+                if (run.Result=="completed") confirmed.UnionWith(run.Tasks);
+                if (activity!=null) continue; // The most recent observed start represents this profile.
+                activity=new Obj {
+                    ["state"]=run.Result,["timing"]=timing==RunTimeline.Timing.After ? "after" : "overlap"
+                };
+                SetMoment(activity,"started",RunTimeline.At(start,now,TimeZoneInfo.Local));
+                if (end is {} finish) SetMoment(activity,"ended",RunTimeline.At(finish,now,TimeZoneInfo.Local));
+            }
+            if (activity==null) continue;
+            activity["count"]=count;
+            activity["matching_tasks"]=AccountStrings(ReviewValues(item["tasks"]).Where(confirmed.Contains).Distinct());
+            item["timer_activity"]=activity;
+            matches++;
+        }
+        history["matching_profiles"]=matches;
+        history["state"]=matches>0 ? "review" : limited && observed.Length==0 ? "unavailable" : "no_match";
     }
 }

@@ -190,6 +190,14 @@
 - **复用**　[DailyTimeline.cs](maa-arknights-assistant/cli/DailyTimeline.cs)中的 `PendingAction` 和示例按 CC0 提供。输入时段与当前配置即可获得下一个可能动作，无需安装 MAA。读取 MAA 快照的桥接层仍按 AGPL 提供。
 - **下一步**　核对定时接管与 AA# 中断回执的先后关系，防止一次旧的接续建议造成重复执行。
 
+### 第 24 轮 · 中断后还有谁执行过这份配置
+
+- **问题**　AA# 在两份配置之间停下后，MAA 原生定时可能独立运行第二份。原接续预览只显示 AA# 未开始，容易被理解成该配置没有执行过。
+- **改进**　[接续预览](maa-arknights-assistant/references/tasks.md#中断后只继续剩余配置)对照上次中断时刻、同名配置的原生队列和重合的已完成任务类型。独立显示证据，不更改 AA# 完成数、账号、接续范围或权限。
+- **验证**　[双号模拟](tests/windows/check_plan.py)复现旧预览漏报，检查跨中断时刻、重复记录、残缺记录、错误配置、未来时间与过期回执。[模拟宿主](tests/windows/check_maa_host.py)在中断后插入原生定时，检查旧确认失效、新预览提示，核对未重跑第一份配置。未使用真实游戏账号。
+- **复用**　[RunTimeline.CompareActivity](maa-arknights-assistant/cli/RunTimeline.cs) 和[独立测试](tests/standalone/Program.cs)为 CC0。只传入带时差的时间即可比较时段先后和交叠，不需要设备、账号或日志。MAA 专用观察入口保留上游许可。
+- **下一步**　核对从不同宿主读取同一回执时的字段和提示，特别是资料缺失与离线场景。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

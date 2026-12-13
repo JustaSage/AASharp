@@ -75,6 +75,14 @@ internal static partial class Cli
         var lines=new List<string> { (zh?"仅预览 · ":"Preview only · ")+head };
         if (plan["remaining_request"]!=null)
             lines.Add(zh?"仅包含上次尚未开始的配置，资源授权需重新确认。":"Only unstarted profiles. Previous approvals do not carry over.");
+        if (summary["timer_history"] is Obj history)
+        {
+            if (Str(history,"state")=="review")
+                lines.Add(zh?"中断时或之后有同名配置的原生定时记录。请核对实际账号和任务，避免重复执行。":
+                    "Native timer activity overlaps or follows the interruption. Check the account and tasks before repeating work.");
+            if (Flag(history,"limited") || Str(history,"state") is "unknown_time" or "unavailable")
+                lines.Add(zh?"中断后的定时记录可能不完整。":"Timer history since interruption may be incomplete.");
+        }
         if (Flag(summary,"busy")) lines.Add(zh?"当前有任务或准备工作，暂不能开始。":"Busy. Wait for the current operation to finish.");
         if (Flag(summary,"preserve_inventory")) lines.Add(zh?"保护仓库已开启。":"Inventory protection is on.");
         if (summary["native_timers"] is Obj timers)
@@ -119,6 +127,16 @@ internal static partial class Cli
             if (tasks.Length>0)
                 title+=string.Join(zh?" → ":" > ",tasks.Select(code=>ReviewLabel(code,zh)));
             lines.Add(title.TrimEnd());
+            if (item["timer_activity"] is Obj recent)
+            {
+                string when=MomentText(recent,"started",zh);
+                string state=NativeTimerState(Str(recent,"state"),zh);
+                lines.Add(zh?$"   同名配置有 {Int(recent,"count")} 条定时记录，最近一次 {when} · {state}":
+                    $"   Native timers for this profile · {Int(recent,"count")} observed · latest {when} · {state}");
+                var common=ReviewValues(recent["matching_tasks"]).ToArray();
+                if (common.Length>0)
+                    lines.Add((zh?"   已完成过的同类任务 · ":"   Task types also completed by timers · ")+Labels(common));
+            }
             foreach (var fight in item["combat"]!.AsArray().OfType<Obj>())
                 lines.Add("   "+CombatText(fight,zh));
             foreach (string code in ReviewValues(item["issues"]))
