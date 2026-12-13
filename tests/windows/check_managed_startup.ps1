@@ -7,6 +7,7 @@ param(
     [Parameter(Mandatory)][string] $MaaZip,
     [string] $PreviousFixture,
     [switch] $CheckResourceUpdate,
+    [switch] $CheckLabelExpiry,
     [string] $TestDir = (Join-Path ([IO.Path]::GetTempPath()) ('AA# WPF ' + [Guid]::NewGuid().ToString('N')))
 )
 $ErrorActionPreference = 'Stop'
@@ -215,12 +216,74 @@ function Open-FixtureTab([int] $hostId) {
     $setting = Find-FixtureControl $hostId HideAnnouncements
     if ($setting.GetCurrentPattern($toggle).Current.ToggleState -ne 'On') { throw 'Tab and dialog disagree.' }
 }
+function Assert-FixtureMcpPage([int] $ProcessId,[bool] $Enabled) {
+    $button = Find-FixtureControl $ProcessId CheckMcp
+    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $result = Find-FixtureControl $ProcessId McpResult
+    $deadline = [datetime]::UtcNow.AddSeconds(22)
+    do {
+        $text = $result.Current.Name
+        if ($button.Current.IsEnabled -and $text -and $text -notmatch '正在核对') { break }
+        Start-Sleep -Milliseconds 120
+    } while ([datetime]::UtcNow -lt $deadline)
+    if (!$button.Current.IsEnabled -or $text -notmatch '已核对 \d+ 个工具' -or
+        ($Enabled -and $text -notmatch '本机已连通 MAA') -or (!$Enabled -and $text -notmatch '控制已关闭')) {
+        throw "Unexpected local connection summary on AA# tab. $text"
+    }
+    $copy = Find-FixtureControl $ProcessId CopyMcpTest 0
+    if (($null -ne $copy -and !$copy.Current.IsOffscreen) -ne $Enabled) {
+        throw 'Assistant verification must only appear for a connected, authorized host.'
+    }
+    if ((Invoke-FixtureTool maa_desktop_status).connection_label) { throw 'Unexpected label before copy.' }
+    if ($Enabled) {
+        $previous = ''
+        foreach ($attempt in 1,2) {
+            # AASharpFixture captures the prompt in memory, never in the real clipboard.
+            $copy.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+            $deadline = [datetime]::UtcNow.AddSeconds(6)
+            do {
+                Start-Sleep -Milliseconds 100
+                $match = [regex]::Match($result.Current.Name,'[A-Z2-9]{3}-[A-Z2-9]{3}')
+                if ($match.Success -and $match.Value -cne $previous) { break }
+            } while ([datetime]::UtcNow -lt $deadline)
+            $reply = Invoke-FixtureTool maa_desktop_status
+            if (!$match.Success -or $match.Value -ceq $previous -or $match.Value -cne $reply.connection_label) {
+                throw 'The MCP client and the current AA# tab did not see the same fresh label.'
+            }
+            $previous = $match.Value
+        }
+        if ($CheckLabelExpiry) {
+            # Use the real monotonic timeout. Do not adjust the machine clock.
+            Start-Sleep -Seconds 121
+            if ((Invoke-FixtureTool maa_desktop_status).connection_label) { throw 'A two-minute label outlived its lifetime.' }
+            $expiryDeadline = [datetime]::UtcNow.AddSeconds(8)
+            while ($result.Current.Name -notmatch '标记已过期' -and [datetime]::UtcNow -lt $expiryDeadline) {
+                Start-Sleep -Milliseconds 200
+            }
+            if ($result.Current.Name -notmatch '标记已过期' -or $result.Current.Name.Contains($previous)) {
+                throw 'Expired label stayed visible in MAA.'
+            }
+            $copy.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+            $renewalDeadline = [datetime]::UtcNow.AddSeconds(5)
+            while ($result.Current.Name -notmatch '[A-Z2-9]{3}-[A-Z2-9]{3}' -and [datetime]::UtcNow -lt $renewalDeadline) {
+                Start-Sleep -Milliseconds 120
+            }
+            $fresh = Invoke-FixtureTool maa_desktop_status
+            if (!$fresh.connection_label -or $fresh.connection_label -eq $previous -or
+                !$result.Current.Name.Contains($fresh.connection_label)) { throw 'Could not renew a label.' }
+            Write-Output 'Both the tab and independent MCP client expired the label after two minutes and accepted a new one.'
+        }
+    }
+}
 function Assert-FixtureControlAccess([int] $ProcessId) {
     $PSNativeCommandUseErrorActionPreference = $false
     $access = (Find-FixtureControl $ProcessId Access).GetCurrentPattern($toggle)
     if ($access.Current.ToggleState -ne 'On') { throw 'Expected permission in the isolated fixture.' }
+    Assert-FixtureMcpPage $ProcessId $true
     try {
         $access.Toggle()
+        if ((Invoke-FixtureTool maa_desktop_status).connection_label) { throw 'Disabling control must clear the label.' }
+        Assert-FixtureMcpPage $ProcessId $false
         $off = & $exe --json mcp --check | ConvertFrom-Json
         if ($LASTEXITCODE -ne 1 -or $off.ok -or $off.code -ne 'MCP_DISABLED' -or !$off.transport_verified -or
             !$off.desktop_online -or $off.mcp_allowed -ne $false -or $access.Current.ToggleState -ne 'Off') {
@@ -233,6 +296,7 @@ function Assert-FixtureControlAccess([int] $ProcessId) {
     }
     if (!(Invoke-FixtureTool maa_desktop_status).authorized) { throw 'Fixture access not restored.' }
     Write-Output 'Local MCP verified both tool lists against MAA. Disabled control stayed off during the check.'
+    Write-Output 'AA# tab and independent MCP client matched two distinct labels. Disabled control cleared the label.'
 }
 function Assert-FixturePreview([int] $ProcessId) {
     $invoke=[System.Windows.Automation.InvokePattern]::Pattern

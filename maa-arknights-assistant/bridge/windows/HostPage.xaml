@@ -16,14 +16,24 @@
       </Grid>
       <Border Background="#0B8096AD" BorderBrush="#338096AD" BorderThickness="1" CornerRadius="8" Padding="18,15">
         <StackPanel>
-          <Grid>
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+              <Button x:Name="CheckMcp" Content="检查连接" MinWidth="98" Height="34" Margin="0,0,10,0"
+                      ToolTip="只核对本机 MCP 入口、工具列表和 MAA 状态，不启动游戏或任务。"/>
+              <Button x:Name="Copy" Content="复制接入配置" MinWidth="122" Height="34"/>
+            </StackPanel>
             <StackPanel>
               <TextBlock Text="MCP 接入" FontSize="17" FontWeight="SemiBold"/>
-              <TextBlock Margin="0,7,0,0" Opacity=".74" Text="将接入配置粘贴到支持 MCP 的本机助手。"/>
+              <TextBlock x:Name="McpHint" Margin="0,7,12,0" Opacity=".74" TextWrapping="Wrap"
+                         Text="将配置导入本机助手，保存后重新连接。"/>
             </StackPanel>
-            <Button x:Name="Copy" Content="复制接入配置" MinWidth="122" Height="34" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-          </Grid>
+          </DockPanel>
           <CheckBox x:Name="Access" Margin="0,15,0,0" Content="允许本机助手通过 MCP 控制 MAA" IsChecked="True"/>
+          <DockPanel x:Name="McpDetails" Visibility="Collapsed" Margin="0,13,0,0">
+            <Button x:Name="CopyMcpTest" DockPanel.Dock="Right" Content="复制验证提示" Visibility="Collapsed"
+                    MinWidth="122" Height="32" Margin="12,0,0,0" VerticalAlignment="Center"/>
+            <TextBlock x:Name="McpResult" VerticalAlignment="Center" TextWrapping="Wrap"/>
+          </DockPanel>
         </StackPanel>
       </Border>
       <Grid Margin="4,21,4,16">

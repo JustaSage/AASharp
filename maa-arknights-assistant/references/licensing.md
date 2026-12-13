@@ -51,7 +51,7 @@
 
 ## 发行物与对应源码
 
-[桥接项目](../bridge/windows/MaaGuiBridge.csproj)同时编译 Windows 适配层和除 `DesktopUi.cs`、`Mcp.cs`、`McpCheck.cs`、`JsonLineRpc.cs`、`Examples.cs`、`SourceZip.cs` 外的 CLI 源码，并嵌入账号任务数据。[单文件项目](../cli/AASharp.csproj)编译 CLI，还把桥接 DLL、任务数据、OCR 脚本、手册和声明嵌入程序。项目引用中的 `ReferenceOutputAssembly="false"` 不会取消显式资源嵌入。启动钩子、反射调用或进程边界本身都不能证明许可独立。
+[桥接项目](../bridge/windows/MaaGuiBridge.csproj)同时编译 Windows 适配层和除 `DesktopUi.cs`、`Mcp.cs`、`Examples.cs`、`SourceZip.cs` 外的 CLI 源码，并嵌入账号任务数据。[单文件项目](../cli/AASharp.csproj)编译 CLI，还把桥接 DLL、任务数据、OCR 脚本、手册和声明嵌入程序。项目引用中的 `ReferenceOutputAssembly="false"` 不会取消显式资源嵌入。启动钩子、反射调用或进程边界本身都不能证明许可独立。
 
 - `aa#.exe`、同一程序的安装包及 `MaaGuiBridge.dll` 的合并作品按 AGPL-3.0-only 分发。组合了受限适配层或任务表的测试程序也要保留相应许可。单个项目文件的许可只描述其源码。
 - 运行 `aa# --version` 获取版本和提交号，`aa# --licenses` 查看随包声明。发布时向接收者同时提供该提交的完整[对应源码与构建说明](../../BUILDING.md)、许可及修改记录。修改后通过网络提供远程交互时还需核对 [AGPL 第 13 节](https://spdx.org/licenses/AGPL-3.0-only.html)。[发行核对表](../../packaging/RELEASE.md)

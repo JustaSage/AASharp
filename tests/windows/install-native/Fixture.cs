@@ -451,6 +451,19 @@ internal static partial class Cli
         Console.WriteLine("Verified stock loader, auto-load, rollback, tampering refusal and missing component recovery.");
     }
 
+    // Check the complete installed bytes against the embedded document.
+    // check_skill_client.ps1 exercises the actual template, including stdin.
+    static void CheckBundledGuide(string path)
+    {
+        using var input=typeof(Cli).Assembly.GetManifestResourceStream("AA.Skill.md")
+            ?? throw new InvalidDataException("Missing embedded skill.");
+        using var reader=new StreamReader(input,new UTF8Encoding(false,true));
+        string expected=reader.ReadToEnd().ReplaceLineEndings("\n");
+        Require(File.ReadAllBytes(path).SequenceEqual(Encoding.UTF8.GetBytes(expected)));
+        Require(expected.Contains("maa_setup") && expected.Contains("maa_verify") &&
+            expected.Contains("maa_desktop_status") && !expected.Contains("scripts/"));
+    }
+
     static void CheckDoubaoIntegration(string stage,string source)
     {
         string home=Path.Combine(stage,"isolated-user");
@@ -461,7 +474,8 @@ internal static partial class Cli
         Require(Flag(Install(),"ok") && !Directory.Exists(Path.Combine(home,"Doubao")));
         Directory.CreateDirectory(Path.Combine(home,"Doubao","skills"));
         Require(Str(Install(),"doubao_skill")=="matched");
-        Require(Directory.GetFiles(folder).Length==1 && File.ReadAllText(file).Contains("call maa_desktop_status -"));
+        Require(Directory.GetFiles(folder).Length==1);
+        CheckBundledGuide(file);
         Require(Flag(manager.Uninstall(new Obj()),"ok") && !Directory.Exists(folder));
 
         string PreviousGuide() => """
@@ -566,8 +580,7 @@ internal static partial class Cli
             Require(Str(manager.Update(new Obj()),"code")=="UPDATE_KEY_UNAVAILABLE");
             Reject<InvalidOperationException>(()=>manager.Install(new Obj{["host"]=home},source,"test"));
             var skill=Path.Combine(Str(first,"host_link"),"SKILL.md");
-            string guide=File.ReadAllText(skill);
-            Require(guide.Contains("maa_setup") && guide.Contains("maa_verify") && guide.Contains("call maa_desktop_status -") && !guide.Contains("scripts/"));
+            CheckBundledGuide(skill);
             File.AppendAllText(skill,"local edit");
             Require(Str(manager.Install(host,source,"0.3.0-preview.1"),"code")=="HOST_CONFLICT");
             Require(File.ReadAllText(skill).EndsWith("local edit"));

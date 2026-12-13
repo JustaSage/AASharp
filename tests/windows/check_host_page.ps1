@@ -33,12 +33,19 @@ function Assert-Layout([int] $Width, [string[]] $Controls) {
     }
 }
 
-$normal = 'Access','Stop','Progress','PreviewScope','PreviewProtected','Preview','TimerDetails','TimerHistory','Verify','Setup'
+$normal = 'McpHint','CheckMcp','Copy','Access','Stop','Progress','PreviewScope','PreviewProtected','Preview','TimerDetails','TimerHistory','Verify','Setup'
 $details = 'RunDetails','PreviewRemaining','PreviewBody','TimerBody'
 foreach ($name in $details) {
     if ((Get-PageControl $name).Visibility -ne 'Collapsed') { throw "Unexpected $name on first launch." }
 }
 foreach ($width in 720,872,1152) { Assert-Layout $width $normal }
+if ((Get-PageControl McpDetails).Visibility -ne 'Collapsed' -or (Get-PageControl CopyMcpTest).Visibility -ne 'Collapsed') {
+    throw 'Connection check result visible before user action.'
+}
+(Get-PageControl McpDetails).Visibility = 'Visible'
+(Get-PageControl CopyMcpTest).Visibility = 'Visible'
+(Get-PageControl McpResult).Text = "17:45:00  ·  已核对 28 个工具。本机已连通 MAA。`n将验证提示发给助手，确认它也能连接。"
+foreach ($width in 720,872,1152) { Assert-Layout $width ($normal + @('McpResult','CopyMcpTest')) }
 foreach ($name in $details) { (Get-PageControl $name).Visibility='Visible' }
 (Get-PageControl RunDetails).Text = "已核对完成 1 / 2`n晚班 · 已完成 · 唤醒、领奖、作战、信用商店、公招、基建`n夜班 B · 尚未开始`n回执未提供作战次数、掉落或实际消耗。"
 (Get-PageControl PreviewResult).Text = "仅预览 · 1 份配置`n保护仓库已开启。`n夜班 B · 唤醒、领奖"
@@ -102,6 +109,37 @@ if ($FixtureBridge) {
         $allowed = $cli.GetField('AllowMcp',$flags)
         $allowed.SetValue($null,$true)
         $cli.GetMethod('BindPageChoices',$flags).Invoke($null,@())
+        $prompt=$cli.GetField('AssistantCheckPrompt',$flags).GetRawConstantValue()
+        if ($prompt -notmatch 'maa_desktop_status' -or $prompt -notmatch 'connection_label' -or
+            $prompt -match 'aa# |maa_start|maa_setup|maa_verify|\\|https?://') {
+            throw 'Verification prompt should only request the read-only MCP status.'
+        }
+        $copyPrompt=$cli.GetMethod('CopyMcpPrompt',$flags)
+        $readLabel=$cli.GetMethod('CurrentConnectionLabel',$flags)
+        $readClipboard=$cli.GetProperty('FixtureClipboard',$flags)
+        $line=$cli.GetField('checkedMcp',$flags)
+        $copyPrompt.Invoke($null,@())
+        if ($readLabel.Invoke($null,@()) -or $readClipboard.GetValue($null)) { throw 'No local check yet.' }
+        $line.SetValue($null,'本机已连通 MAA。')
+        $oldLabel=''
+        foreach ($attempt in 1,2) {
+            $copyPrompt.Invoke($null,@())
+            $label=$readLabel.Invoke($null,@())
+            if ($label -cnotmatch '^[A-Z2-9]{3}-[A-Z2-9]{3}$' -or $label -eq $oldLabel -or
+                !$readClipboard.GetValue($null).Equals($prompt) -or $prompt.Contains($label) -or
+                !(Get-PageControl McpResult).Text.Contains($label)) { throw 'The prompt gave the answer away or failed to rotate.' }
+            $oldLabel=$label
+        }
+        foreach ($width in 720,872,1152) {
+            Assert-Layout $width ($review + @('McpHint','CheckMcp','Copy','Access','McpResult','CopyMcpTest'))
+            $result = Get-PageControl McpResult
+            if ($result.ActualHeight -gt 3*$result.FontSize) { throw "The label wrapped to an extra line at $width." }
+        }
+        $cli.GetField('ConnectionLabels',$flags).GetValue($null).Clear()
+        $cli.GetMethod('ExpireMcpLabel',$flags).Invoke($null,@())
+        if ($readLabel.Invoke($null,@()) -or !(Get-PageControl McpResult).Text.Contains('过期') -or
+            (Get-PageControl McpResult).Text.Contains($oldLabel)) { throw 'The expired label remained visible.' }
+        $copyPrompt.Invoke($null,@())
         $cli.GetField('previewRun',$flags).SetValue($null,'test')
         $cli.GetField('reviewedTail',$flags).SetValue($null,$pending)
         $cache = $cli.GetField('PageReviews',$flags).GetValue($null)
@@ -119,6 +157,8 @@ if ($FixtureBridge) {
         $handler = [Delegate]::CreateDelegate($event.EventHandlerType,$cli.GetMethod('PageUnloaded',$flags))
         $event.AddEventHandler($view,$handler)
         $view.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.FrameworkElement]::UnloadedEvent))
+        if ($readLabel.Invoke($null,@()) -or (Get-PageControl McpDetails).Visibility -ne 'Collapsed' -or (Get-PageControl McpResult).Text -or
+            (Get-PageControl CopyMcpTest).Visibility -ne 'Collapsed') { throw 'Old local checks survived navigation.' }
         if ($button.IsEnabled -or $confirm.IsChecked -or (Get-PageControl PreviewBody).Visibility -ne 'Collapsed' -or
             (Get-PageControl PreviewOptions).Visibility -ne 'Visible' -or $null -ne $pending.Take('test',$true)) {
             throw 'A reviewed action survived navigation.'
@@ -155,6 +195,11 @@ if ($FixtureBridge) {
         $accessFile = Join-Path $isolated.FullName 'mcp-access.json'
         foreach ($value in $false,$true) {
             $provider.Toggle()
+            if (!$value) {
+                $line.SetValue($null,'stale result')
+                $copyPrompt.Invoke($null,@())
+                if ($readLabel.Invoke($null,@())) { throw 'A stale check was reused with access disabled.' }
+            }
             if ($access.IsChecked -ne $value -or $allowed.GetValue($null) -ne $value -or
                 $saved.Invoke($null,@()) -ne $value) { throw 'Access UI, running host and saved permission differ.' }
         }

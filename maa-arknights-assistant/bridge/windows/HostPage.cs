@@ -33,8 +33,9 @@ internal static partial class Cli
         SetProperty(hostPage,"DataContext",screen);
         stylet.GetType("Stylet.IViewAware",true)!.GetMethod("AttachView")!.Invoke(screen,[hostPage]);
         SetElement("Access","IsChecked",AllowMcp);
+        SetElement("CopyMcpTest","ToolTip",AssistantCheckPrompt);
         SetElement("Version","Text","v"+BuildVersion.Split('+')[0]);
-        foreach(var button in new[]{"Copy","Stop","Verify","Setup","Website","ShowAnnouncements","RetryResources",
+        foreach(var button in new[]{"Copy","CheckMcp","CopyMcpTest","Stop","Verify","Setup","Website","ShowAnnouncements","RetryResources",
             "Preview","PreviewRemaining","StartRemaining","StartProtected","DismissPreview","TimerDetails","TimerHistory"})
         {
             object target=Element(button);

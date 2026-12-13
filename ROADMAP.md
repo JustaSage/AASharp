@@ -230,6 +230,14 @@
 - **复用**　[JsonLineRpc.cs](maa-arknights-assistant/cli/JsonLineRpc.cs) 是第 11 个独立 CC0 模块，提供有长度限制的单行 JSON-RPC 请求和回复核对。[示例](tests/standalone/Program.cs)覆盖分段 UTF-8、通知、错误编号、重复键和截断。AA# 专用握手逻辑见 [McpCheck.cs](maa-arknights-assistant/cli/McpCheck.cs)。桥接适配保留原许可。
 - **下一步**　把同一项检查放到 MAA 的「AA#」页，方便不使用终端的用户。
 
+### 第 29 轮 · 在 AA# 页对照助手回执
+
+- **问题**　终端能连接本机服务，无法说明用户正在对话的助手收到过当前窗口的回复。旧会话、多个客户端和缓存结果容易混淆。
+- **改进**　[「检查连接」与「复制验证提示」](maa-arknights-assistant/references/native-mcp.md#接入自检)把核对放到同一页。第二步生成临时窗口标记，提示中不含答案。用户可将窗口标记与一次只读状态回复对照。标记不参与权限判断，不记录助手身份。
+- **验证**　[页面测试](tests/windows/check_host_page.ps1)检查三种宽度、失效时清空结果和提示原文。[官方 MAA 测试](tests/windows/check_managed_startup.ps1)通过另一个 MCP 客户端读取两次不同标记，核对关掉控制后的状态。测试程序将复制内容截留在内存里。
+- **复用**　终端和桌面共用 [McpCheck.cs](maa-arknights-assistant/cli/McpCheck.cs)。[JsonLineRpc.cs](maa-arknights-assistant/cli/JsonLineRpc.cs) 和 [ReviewWindow.cs](maa-arknights-assistant/cli/ReviewWindow.cs) 作为 CC0 独立模块，分别提供通信核对和基于单调时钟的过期逻辑。WPF 适配沿用原许可。
+- **下一步**　继续检查安装和版本切换时不同宿主会看到哪些回执，避免把一次成功的连接误认为游戏已经就绪。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

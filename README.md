@@ -98,7 +98,7 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 
 直接运行 `aa#` 打开带 AA# 页的 MAA，`aa# plan` 预览任务，`aa# status` 查看进度，`aa# stop` 请求停止。默认显示英文摘要，脚本可加 `--json`。AI 助手通过 [MCP](maa-arknights-assistant/references/native-mcp.md) 调用功能，模拟器管理和任务执行由 AA# 负责。
 
-**开发版 preview.10** 遇到助手找不到工具时，在终端运行 `aa# mcp --check`。它会实际连接本机 MCP，核对工具清单并检查 MAA 是否允许控制。不会启动 MAA、导入配置或执行日常。本机检查通过后，在你使用的助手里调用 `maa_desktop_status` 确认接入。详见[接入自检](maa-arknights-assistant/references/native-mcp.md#接入自检)。
+**开发版 preview.10** 如果助手说找不到工具，在 MAA 的「AA#」页点 **检查连接**。本机连通后点 **复制验证提示**，把那句话发给助手。两分钟内对照助手回复与窗口上的标记，就能判断读到的是不是这次的状态。也可以用 `aa# mcp --check` 只检查本机。两种方式都不会启动日常。[接入自检说明](maa-arknights-assistant/references/native-mcp.md#接入自检)
 
 Windows 安装包内含 C# CLI、MCP、MAA 内嵌页面、任务执行模块和识别资源。MAA 就绪后启动器退出。MCP 通过标准输入输出接入，客户端通过本机命名管道与 MAA 宿主通信，部分桥接操作使用本机文件。不监听网络端口。请勿共享桥接目录、截图、配置或原始日志。
 

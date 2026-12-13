@@ -13,6 +13,9 @@ internal static partial class Cli
     static int previewGeneration;
     static bool startingReviewed;
     static bool inspecting;
+    static bool checkingMcp;
+    static int mcpRevision;
+    static string checkedMcp="";
 
     static async Task UpdatePage()
     {
@@ -93,6 +96,7 @@ internal static partial class Cli
     }
     static void RenderPage(Obj job)
     {
+        ExpireMcpLabel();
         var state=Str(job,"state");
         bool active=ActiveStates.Contains(state);
         bool nativeBusy=!active && Gui.HasNativeTask;
@@ -167,6 +171,7 @@ internal static partial class Cli
     static void PageUnloaded(object sender,EventArgs _)
     {
         if (!ReferenceEquals(sender,hostPage)) return;
+        ClearMcpCheck();
         previewGeneration++;
         ClearPreviewActions();
         SetVisibility(Element("PreviewBody"),false);
@@ -182,6 +187,7 @@ internal static partial class Cli
         if (sender==null) return;
         bool enabled=Property(sender,"IsChecked") is true;
         if (enabled==AllowMcp) return;
+        ClearMcpCheck();
         if (!enabled) reviewTarget=null;
         try
         {
@@ -388,6 +394,80 @@ internal static partial class Cli
         }
     }
 
+    static void ClearMcpCheck()
+    {
+        mcpRevision++;
+        connectionLabelId="";
+        ConnectionLabels.Clear();
+        checkedMcp="";
+        SetVisibility(Element("CopyMcpTest"),false);
+        SetVisibility(Element("McpDetails"),false);
+        SetElement("McpResult","Text","");
+    }
+
+    static async Task ShowMcpCheck()
+    {
+        if (checkingMcp) return;
+        ClearMcpCheck();
+        int revision=mcpRevision;
+        checkingMcp=true;
+        try
+        {
+            SetElement("CheckMcp","IsEnabled",false);
+            SetElement("CheckMcp","Content","检查中…");
+            SetVisibility(Element("McpDetails"),true);
+            SetElement("McpResult","Text","正在核对本机入口、工具清单和 MAA 状态…");
+            var result=await McpCheckAsync();
+            // A permission change or tab switch supersedes the observation.
+            if (revision!=mcpRevision) return;
+            string summary=DateTime.Now.ToString("HH:mm:ss")+"  ·  "+McpPageText(result);
+            SetElement("McpResult","Text",summary);
+            if (Flag(result,"ok") && AllowMcp)
+            {
+                checkedMcp=summary.Split('\n')[0];
+                SetVisibility(Element("CopyMcpTest"),true);
+            }
+        }
+        finally
+        {
+            checkingMcp=false;
+            SetElement("CheckMcp","Content","检查连接");
+            SetElement("CheckMcp","IsEnabled",true);
+        }
+    }
+
+    static void ExpireMcpLabel()
+    {
+        if (connectionLabelId=="" || CurrentConnectionLabel()!=null) return;
+        connectionLabelId="";
+        if (checkedMcp!="") SetElement("McpResult","Text",checkedMcp+"\n窗口标记已过期。重新复制验证提示可生成新标记。");
+    }
+
+    static void CopyMcpPrompt()
+    {
+        if (checkedMcp=="" || !AllowMcp) return;
+        try { CopyText(AssistantCheckPrompt); }
+        catch (Exception)
+        {
+            connectionLabelId="";
+            ConnectionLabels.Clear();
+            SetElement("McpResult","Text",checkedMcp+"\n剪贴板不可用，未复制验证提示。");
+            return;
+        }
+        string label=NewConnectionLabel();
+        SetElement("McpResult","Text",checkedMcp+$"\n窗口标记 {label}  ·  提示已复制，请在两分钟内核对。");
+    }
+
+#if AASHARP_FIXTURE
+    // Test desktops can share the user's clipboard. Capture only test writes.
+    static string FixtureClipboard { get; set; }="";
+    static void CopyText(string text) => FixtureClipboard=text;
+#else
+    static void CopyText(string text) =>
+        Type.GetType("System.Windows.Clipboard, PresentationCore",true)!.GetMethod("SetText",[typeof(string)])!
+            .Invoke(null,[text]);
+#endif
+
     static async void PageClicked(object sender,EventArgs _)
     {
         try
@@ -427,10 +507,15 @@ internal static partial class Cli
                 case "RetryResources":
                     WatchResources(retry:true);
                     break;
+                case "CheckMcp":
+                    await ShowMcpCheck();
+                    break;
+                case "CopyMcpTest":
+                    CopyMcpPrompt();
+                    break;
                 case "Copy":
                     var config=await Task.Run(McpConfig);
-                    Type.GetType("System.Windows.Clipboard, PresentationCore",true)!.GetMethod("SetText",[typeof(string)])!
-                        .Invoke(null,[Json(config)]);
+                    CopyText(Json(config));
                     pageMessage="已复制。在本机助手的 MCP 设置中导入即可。";
                     break;
                 case "Stop":

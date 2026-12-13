@@ -97,6 +97,7 @@ internal static partial class Cli
         result["tab_ready"]=hostScreen!=null;
         result["private_maa"]=InMaaHost;
         result["auto_load"]=StartupHook.Managed;
+        if (CurrentConnectionLabel() is string label) result["connection_label"]=label;
 #endif
         lock(OperationGate)
         {
