@@ -6,6 +6,8 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 
 宿主没有完整显示工具参数时，开发版 preview.10 可直接用 `maa_catalog {}` 读 `mcp_tools`，再传 `{"tool":"maa_plan"}` 查询本版定义。`tool.inputSchema` 与 `tools/list` 一致，`examples` 是参数示例，查询不执行示例或打开 MAA。`maa_start`、`maa_stop` 返回 `arguments_from`，需使用指定来源的真实回执。未知名称返回 `UNKNOWN_TOOL` 和可选工具列表。
 
+工具参数不符合已公布的格式时，`INVALID_ARGUMENT` 和 `submitted=false` 表示这次调用未交给目标工具。`argument_error.path` 是字段位置，数组下标从 0 开始。例如 `$.profiles[1]` 是第二个配置名。`rule` 说明违反的限制，`expected` 给出可选值、类型或边界。无法识别的字段只列允许的字段名。把 `lookup` 作为 `maa_catalog` 的参数即可查看本版定义。格式检查不能代替预览、授权或回执核对。
+
 安装器会为已检测到的豆包添加技能。宿主缺少原生连接器且已获准运行本机 PowerShell 时，按[技能里的完整调用模板](../SKILL.md#没有原生-mcp-连接器时)操作。模板默认查询 `maa_desktop_status`，预览全部账号时只将末行替换为 `} 'maa_plan' '{"scope":"all"}'`。`aa# call` 使用同一套 MCP 工具，输出 JSON，不向宿主注册服务。遇到权限拒绝时停止。
 
 开发版模板为本机进程的启动预留 30 秒，启动完成后才向标准输入写入 JSON。这段时间不包括工具执行或游戏任务。失败时按阶段给玩家说明情况。

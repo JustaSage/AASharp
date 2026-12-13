@@ -95,6 +95,7 @@ path = [
   "maa-arknights-assistant/cli/ReviewedPlan.cs",
   "maa-arknights-assistant/cli/RunProgress.cs",
   "maa-arknights-assistant/cli/BatchSequence.cs",
+  "maa-arknights-assistant/cli/ToolArguments.cs",
   "maa-arknights-assistant/cli/RotationHistory.cs",
   "maa-arknights-assistant/cli/HandoffReport.cs",
   "maa-arknights-assistant/cli/RunHistory.cs",

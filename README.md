@@ -132,7 +132,7 @@ AA 取自 MaaArknightsAssistant，`#` 的灵感来自 LeagueSharp（L#）。AA# 
 
 ## 许可与复用
 
-**开发版 preview.10** 内置 18 个独立 C# 模块，包括[分批任务接续核对](maa-arknights-assistant/cli/BatchSequence.cs)、[固定时区的每日刷新](maa-arknights-assistant/cli/ServiceDay.cs)、[MCP 进度通知](maa-arknights-assistant/cli/McpProgress.cs)、[大文件断点续传与整包校验](maa-arknights-assistant/cli/VerifiedTransfer.cs)、[只显示最新查询结果](maa-arknights-assistant/cli/LatestSnapshot.cs)、[按勾选顺序编号](maa-arknights-assistant/cli/SelectionOrder.cs)、[按本地日期合并回执](maa-arknights-assistant/cli/ReceiptBook.cs)、跨日时间核对、定时冲突推演、资源检查、中断接续、JSON-RPC 通信与源码打包。用 `aa# examples` 看清单，用 `aa# examples --export` 将源码、测试和许可保存到当前目录。也可以指定新文件名。
+**开发版 preview.10** 内置 19 个独立 C# 模块，包括[不回显输入的 JSON 参数检查](maa-arknights-assistant/cli/ToolArguments.cs)、[分批任务接续核对](maa-arknights-assistant/cli/BatchSequence.cs)、[固定时区的每日刷新](maa-arknights-assistant/cli/ServiceDay.cs)、[MCP 进度通知](maa-arknights-assistant/cli/McpProgress.cs)、[大文件断点续传与整包校验](maa-arknights-assistant/cli/VerifiedTransfer.cs)、[只显示最新查询结果](maa-arknights-assistant/cli/LatestSnapshot.cs)、[按勾选顺序编号](maa-arknights-assistant/cli/SelectionOrder.cs)、[按本地日期合并回执](maa-arknights-assistant/cli/ReceiptBook.cs)、跨日时间核对、定时冲突推演、资源检查、中断接续、JSON-RPC 通信与源码打包。用 `aa# examples` 看清单，用 `aa# examples --export` 将源码、测试和许可保存到当前目录。也可以指定新文件名。
 
 已有示例包时，可以和本机 AA# 内嵌的示例逐字节比对。核对无需 SDK，不解压也不执行文件。不同版本或重新打包的 ZIP 可能不同。此操作只核对内容，不能证明下载来源。
 

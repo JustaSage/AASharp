@@ -66,7 +66,7 @@ internal static partial class Cli
             if (examples!=null)
             {
                 Require(Flag(descriptor["annotations"],"readOnlyHint"),"只能示例只读查询");
-                foreach (var example in examples) Validate(descriptor["inputSchema"]!.AsObject(),example);
+                foreach (var example in examples) Require(ArgumentProblem(descriptor,example)==null,"工具示例与定义不符");
                 result["examples"]=examples;
             }
             // Never generate placeholder approvals, plan IDs or stop requests.
@@ -155,46 +155,34 @@ internal static partial class Cli
             return new Obj { ["jsonrpc"]="2.0", ["id"]=id.DeepClone(), ["result"]=result };
         }
 
-        static void Validate(Obj schema, JsonNode? value)
+        // Share the same check with local help and every transport. Restrict
+        // output to the trusted schema, never the submitted field name or value.
+        static Obj? ArgumentProblem(Obj tool,JsonNode? args)
         {
-            const string invalid = "参数不符合工具的 inputSchema";
-            Require(value != null, invalid);
-            switch (Str(schema,"type"))
-            {
-                case "object":
-                    var obj = value.AsObject();
-                    Require(obj.Count >= Int(schema,"minProperties"), invalid);
-                    if (schema["required"] is Arr required)
-                        foreach (var key in required) Require(obj.ContainsKey(key!.GetValue<string>()), invalid);
-                    if (schema["properties"] is Obj properties)
-                        foreach (var (key, child) in obj)
-                        {
-                            Require(properties[key] is Obj, "参数不受支持。可用参数为 "+string.Join(", ",properties.Select(v=>v.Key)));
-                            Validate(properties[key]!.AsObject(), child);
-                        }
-                    break;
-                case "array":
-                    var list = value.AsArray();
-                    Require(list.Count >= Int(schema,"minItems") && list.Count <= Int(schema,"maxItems",int.MaxValue), invalid);
-                    if (Flag(schema,"uniqueItems"))
-                        Require(list.Select(v => v?.ToJsonString()).Distinct().Count() == list.Count, invalid);
-                    foreach (var item in list) Validate(schema["items"]!.AsObject(), item);
-                    break;
-                case "boolean":
-                    Require(value.GetValueKind() is JsonValueKind.True or JsonValueKind.False, invalid);
-                    break;
-                case "integer":
-                    var n = value.GetValue<long>();
-                    Require(n >= (schema["minimum"]?.GetValue<long>() ?? long.MinValue) &&
-                            n <= (schema["maximum"]?.GetValue<long>() ?? long.MaxValue), invalid);
-                    break;
-                case "string":
-                    string s = value.GetValue<string>();
-                    if (schema["enum"] is Arr choices) Require(choices.Any(x => x!.GetValue<string>()==s), invalid);
-                    if (schema["pattern"] != null) Require(AlertId(s), "workflow_id 必须是有效的工作流 ID");
-                    break;
-                default: throw new InvalidOperationException("未知参数类型");
-            }
+            var error=ToolArguments.Check(tool["inputSchema"]!.AsObject(),args,
+                static (pattern,value)=>pattern=="^[a-f0-9]{32}$" && AlertId(value));
+            if (error==null) return null;
+            string name=Str(tool,"name"), path=error.Path;
+            string list=error.Expected is Arr options ? string.Join("、",ReviewValues(options)) : "";
+            string text=error.Rule switch {
+                "required"=>$"缺少必填参数 {path}。",
+                "type"=>$"{path} 的类型应为 {error.Expected}。",
+                "enum"=>$"{path} 可选 {list}。",
+                "pattern"=>$"{path} 需要回执中的 32 位小写十六进制工作流编号。",
+                "additionalProperties"=>list==""?$"{path} 不接受其他字段。":$"{path} 只接受字段 {list}。",
+                "uniqueItems"=>$"{path} 与前面的项重复。",
+                "minProperties"=>$"{path} 至少需要 {error.Expected} 个字段。",
+                "minItems"=>$"{path} 至少需要 {error.Expected} 项。",
+                "maxItems"=>$"{path} 最多接受 {error.Expected} 项。",
+                "minimum"=>$"{path} 不能小于 {error.Expected}。",
+                "maximum"=>$"{path} 不能大于 {error.Expected}。",
+                _=>$"请核对 {path} 的格式。"
+            };
+            var result=Problem("INVALID_ARGUMENT",name+" · "+text,"input");
+            result["argument_error"]=new Obj { ["path"]=path,["rule"]=error.Rule,["expected"]=error.Expected };
+            result["submitted"]=false;
+            result["lookup"]=new Obj { ["tool"]=name };
+            return result;
         }
 
         Obj Poll(Obj args, CancellationToken cancellation)
@@ -242,8 +230,8 @@ internal static partial class Cli
                         "plan","preview_again");
                 else
                 {
-                    Validate(tool["inputSchema"]!.AsObject(), args);
-                    if (action=="catalog") data=DescribeTool(args);
+                    if (ArgumentProblem(tool,args) is {} error) data=error;
+                    else if (action=="catalog") data=DescribeTool(args);
                     else if (duringSetup && action is not ("desktop-status" or "status" or "stop" or "wait_event" or
                         "docs" or "settings" or "schedule" or "updates" or "diagnose" or "doctor"))
                         data=Problem("BUSY","本连接正在准备 MAA。请查询安装进度，未提交本次操作。","setup","check_status");

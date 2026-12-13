@@ -20,6 +20,49 @@ static void Check(bool ok)
     if (!ok) throw new InvalidOperationException("Standalone source check failed.");
 }
 
+static void CheckToolArguments()
+{
+    var schema=JsonNode.Parse("""
+        {"type":"object","required":["kind"],"additionalProperties":false,"properties":{
+          "kind":{"type":"string","enum":["inspect","preview"]},
+          "labels":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":3,"uniqueItems":true},
+          "priority":{"type":"integer","minimum":0,"maximum":4},
+          "options":{"type":"object","minProperties":1},
+          "ready":{"type":"boolean"},
+          "key":{"type":"string","pattern":"ascii"}}}
+        """)!.AsObject();
+    string original=schema.ToJsonString();
+    ToolArguments.Issue? CheckShape(string input)
+    {
+        var request=JsonNode.Parse(input);
+        string? prior=request?.ToJsonString();
+        var error=ToolArguments.Check(schema,request,(pattern,value)=>pattern=="ascii" && value.All(char.IsAscii));
+        Check(prior==request?.ToJsonString() && !((error?.ToString()??"").Contains("private")));
+        return error;
+    }
+    Check(CheckShape("""{"kind":"inspect","options":{"private":true},"priority":4,"labels":["A","a","夜"],"ready":false}""")==null);
+    Check(CheckShape("""{"kind":"preview","priority":0,"key":"id"}""")==null);
+    var hint=CheckShape("""{"kind":"private"}""")!;
+    Check(hint is {Path:"$.kind",Rule:"enum"} && hint.Expected.AsArray().Count==2);
+    hint.Expected.AsArray().Clear();
+    Check(CheckShape("""{"kind":"inspect","private":1}""") is {Path:"$",Rule:"additionalProperties"});
+    Check(CheckShape("""{"kind":"inspect","labels":["private","\u0070rivate"]}""") is {Path:"$.labels[1]",Rule:"uniqueItems"});
+    Check(CheckShape("""{"kind":"inspect","labels":["ok",null]}""") is {Path:"$.labels[1]",Rule:"type"});
+    Check(CheckShape("""{"kind":"inspect","labels":[]}""")?.Rule=="minItems");
+    Check(CheckShape("""{"kind":"inspect","labels":["a","b","c","d"]}""")?.Rule=="maxItems");
+    Check(CheckShape("""{"kind":"inspect","options":{}}""")?.Rule=="minProperties");
+    Check(CheckShape("""{"kind":"inspect","priority":-1}""")?.Rule=="minimum");
+    Check(CheckShape("""{"kind":"inspect","priority":5}""")?.Rule=="maximum");
+    Check(CheckShape("""{"kind":"inspect","priority":0.1}""")?.Rule=="type");
+    Check(CheckShape("""{"kind":"inspect","priority":9223372036854775808}""")?.Rule=="type");
+    Check(CheckShape("""{"kind":"inspect","ready":"false"}""") is {Path:"$.ready",Rule:"type"});
+    Check(CheckShape("""{"kind":"inspect","key":"非"}""")?.Rule=="pattern");
+    Check(CheckShape("{}") is {Path:"$.kind",Rule:"required"} && CheckShape("null")?.Rule=="type");
+    Check(original==schema.ToJsonString());
+    Console.WriteLine("Tool arguments: typed constraints, private keys, duplicate strings and immutable schemas checked.");
+}
+CheckToolArguments();
+
 // Display order stays put. Removing the middle selection renumbers those after it.
 static void CheckSelectionOrder()
 {

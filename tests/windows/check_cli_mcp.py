@@ -108,6 +108,17 @@ def check(exe, root):
         c.send("notifications/initialized")
         c.send("tools/list", 2)
         tools = {t["name"]: t for t in c.receive(2)["result"]["tools"]}
+        # A new input constraint must get runtime validation, not only a
+        # declaration in tools/list. These are the keywords ToolArguments uses.
+        def supported(s):
+            assert set(s)<={"type","description","properties","required","additionalProperties","enum",
+                            "minProperties","minItems","maxItems","uniqueItems","items","minimum","maximum","pattern"}
+            if "pattern" in s: assert s["pattern"]=="^[a-f0-9]{32}$"
+            if s["type"]=="array":
+                assert s["items"]["type"]=="string"
+                supported(s["items"])
+            for prop in s.get("properties",{}).values(): supported(prop)
+        for entry in tools.values(): supported(entry["inputSchema"])
         def contract(value):
             if isinstance(value, dict):
                 return {k: contract(v) for k, v in value.items() if k != "description"}
@@ -145,7 +156,7 @@ def check(exe, root):
                 assert "confirmed_at" in tools[name]["description"]
             elif name == "maa_stop":
                 native = contract(tools[name])
-                assert native["inputSchema"]["properties"].pop("workflow_id") == {"type":"string"}
+                assert native["inputSchema"]["properties"].pop("workflow_id") == {"type":"string","pattern":"^[a-f0-9]{32}$"}
                 assert native == contract(spec)
                 assert "WORKFLOW_CHANGED" in tools[name]["description"]
             elif name == "maa_updates":
@@ -211,6 +222,24 @@ def check(exe, root):
         assert not (root/"workflow.json").exists() and not (root/"bootstrap-v1.json").exists()
         assert not list(root.glob("request-*.json"))
         print("Local catalog matched all tool schemas. No target invoked, no fake approvals or plan IDs.")
+        for target,values,path,rule in (
+                ("maa_plan",dict(allow=["medicine","private-value"]),"$.allow[1]","enum"),
+                ("maa_plan",dict(profiles=["private-value","private-value"]),"$.profiles[1]","uniqueItems"),
+                ("maa_start",dict(plan_id="private-plan",profiles=[None]),"$.profiles[0]","type"),
+                ("maa_status",dict(view="private-value"),"$.view","enum"),
+                ("maa_accounts",dict(sync="private-value"),"$.sync","type"),
+                ("maa_confirm_agreement",{},"$.accept","required"),
+                ("maa_wait_event",dict(timeout=26),"$.timeout","maximum"),
+                ("maa_stop",dict(workflow_id="a"*32+"\n"),"$.workflow_id","pattern"),
+                ("maa_setup",{"private-field":"private-value"},"$","additionalProperties")):
+            invalid=once("call",target,"-",payload=json.dumps(values).encode())
+            assert invalid["code"]=="INVALID_ARGUMENT" and invalid["submitted"] is False and invalid["retryable"] is False, target
+            assert invalid["lookup"]==dict(tool=target) and "private" not in json.dumps(invalid)
+            assert invalid["argument_error"]["path"]==path and invalid["argument_error"]["rule"]==rule
+            if target=="maa_status":
+                assert invalid["argument_error"]["expected"]==tools[target]["inputSchema"]["properties"]["view"]["enum"]
+        assert not (root/"workflow.json").exists() and not list(root.glob("request-*.json"))
+        print("Precise input paths, supported values, required fields and array positions without echoing private values passed.")
         # An entry that starts after its caller timed out receives no payload.
         # Explicit stdin with EOF must not turn into default arguments.
         for raw in (b"", b"\r\n", b'{"query":'):

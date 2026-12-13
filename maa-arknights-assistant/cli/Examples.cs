@@ -12,6 +12,7 @@ internal static partial class Cli
         ("cli/QueueReview.cs","Review conflicts, limits and resource permissions"),
         ("cli/DailyTimeline.cs","Forecast daily schedules across midnight and clock changes"),
         ("cli/RunProgress.cs","Check which batch operations finished"),
+        ("cli/ToolArguments.cs","Find invalid JSON arguments without echoing input"),
         ("cli/BatchSequence.cs","Reassemble the completed prefix of a batch across continuations"),
         ("cli/RunTimeline.cs","Date ordered receipts across midnight and clock changes"),
         ("cli/ReceiptBook.cs","Merge batches and count confirmed receipts by local day"),

@@ -16,6 +16,7 @@
     <Compile Include="../../maa-arknights-assistant/cli/DailyTimeline.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/RunProgress.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/BatchSequence.cs" />
+    <Compile Include="../../maa-arknights-assistant/cli/ToolArguments.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/RunTimeline.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/ReceiptBook.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/ServiceDay.cs" />

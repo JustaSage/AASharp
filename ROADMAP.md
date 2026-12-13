@@ -510,6 +510,14 @@
 - **复用**　[Mcp.cs](maa-arknights-assistant/cli/Mcp.cs)、[工具定义](maa-arknights-assistant/cli/McpTools.json)与[使用指南](maa-arknights-assistant/SKILL.md)可按 CC0 复用。工具查询依赖 AA# 客户端。本机调用仍受宿主策略和用户授权约束，合并程序保留 AGPL。
 - **下一步**　参数写错时指出具体字段和允许的格式，避免重复试调用，也能在不执行目标工具的情况下核对参数。
 
+### 第 64 轮 · 参数错误直接定位到字段
+
+- **问题**　助手把编号、查询范围或配置名单填错时，经常只看到「操作失败」，无法判断请求是否已经发出。
+- **改进**　参数格式错误在调用前返回 `submitted=false`、字段位置、违反的限制和可选值。错误仅包含工具定义里的名称和约束。`maa_stop` 也公布工作流编号格式，避免多带换行时才从任务层报错。
+- **验证**　[独立测试](tests/standalone/Program.cs)核对重复字符串、缺字段、边界、整数溢出、空值和不修改原定义。[MCP 测试](tests/windows/check_cli_mcp.py)覆盖配置数组的位置、资源选项、停止编号和协议确认字段，不回显测试输入，未提交任务。
+- **复用**　第 19 个独立模块 [ToolArguments.cs](maa-arknights-assistant/cli/ToolArguments.cs) 及[用例](tests/standalone/README.md)采用 CC0，依赖 .NET 基础库。只检查已支持的参数格式。合并程序及 MAA 适配层保留原有许可。
+- **下一步**　让宿主在不联系 MAA 的情况下，把拟调用的参数与同一套工具定义对照。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。
