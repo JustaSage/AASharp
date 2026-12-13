@@ -111,7 +111,15 @@ dotnet run --project tests/windows/install-native -c Release -- --maa-upgrade D:
 
 选择资源版本早于当前线上版本的 MAA 官方完整包，加上 `-CheckResourceUpdate` 可做联网回归。测试会核对 MAA 只检查和下载一次、加载后的时间与磁盘一致、重启不重复下载。最后只在测试目录切换到 Mirror 酱，验证没有 CDK 时不创建启动警告，且原生的程序和资源检查各执行一次。启动条件、空闲判断、凭据状态变化和重试间隔可用 `dotnet run --project tests/native-diagnostics -c Release` 离线测试。
 
-MAA 6.23.3 的加载顺序为 `libloader`、AA#、WPF 主窗口。只有选择了 Mirror 酱、未保存 CDK、开启启动检查和自动下载时，AA# 才在启动提示判断期间临时将视图模型中的更新源设为 GitHub。MAA 开始检查时同步恢复原值，不调用配置写入接口。升级 MAA 时要复核此事件顺序、更新源和完整性修复流程。
+MAA 6.23.3 和 6.23.4 的加载顺序为 `libloader`、AA#、WPF 主窗口。只有选择了 Mirror 酱、未保存 CDK、开启启动检查和自动下载时，AA# 才在启动提示判断期间临时将视图模型中的更新源设为 GitHub。MAA 开始检查时同步恢复原值，不调用配置写入接口。升级 MAA 时要复核此事件顺序、更新源和完整性修复流程。
+
+在 Windows x64 上可运行[原生更新测试](tests/windows/check_maa_ota.ps1)。分别从 preview.9 和当前源码发布 `AASharpFixture=true` 测试程序。需要联网、可交互桌面、上游仍向 v6.23.3 提供已核对的 v6.23.4 增量包和新版游戏资源。
+
+```powershell
+./tests/windows/check_maa_ota.ps1 -PreviousFixture '.\old\aa#.exe' -FixtureExe '.\new\aa#.exe' -MaaZip 'D:\Downloads\MAA\MAA-v6.23.3-win-x64.zip'
+```
+
+测试使用全新目录。第一次由旧版启动，随后把旧测试进程留下的下载和说明移出测试 MAA 目录。升级 AA# 后，MAA 自行下载程序包、重载资源、保存待更新记录。测试核对增量包的 SHA-256 后正常重开 MAA。由 MAA 启动其更新器并重启，测试不直接调用更新器。最后检查组件摘要、说明原文、头像缓存、回退条件和本机 MCP。若上游包已变化，先重新核对版本与文件摘要。
 
 `tests/windows/check_maa_host.py` 还会关闭测试宿主，留下真实产生的 `windows.lock`。离线运行 `schedule --recent`、`status --recent`、带参考服和不带参考服的 `status --game-day` 时检查不会向已退出的 MAA 投递请求。重新启动后再验证在线参考服、可核对的配置名和定时状态。验收依据是实际请求与回执，不依赖机器的启动耗时。
 

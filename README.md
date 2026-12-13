@@ -39,6 +39,7 @@
 - **定时**。MAA 在托盘时继续工作。完全退出后，要在 MAA 中启用「定时唤醒」才能让 Windows 尝试提前 5 分钟打开它。用户需要保持登录。电源策略和硬件也会影响唤醒。用 `aa# schedule` 或 `maa_schedule` 检查下一次时间、配置冲突和 Windows 登记。[查看细节](maa-arknights-assistant/references/manual/06-schedule.md)
 - **定时结果**。开发版 preview.10 可在「AA# → MAA 定时执行 → 过去 24 小时」或 `aa# schedule --recent` 查看哪些定时队列启动过、哪些回报完成、哪些需要核对。即使 MAA 已退出，也能从终端查看保存的记录。[如何核对](maa-arknights-assistant/references/manual/06-schedule.md#过去-24-小时)
 - **公告**。勾选「不再显示」后，更新公告也不会在启动时弹出。需要查看或恢复自动显示时，打开 AA# 页。此设置不影响用户协议。
+- **版本说明**。开发版在 MAA 6.23.3 和 6.23.4 启动时只使用缓存中的作者头像。更新说明和作者链接仍由 MAA 展示，未缓存的头像使用占位图。是否显示版本说明沿用 MAA 设置。
 - **游戏资源**。开启 MAA「自动下载更新包」后，启动检查或定时检查发现新资源，AA# 会在空闲时调用 MAA 完成更新。无 CDK 也能使用 MAA 内置的 GitHub 下载。已有的有效 Mirror 酱配置继续生效。未填 CDK 时，启动提醒显示在 AA# 页，无需点确认。可用 `aa# updates` 查看更新进度和重试时间。MAA 程序更新设置保持原样。
 
 [查看项目改进计划和验证范围](ROADMAP.md)
@@ -138,7 +139,7 @@ AA 取自 MaaArknightsAssistant，`#` 的灵感来自 LeagueSharp（L#）。AA# 
 
 ## 许可与复用
 
-**开发版 preview.10** 内置 19 个独立 C# 模块，包括[不回显输入的 JSON 参数检查](maa-arknights-assistant/cli/ToolArguments.cs)、[分批任务接续核对](maa-arknights-assistant/cli/BatchSequence.cs)、[固定时区的每日刷新](maa-arknights-assistant/cli/ServiceDay.cs)、[MCP 进度通知](maa-arknights-assistant/cli/McpProgress.cs)、[大文件断点续传与整包校验](maa-arknights-assistant/cli/VerifiedTransfer.cs)、[只显示最新查询结果](maa-arknights-assistant/cli/LatestSnapshot.cs)、[按勾选顺序编号](maa-arknights-assistant/cli/SelectionOrder.cs)、[按本地日期合并回执](maa-arknights-assistant/cli/ReceiptBook.cs)、跨日时间核对、定时冲突推演、资源检查、中断接续、JSON-RPC 通信与源码打包。用 `aa# examples` 看清单，用 `aa# examples --export` 将源码、测试和许可保存到当前目录。也可以指定新文件名。
+**开发版 preview.10** 内置 20 个独立 C# 模块，包括[共享集合的临时占用与释放](maa-arknights-assistant/bridge/windows/KeyReservation.cs)、[不回显输入的 JSON 参数检查](maa-arknights-assistant/cli/ToolArguments.cs)、[分批任务接续核对](maa-arknights-assistant/cli/BatchSequence.cs)、[固定时区的每日刷新](maa-arknights-assistant/cli/ServiceDay.cs)、[MCP 进度通知](maa-arknights-assistant/cli/McpProgress.cs)、[大文件断点续传与整包校验](maa-arknights-assistant/cli/VerifiedTransfer.cs)、[只显示最新查询结果](maa-arknights-assistant/cli/LatestSnapshot.cs)、[按勾选顺序编号](maa-arknights-assistant/cli/SelectionOrder.cs)、[按本地日期合并回执](maa-arknights-assistant/cli/ReceiptBook.cs)、跨日时间核对、定时冲突推演、资源检查、中断接续、JSON-RPC 通信与源码打包。用 `aa# examples` 看清单，用 `aa# examples --export` 将源码、测试和许可保存到当前目录。也可以指定新文件名。
 
 已有示例包时，可以和本机 AA# 内嵌的示例逐字节比对。核对无需 SDK，不解压也不执行文件。不同版本或重新打包的 ZIP 可能不同。此操作只核对内容，不能证明下载来源。
 

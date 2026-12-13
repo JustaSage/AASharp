@@ -28,6 +28,7 @@
     <Compile Include="../../maa-arknights-assistant/cli/SourceZip.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/ReviewWindow.cs" />
     <Compile Include="../../maa-arknights-assistant/bridge/windows/RemainingReview.cs" />
+    <Compile Include="../../maa-arknights-assistant/bridge/windows/KeyReservation.cs" />
     <Compile Include="../../maa-arknights-assistant/bridge/windows/ResourceWatch.cs" />
     <Compile Include="../../maa-arknights-assistant/bridge/windows/WindowLabels.cs" />
   </ItemGroup>

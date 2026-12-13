@@ -550,6 +550,14 @@
 - **复用**　[回退检查](maa-arknights-assistant/cli/InstallationUpdates.cs)、[版本解析](maa-arknights-assistant/cli/InstallationUpgrade.cs)和相关测试采用 CC0，依赖 AA# 安装记录。未分发 MAA 字节。
 - **下一步**　处理原生更新后首次打开更新说明导致的宿主提前退出，复核自动重启和本机 MCP。
 
+### 第 69 轮 · 更新说明保留原文，启动时只用缓存头像
+
+- **问题**　隔离安装中的 6.23.3 在发现新版后、6.23.4 在首次展示更新说明时均出现过进程提前退出。对照测试中，关闭首次展示或仅移除测试说明中的头像请求触发条件后可以持续运行。尚未确定系统层的退出原因。
+- **改进**　保留原生版本窗口、作者链接和显示偏好。仅在已核对的两个版本启动时，借用 MAA 的去重集合，临时占用说明里对应的头像请求键。保留已有下载，检查结束或原生窗口读取内容后释放新占用的键。异常启动另有超时释放。
+- **验证**　[真实 x64 更新流程](tests/windows/check_maa_ota.ps1)从 preview.9 的测试安装升级 AA#，由 6.23.3 下载增量包并重载游戏资源，正常退出再打开。MAA 自行更新至 6.23.4 并重启。比对全部 46 个更新文件，说明原文与头像缓存保持不变。原生公告和版本窗口仍可见，MCP 自检通过，未提交游戏任务。
+- **复用**　[KeyReservation.cs](maa-arknights-assistant/bridge/windows/KeyReservation.cs) 使用 CC0，单独处理共享集合的临时占用，不需要 MAA、WPF 或网络。[独立示例](tests/standalone/Program.cs)检查重复、并发、异常与多次释放。使用 MAA 内部状态的 [StartupUpdates.cs](maa-arknights-assistant/bridge/windows/StartupUpdates.cs) 仍按 AGPL 分发。
+- **下一步**　核对程序版本更新后首次启动、更新记录和用户看到的状态能否互相印证。未来 MAA 版本需要重新核对文件与启动行为。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

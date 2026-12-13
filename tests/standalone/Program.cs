@@ -20,6 +20,37 @@ static void Check(bool ok)
     if (!ok) throw new InvalidOperationException("Standalone source check failed.");
 }
 
+static void CheckReservations()
+{
+    var pending=new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "one" };
+    var first=new KeyReservation<string>(pending,["One","two","TWO"]);
+    Check(first.Count==1 && pending.SetEquals(["one","two"]));
+    using (var other=new KeyReservation<string>(pending,["two","three"]))
+    {
+        Check(other.Count==1);
+        first.Dispose();
+        Check(pending.SetEquals(["one","three"]));
+        pending.Add("two");
+        first.Dispose();
+        Check(pending.SetEquals(["one","two","three"]));
+    }
+    static IEnumerable<string> Incomplete()
+    {
+        yield return "never";
+        throw new IOException();
+    }
+    try { using var unused=new KeyReservation<string>(pending,Incomplete()); Check(false); }
+    catch (IOException) { }
+    Check(pending.SetEquals(["one","two"]));
+    var leases=new KeyReservation<string>[64];
+    Parallel.For(0,leases.Length,i=>leases[i]=new(pending,["one","same","same"]));
+    Check(leases.Sum(lease=>lease.Count)==1);
+    Parallel.ForEach(leases,lease=>lease.Dispose());
+    Check(pending.SetEquals(["one","two"]));
+    Console.WriteLine("Reservations: overlapping callers, duplicate keys, failed input and repeated release passed.");
+}
+CheckReservations();
+
 static void CheckToolArguments()
 {
     var schema=JsonNode.Parse("""

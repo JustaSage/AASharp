@@ -25,6 +25,7 @@ internal static partial class Cli
         ("cli/SourceZip.cs","Package UTF-8 sources and compare archives without extracting them"),
         ("cli/ReviewWindow.cs","Expire and consume reviewed requests across clients"),
         ("bridge/windows/RemainingReview.cs","Confirm a reviewed batch only once"),
+        ("bridge/windows/KeyReservation.cs","Temporarily reserve missing keys without releasing another caller's work"),
         ("bridge/windows/ResourceWatch.cs","Wait for an idle window to update resources"),
         ("bridge/windows/WindowLabels.cs","Format desktop and tray labels")
     ];

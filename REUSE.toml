@@ -44,6 +44,7 @@ SPDX-License-Identifier = "CC0-1.0"
 [[annotations]]
 path = [
   "maa-arknights-assistant/bridge/windows/RemainingReview.cs",
+  "maa-arknights-assistant/bridge/windows/KeyReservation.cs",
   "maa-arknights-assistant/cli/AASharp.csproj",
   "maa-arknights-assistant/cli/Bootstrap.cs",
   "maa-arknights-assistant/cli/Bridge.cs",
@@ -242,6 +243,7 @@ path = [
   "tests/windows/check_skill_client.ps1",
   "tests/windows/check_skill_upgrade.py",
   "tests/windows/check_installer_receipt.ps1",
+  "tests/windows/check_maa_ota.ps1",
   "tests/windows/cli-flow/BootstrapCases.cs",
   "tests/windows/cli-flow/SetupConnectionCases.cs",
   "tests/windows/cli-flow/EmulatorCases.cs",
@@ -270,6 +272,7 @@ path = [
   "tests/windows/check_hosted_flow.py",
   "tests/windows/check_maa_host.py",
   "tests/windows/check_managed_startup.ps1",
+  "tests/windows/FixtureMcp.ps1",
   "tests/windows/check_profiles.py",
   "tests/windows/cli-flow/AAFlowFixture.csproj",
   "tests/windows/cli-flow/Fixture.cs",

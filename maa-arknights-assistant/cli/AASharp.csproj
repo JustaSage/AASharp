@@ -37,7 +37,7 @@
          Only sources in the standalone project are eligible for export. -->
     <EmbeddedResource Include="AccountsNames.cs;QueueReview.cs;DailyTimeline.cs;RunProgress.cs;BatchSequence.cs;ToolArguments.cs;RunTimeline.cs;ReceiptBook.cs;ServiceDay.cs;SelectionOrder.cs;LatestSnapshot.cs;VerifiedTransfer.cs;McpProgress.cs;ReviewWindow.cs;SourceZip.cs;JsonLineRpc.cs"
                       LogicalName="examples/maa-arknights-assistant/cli/%(Filename)%(Extension)" />
-    <EmbeddedResource Include="../bridge/windows/RemainingReview.cs;../bridge/windows/ResourceWatch.cs;../bridge/windows/WindowLabels.cs"
+    <EmbeddedResource Include="../bridge/windows/KeyReservation.cs;../bridge/windows/RemainingReview.cs;../bridge/windows/ResourceWatch.cs;../bridge/windows/WindowLabels.cs"
                       LogicalName="examples/maa-arknights-assistant/bridge/windows/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../tests/standalone/Program.cs;../../tests/standalone/README.md;../../tests/standalone/Standalone.csproj"
                       LogicalName="examples/tests/standalone/%(Filename)%(Extension)" />

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 using System.ComponentModel;
 using System.Reflection;
+using System.Text.RegularExpressions;
 
 internal static partial class Gui
 {
@@ -10,6 +11,78 @@ internal static partial class Gui
     // decrypted credential from the settings model or export either value.
     internal static bool MirrorUnconfigured() =>
         Optional(Get(Get(Factory,"Root"),"Update"),"MirrorChyanCdk") is null or "";
+
+    // Both verified versions fetch optional contributor pictures while starting
+    // a program update or opening its notes. Keep the actual MAA window, links,
+    // cached images, preferences and update pipeline. Avoid a burst of separate
+    // requests for missing pictures during these two startup paths only.
+    internal static void UseCachedStartupAvatars()
+    {
+        if (SynchronizationContext.Current?.GetType().FullName!="System.Windows.Threading.DispatcherSynchronizationContext")
+            return;
+        var dialog=Get(T("Helper.Instances"),"VersionUpdateDialogViewModel");
+        var type=dialog.GetType();
+        if (type.Assembly.GetName().Version is not { Major:6,Minor:23,Build:3 or 4,Revision:0 } ||
+            dialog is not INotifyPropertyChanged notes || UpdateSettings is not INotifyPropertyChanged settings ||
+            type.GetField("_downloadingAvatars",BindingFlags.Static|BindingFlags.NonPublic)?.GetValue(null)
+                is not HashSet<string> pending ||
+            type.GetField("_updateInfo",BindingFlags.Instance|BindingFlags.NonPublic) is not {} body) return;
+        bool first=Get(dialog,"IsFirstBootAfterUpdate") is true;
+        if (first ? Get(dialog,"DoNotShowUpdate") is true :
+            Get(settings,"StartupUpdateCheck") is not true || Get(settings,"IsCheckingForUpdates") is true) return;
+
+        int thread=Environment.CurrentManagedThreadId;
+        var held=new List<AASharp.KeyReservation<string>>();
+        bool closed=false,checking=false;
+        void Reserve()
+        {
+            if (body.GetValue(dialog) is not string { Length:>0 and <=1048576 } text) return;
+            var names=Regex.Matches(text,@"@[-a-zA-Z0-9]+",RegexOptions.NonBacktracking)
+                .Select(m=>m.Value[1..]).Distinct(StringComparer.Ordinal).Take(1024);
+            held.Add(new(pending,names));
+        }
+        void Release()
+        {
+            if (closed) return;
+            closed=true;
+            notes.PropertyChanged-=Changed;
+            settings.PropertyChanged-=Changed;
+            foreach (var lease in held) lease.Dispose();
+            held.Clear();
+        }
+        async Task ReleaseLater(bool afterDispatch)
+        {
+            if (afterDispatch) await Task.Yield();
+            else await Task.Delay(TimeSpan.FromSeconds(60));
+            Release();
+        }
+        void Changed(object? sender,PropertyChangedEventArgs args)
+        {
+            if (closed || thread!=Environment.CurrentManagedThreadId) return;
+            try
+            {
+                // The first-boot flag is cleared just before MAA reads the
+                // changelog. Return our keys after that synchronous call.
+                if (first && args.PropertyName=="IsFirstBootAfterUpdate") _=ReleaseLater(true);
+                else if (!first && args.PropertyName=="IsCheckingForUpdates")
+                {
+                    checking=Get(settings,"IsCheckingForUpdates") is true;
+                    if (checking) Reserve();
+                    else Release();
+                }
+                else if (checking && args.PropertyName=="UpdateInfo") Reserve();
+            }
+            catch (Exception) { Release(); }
+        }
+        try
+        {
+            if (first) Reserve();
+            notes.PropertyChanged+=Changed;
+            if (!first) settings.PropertyChanged+=Changed;
+            _=ReleaseLater(false);
+        }
+        catch (Exception) { Release(); }
+    }
 
     internal static void PrepareStartupCheck(AASharp.ResourceView view,Action showNotice)
     {
@@ -96,6 +169,8 @@ namespace AASharp
         {
             if (startupSeen || !StartupHook.Managed) return;
             startupSeen=true;
+            try { Gui.UseCachedStartupAvatars(); }
+            catch (Exception) { /* Unknown upstream version. Keep its native release notes. */ }
             try
             {
                 var view=Gui.ResourceStatus();
