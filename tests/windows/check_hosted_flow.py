@@ -32,14 +32,14 @@ class HostBox(Mailbox):
     def job(self):
         return json.loads((self.root / "workflow.json").read_bytes())
 
-    def host(self, token=None):
+    def host(self, token=None, request=ROTATE):
         self.token = None
         env = dict(os.environ, AASHARP_PROFILE_HANDOFF=token or "")
         with subprocess.Popen([str(self.exe), "--test-host"], cwd=self.root, env=env, encoding="utf-8",
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE) as self.proc:
             self.pid = self.proc.pid
             try:
-                self.proc.stdin.write(json.dumps({"request": ROTATE} if token is None else {}) + "\n")
+                self.proc.stdin.write(json.dumps({"request": request} if token is None else {}) + "\n")
                 self.proc.stdin.flush()
                 assert self.proc.wait(timeout=25) == 0
             finally:
@@ -59,6 +59,7 @@ class HostBox(Mailbox):
         # A normal status observer must leave the signed checkpoint alone.
         public = self.call("status")["workflow"]
         assert public["state"] == "preparing" and first not in json.dumps(public), public
+        assert public["progress"]["state"] == "running" and not public["progress"]["can_preview_remaining"]
         assert self.host("a" * 64) == initial
         self.mode = "starting"
         mid = self.host(first)
@@ -74,7 +75,29 @@ class HostBox(Mailbox):
             "switch_profile", "switch", "remaining", "switch_profile", "switch", "remaining", "switch_profile"]
         assert len(done["receipts"]) == 4 and not done.get("hosted_handoff")
 
+        # Interrupt a real handoff after A. A separate observer can preview
+        # the exact tail, but cannot auto-submit it nor reuse the old job ID.
         self.requests.clear()
+        self.host()
+        checkpoint = self.host(self.token)
+        assert checkpoint["completed"] == [1] and checkpoint["next_profile"] == PROFILES[1]
+        assert self.call("stop")["state"] == "stopping"
+        stopped = self.host(self.token)
+        assert stopped["state"] == "stopped" and stopped["completed"] == [1]
+        stopped_id = stopped["id"]
+        assert self.call("status")["workflow"]["progress"]["can_preview_remaining"]
+        request = self.call("plan", {"remaining_from": stopped_id})["remaining_request"]
+        assert request == {"profiles":PROFILES[1:], "scope":"profiles", "remaining_from":stopped_id}
+        assert self.job == stopped
+        complete = self.host(request=request)
+        assert complete["state"] == "completed" and complete["continued_from"] == stopped_id
+        assert self.call("start", request, success=False)["code"] == "REMAINING_STALE"
+        assert [r["expected_profile"] for r in self.requests if r["action"]=="start"] == [
+            PROFILES[0], PROFILES[0], PROFILES[1], PROFILES[1]]
+        print("Interrupted between hosts, then completed only the remaining profile")
+
+        self.requests.clear()
+        self.profile = "默认"
         self.host()
         assert self.call("stop")["state"] == "stopping"
         assert self.host(self.token)["state"] == "stopped"

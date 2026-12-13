@@ -17,6 +17,7 @@ internal static partial class Cli
           aa# plan            Check tasks, limits and approvals without starting
           aa# plan --all      Preview the same tasks for every saved account
           aa# plan --profiles Check all MAA profiles or name them in order
+          aa# plan --remaining Preview unstarted profiles after an interruption
           aa# plan --protect  Preview with inventory protection for this run
           aa# profiles        List MAA profile names and wake-up settings
           aa# status          Check connection and progress
@@ -29,6 +30,7 @@ internal static partial class Cli
     // request, a login list, or consent from a human-readable command.
     static Obj ReadPlanOptions(string[] args)
     {
+        if (args is ["--remaining"]) return new Obj { ["remaining_from"]="latest" };
         var result=new Obj();
         if (args.Count(x=>x=="--protect")==1)
         {
@@ -93,6 +95,9 @@ internal static partial class Cli
             "MAA_INSTALL_BUSY"=>"AA# is already setting up MAA. Wait for setup to finish.",
             "MAA_INVALID_PACKAGE"=>"The MAA package could not be verified. Use the original supported ZIP.",
             "RESOURCE_APPROVAL"=>"Check resource use in aa# plan. Nothing started.",
+            "REMAINING_STALE" or "REMAINING_CHANGED"=>"The previous run or profile settings changed. Review aa# status and make a new plan.",
+            "REMAINING_UNAVAILABLE"=>"No confirmed break between profiles. Check aa# status before restarting.",
+            "REMAINING_ARGUMENTS"=>"Check the exact remaining profiles and options with aa# plan --remaining.",
             "DEPOT_UNVERIFIED" or "NO_PROTECTED_TASKS"=>ReviewIssue(code,false)+".",
             "BUSY"=>"A task is in progress. Run aa# status to check it.",
             "MCP_DISABLED"=>"Enable local MCP control in AA#.",
@@ -149,8 +154,11 @@ internal static partial class Cli
             _ when Flag(gui,"idle") || state=="idle"=>"Idle",
             _=>"Task status unknown"
         };
-        if (Int(job,"total") is > 0 and var total && Int(job,"index") is > 0 and var index && index<=total)
+        if (Int(job,"total") is > 0 and var total && Int(job,"index") is > 0 and var index && index<=total &&
+            ActiveStates.Contains(state))
             status+=$" ({(Str(job,"scope")=="profiles"?"profile":"account")} {index} of {total})";
+        string progress=ProgressText(job?["progress"] as Obj,false);
+        if (progress!="") status+="\n"+progress;
         return offline ? "MAA is disconnected. Check the emulator in AA#."+ (status=="Idle"?"":"\n"+status)
             : "MAA connected. "+status;
     }
@@ -160,6 +168,8 @@ internal static partial class Cli
     static string Human(string action,Obj r)
     {
         if (action=="plan" && r["review"] is Obj) return ReviewText(r,false);
+        if (action=="status" && !Flag(r,"ok") && r["workflow"]?["progress"] is Obj progress)
+            return HumanFailure(action,r)+"\n"+ProgressText(progress,false);
         if (!Flag(r,"ok")) return HumanFailure(action,r);
         static string Instances(JsonNode? n) => n?["instances"] is Arr rows
             ? $"MuMu: {rows.Count} found, {rows.Count(x=>Str(x,"state")=="running")} running."

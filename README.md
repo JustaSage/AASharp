@@ -65,6 +65,8 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 
 在「AA#」页点「停止任务」或对助手说「停止当前任务」，然后核对状态。关闭聊天或断开 MCP 不会停止已提交的任务。若 MAA 意外退出，请重新打开 AA# 并查看上次执行结果，避免重复提交。
 
+开发版 preview.10 会在「当前任务」和 `aa# status` 里分开显示已完成、待核对和尚未开始的队列。两份配置之间中断时，用「预览剩余配置」或 `aa# plan --remaining` 查看剩余任务。只有完整核对了前面各号的回执，才会提供[继续执行的选项](maa-arknights-assistant/references/tasks.md#中断后只继续剩余配置)。
+
 支持本机 MCP 的助手可以通过 `maa_status` 查询进度，通过 `maa_wait_event` 补读告警。默认连续 10 分钟没有可识别进展时提醒一次，提醒不会自动停止任务。最近 512 条事件保存在本机。能否主动显示通知取决于助手的 MCP 支持。详见[任务参数与停止](maa-arknights-assistant/references/tasks.md)和[故障排查](maa-arknights-assistant/references/manual/05-troubleshooting.md)。
 
 ## 升级与卸载

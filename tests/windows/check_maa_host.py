@@ -205,6 +205,8 @@ def check(dotnet, mock, hook, exe, root):
             # MaaCore would reject (or pick up) the following queue prematurely.
             pending = mcp.call("status")
             assert pending["workflow"]["id"] == key and pending["workflow"]["state"] == "switch", pending
+            assert pending["workflow"]["progress"]["items"][0]["state"] == "active", pending
+            assert not pending["workflow"]["progress"]["can_preview_remaining"]
             assert not pending["gui"]["idle"] and pending["gui"]["run"]["state"] == "running", pending
             assert not pending["workflow"].get("receipts") and len(runs()) == 2, pending
         (ipc / "mock-hold-core-tail").unlink()
@@ -221,6 +223,9 @@ def check(dotnet, mock, hook, exe, root):
         assert done["target"][1] == final and proc.wait(timeout=6) == 0
         with MCP(exe, ipc, env) as mcp:
             host(mcp, final)
+            status = mcp.call("status")["workflow"]
+            assert status["progress"]["confirmed"] == 2 and not status["progress"]["can_preview_remaining"]
+            assert "profile_host" not in status and "profile_phases" not in status
         assert len(runs()) == 5
         print("Verified two profile queues exactly once, fresh MAA owners and original profile restoration")
 
@@ -241,6 +246,36 @@ def check(dotnet, mock, hook, exe, root):
         stopped = wait_for(current, lambda row: row["id"] == key and row["state"] == "stopped")
         assert not stopped["completed"] and "hosted_handoff" not in stopped and len(runs()) == 5
         print("A stop during the acknowledged handoff prevented all successor tasks")
+
+        # Now stop exactly after the first queue. Reconnect a new MCP client.
+        # The remaining profile should be runnable once, without replaying A.
+        (ipc / "mock-restart-ready").unlink()
+        (ipc / "mock-hold-restart").touch()
+        with MCP(exe, ipc, env) as mcp:
+            owner = wait_for(lambda: mcp.call("desktop_status"),
+                             lambda r: r.get("ok") and r.get("pid") != final)
+            batch = submit(mcp, scope="profiles", profiles=["夜班 / B", "test"], preserve_inventory=True)
+            wait_for((ipc / "mock-restart-ready").is_file, bool)
+            assert current()["completed"] == [1] and len(runs()) == 7
+            assert mcp.call("stop")["state"] == "stopping"
+        (ipc / "mock-hold-restart").unlink()
+        stopped = wait_for(current, lambda r: r["id"] == batch and r["state"] == "stopped")
+        with MCP(exe, ipc, env) as mcp:
+            wait_for(lambda: mcp.call("desktop_status"),
+                     lambda r: r.get("ok") and r.get("pid") != owner["pid"])
+            w = mcp.call("status")["workflow"]
+            assert w["id"] == batch and w["progress"]["can_preview_remaining"], w
+            assert [i["state"] for i in w["progress"]["items"]] == ["completed", "not_started"]
+            plan = mcp.call("plan", remaining_from=batch)
+            request = plan["remaining_request"]
+            assert request == dict(scope="profiles", profiles=["test"], preserve_inventory=True, remaining_from=batch)
+            assert len(runs()) == 7 and not mcp.call("start", remaining_from=batch)["ok"]
+            key = submit(mcp, **request)
+            result = finished(key)
+            assert result["continued_from"] == batch and result["completed"] == [1]
+            assert mcp.call("start", **request)["code"] == "REMAINING_STALE"
+        assert [r["profile"] for r in runs()[5:]] == ["夜班 / B"] * 2 + ["test"] * 2
+        print("New MCP after interrupted host handoff ran only the untouched profile, once")
     finally:
         (ipc / "mock-hold-core-tail").unlink(missing_ok=True)
         (ipc / "mock-hold-queue").unlink(missing_ok=True)

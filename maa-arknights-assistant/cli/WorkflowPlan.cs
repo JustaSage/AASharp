@@ -264,12 +264,13 @@ internal static partial class Cli
         _ => item?.DeepClone()
     };
 
-    private static (Obj Preview, Obj Pins) ProfilePlan(Obj gui, Obj p, bool inspect=false)
+    private static (Obj Preview, Obj Pins) ProfilePlan(Obj gui, Obj p, bool inspect=false,
+        Dictionary<string,Obj>? inventory=null)
     {
         Require(p.All(k => k.Key is "scope" or "profiles" or "allow" or "overrides" or "preserve_inventory"),
             "多配置计划含有未支持的字段");
         _=ExpandDailyOptions(gui,p); // Validate the policy before selecting a profile.
-        var configs = ProfileInventory(gui);
+        var configs = inventory ?? ProfileInventory(gui);
         // Listing all saved profiles is deliberately a preview-only shorthand.
         var names = inspect && !p.ContainsKey("profiles") ? AccountStrings(configs.Keys) : p["profiles"] as Arr;
         Require(names is { Count: > 0 } && names.All(n => n?.GetValueKind() == JsonValueKind.String &&

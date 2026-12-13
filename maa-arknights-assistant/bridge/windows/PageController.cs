@@ -5,6 +5,7 @@ namespace AASharp;
 internal static partial class Cli
 {
     static string pageMessage="";
+    static string previewRun="";
     static bool inspecting;
 
     static async Task UpdatePage()
@@ -74,9 +75,15 @@ internal static partial class Cli
             "switch"=>"正在切换账号","task" or "remaining" or "daily"=>"任务执行中",
             "completed"=>"上次任务已完成","failed"=>"上次任务失败，请在主页核对日志",
             "needs_attention"=>"需要确认上次执行结果","stopping"=>"正在停止","stopped"=>"已停止",_=>"空闲" };
-        if (active && Int(job,"total")>0) status+=$"  ·  {Int(job,"index")} / {Int(job,"total")}";
+        if (active && Int(job,"total")>0 && Int(job,"index")>0) status+=$"  ·  {Int(job,"index")} / {Int(job,"total")}";
         if (nativeBusy) status="MAA 正在执行任务，请在主页查看";
         SetElement("Progress","Text",status);
+        var report=DescribeProgress(job);
+        var detail=nativeBusy ? "" : ProgressText(report,true);
+        SetElement("RunDetails","Text",detail);
+        SetVisibility(Element("RunDetails"),detail!="");
+        previewRun=Flag(report,"can_preview_remaining") && !nativeBusy ? Str(job,"id") : "";
+        SetVisibility(Element("PreviewRemaining"),previewRun!="");
         RenderTimers();
         SetElement("Stop","IsEnabled",active && state!="stopping");
         SetElement("Health","Text",AllowMcp?"已在 MAA 中运行":"MCP 控制已关闭");
@@ -97,16 +104,17 @@ internal static partial class Cli
         if (visibility.ToString()!=desired) SetProperty(element,"Visibility",Enum.Parse(visibility.GetType(),desired));
     }
 
-    static async Task ShowPlanPreview()
+    static async Task ShowPlanPreview(string? remainingFrom=null)
     {
         var scope=Property(Element("PreviewScope"),"SelectedIndex") switch {
             0=>"current", 1=>"all", 2=>"profiles", _=>throw new InvalidOperationException("未选择预览范围")
         };
         var request=new Obj { ["scope"]=scope };
         if (Property(Element("PreviewProtected"),"IsChecked") is true) request["preserve_inventory"]=true;
+        if (remainingFrom!=null) request=new Obj { ["remaining_from"]=remainingFrom };
         void Enable(bool enabled)
         {
-            foreach (string control in new[]{"Preview","PreviewScope","PreviewProtected","DismissPreview"})
+            foreach (string control in new[]{"Preview","PreviewRemaining","PreviewScope","PreviewProtected","DismissPreview"})
                 SetElement(control,"IsEnabled",enabled);
         }
         Enable(false);
@@ -161,6 +169,9 @@ internal static partial class Cli
             {
                 case "Preview":
                     await ShowPlanPreview();
+                    break;
+                case "PreviewRemaining":
+                    if (previewRun!="") await ShowPlanPreview(previewRun);
                     break;
                 case "TimerDetails":
                     await ToggleTimerDetails();

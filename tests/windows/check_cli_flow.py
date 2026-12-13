@@ -254,13 +254,16 @@ class Mailbox:
         assert [r["action"] for r in self.requests] == ["start", "stop"]
         self.mode = ""
         job = self.run_job(ALL)
+        assert job["progress"]["confirmed"] == 2 and not job["progress"]["can_preview_remaining"]
+        assert [item["state"] for item in job["progress"]["items"]] == ["completed","completed"]
         assert [r["mode"] for r in self.requests] == ["switch", "task"] * 2
         assert [r["account_verification"] for r in job["receipts"][::2]] == ["current_ocr", "selected_row"]
         self.mode = "daily"
         plan = self.call("plan", {"scope": "all"})
         assert plan["account_scan"] == "pending_on_start" and plan["accounts_scanned"] is False
         assert plan["wake_per_account"] and [t["type"] for t in plan["tasks"]] == ["Award","Mall"]
-        assert self.run_job({"scope": "all"})["completed"] == [1, 2]
+        daily = self.run_job({"scope": "all"})
+        assert daily["completed"] == [1, 2] and daily["progress"]["confirmed"] == 2
         assert [r.get("mode", r["action"]) for r in self.requests] == ["sync"] + ["switch", "remaining"] * 2
         for req in self.requests[2::2]:
             assert [(t["index"],t["type"]) for t in req["queue"]] == [(1,"Award"),(3,"Mall")]

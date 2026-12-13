@@ -16,6 +16,7 @@ class PlanBox(Mailbox):
     def __init__(self, root, exe):
         super().__init__(root, exe)
         self.reads = []
+        self.interrupt = ""
 
     def snapshot(self, name):
         gui = super().snapshot(name)
@@ -58,6 +59,16 @@ class PlanBox(Mailbox):
     def reply(self, request):
         if request["action"] in ("status", "profiles"):
             self.reads.append(request["action"])
+        if (self.interrupt == "boundary" and request["action"] == "switch_profile"
+                and request["profile"] == PROFILES[1]):
+            job = json.loads((self.root / "workflow.json").read_text(encoding="utf-8"))
+            assert job["completed"] == [1]
+            (self.root / ("cancel-" + job["id"])).touch()
+        if (self.interrupt == "partial" and self.profile == PROFILES[1]
+                and request.get("mode") == "remaining"):
+            reply = super().reply(request)
+            self.run["state"] = "unverified"
+            return reply
         if request["action"] == "start" and request["mode"] == "daily":
             self.requests.append(request)
             self.run = dict(id=request["id"], state="completed", evidence=["daily"])
@@ -171,6 +182,73 @@ class PlanBox(Mailbox):
         assert [x["type"] for x in self.requests[0]["queue"]] == ["StartUp","Award"]
         assert self.preview({})["missing_allow"] == ["free_gacha","medicine","stone"]
 
+    def remaining_cases(self):
+        self.profile, self.mode, self.interrupt = "默认", "cost", "boundary"
+        stopped = self.run_job(dict(ROTATE, allow=["stone"]), "stopped")
+        self.interrupt = ""
+        self.requests.clear()
+        assert "profile_pins" not in stopped and "request" not in stopped
+        report = stopped["progress"]
+        assert report["confirmed"] == 1 and report["not_started"] == 1 and report["can_preview_remaining"]
+        assert [item["state"] for item in report["items"]] == ["completed", "not_started"]
+        assert "aa# plan --remaining" in self.command("status")
+        prior = {"remaining_from":stopped["id"]}
+        result = self.preview(prior)
+        assert "Only unstarted profiles" in self.command("plan","--remaining")
+        assert self.preview({"remaining_from":"latest"})["remaining_request"] == result["remaining_request"]
+        assert result["missing_allow"] == ["stone"] and len(result["runs"]) == 1
+        request = result["remaining_request"]
+        assert request == dict(prior, scope="profiles", profiles=PROFILES[1:])
+        assert self.call("start", request, False)["code"] == "RESOURCE_APPROVAL"
+        for bad in (dict(ROTATE, **prior),dict(request,overrides={}),dict(request,remaining_from="latest"),
+                    dict(request,remaining_from="0"*32),dict(request,preserve_inventory=True),prior):
+            self.call("start",bad,False)
+        assert self.preview(dict(prior,allow=["stone"]),False)["code"] == "REMAINING_ARGUMENTS"
+        assert self.preview({"remaining_from":"f"*32},False)["code"] == "REMAINING_STALE"
+        self.mode = ""
+        assert self.preview(prior,False)["code"] == "REMAINING_CHANGED"
+        assert self.call("start",dict(request,allow=["stone"]),False)["code"] == "REMAINING_CHANGED"
+        self.mode = "cost"
+        checkpoint = self.root / "workflow.json"
+        clean = checkpoint.read_bytes()
+        for change in ("pending", "missing_pending", "receipt", "proof", "duplicate", "phases", "host", "completed"):
+            saved = json.loads(clean)
+            if change == "pending": saved["submission_pending"] = True
+            if change == "missing_pending": saved.pop("submission_pending")
+            if change == "receipt": saved["receipt"] = "9"*32
+            if change == "proof": saved["receipts"][0].pop("account_verification")
+            if change == "duplicate": saved["receipts"][1]["id"] = saved["receipts"][0]["id"]
+            if change == "phases": saved["profile_phases"][0] = False
+            if change == "host": saved["profile_host"] = "wrong"
+            if change == "completed": saved["completed"] = [2]
+            checkpoint.write_text(json.dumps(saved), encoding="utf-8")
+            self.preview(prior,False)
+            self.call("start",dict(request,allow=["stone"]),False)
+        checkpoint.write_bytes(clean)
+        assert not self.requests
+        resumed = self.run_job(dict(request,allow=["stone"]))
+        assert resumed["continued_from"] == stopped["id"] and resumed["progress"]["confirmed"] == 1
+        assert [r.get("mode") for r in self.requests if r["action"]=="start"] == ["switch","remaining"]
+        assert all(r["expected_profile"] == PROFILES[1] for r in self.requests if r["action"]=="start")
+        assert self.call("start",dict(request,allow=["stone"]),False)["code"] == "REMAINING_STALE"
+        self.profile, self.mode, self.interrupt = "默认", "", "partial"
+        uncertain = self.run_job(ROTATE, "failed")
+        self.interrupt = ""
+        self.requests.clear()
+        progress = uncertain["progress"]
+        assert not progress["can_preview_remaining"] and progress["confirmed"] == 1
+        assert [r["state"] for r in progress["items"]] == ["completed","check"]
+        assert self.preview({"remaining_from":uncertain["id"]},False)["code"] == "REMAINING_UNAVAILABLE"
+        assert "check result before retrying" in self.command("status")
+        assert not self.requests
+        self.profile, self.mode, self.interrupt = "默认", "protected", "boundary"
+        clean = self.run_job(dict(ROTATE,preserve_inventory=True), "stopped")
+        self.interrupt = ""
+        plan = self.preview({"remaining_from":clean["id"]})
+        assert plan["remaining_request"]["preserve_inventory"] and not plan["missing_allow"]
+        assert plan["review"]["items"][0]["tasks"] == ["StartUp","Award","Mall"]
+        print("Confirmed profile prefix, fresh approval, stale/partial rejection and protected tail passed.")
+
     def mcp_cases(self):
         self.mode = "depot"
         with subprocess.Popen([self.exe, "--test-desktop"], cwd=self.root, text=True, encoding="utf-8",
@@ -213,6 +291,7 @@ def check(dotnet):
             box.review_cases()
             box.mcp_cases()
             box.protected_cases()
+            box.remaining_cases()
             assert not box.error
         finally:
             box.quit.set()

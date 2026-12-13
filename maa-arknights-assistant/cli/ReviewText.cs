@@ -73,6 +73,8 @@ internal static partial class Cli
         if (Int(summary,"approval_count") is >0 and var approvals)
             head+=zh?$" · {approvals} 项需要授权":$" · {approvals} need approval";
         var lines=new List<string> { (zh?"仅预览 · ":"Preview only · ")+head };
+        if (plan["remaining_request"]!=null)
+            lines.Add(zh?"仅包含上次尚未开始的配置，资源授权需重新确认。":"Only unstarted profiles. Previous approvals do not carry over.");
         if (Flag(summary,"busy")) lines.Add(zh?"当前有任务或准备工作，暂不能开始。":"Busy. Wait for the current operation to finish.");
         if (Flag(summary,"preserve_inventory")) lines.Add(zh?"保护仓库已开启。":"Inventory protection is on.");
         if (scope=="all")

@@ -80,4 +80,22 @@ watch.Finished(start.AddSeconds(6));
 Check(!watch.Observe(pending with {Pending=false,Version=start.AddDays(1)},start.AddSeconds(7),true));
 Check(watch.Report()?["state"]?.GetValue<string>()=="applied");
 Check(typeof(AccountNames).Assembly.GetManifestResourceNames().Length==0);
+// The first destination finished both operations. A transport timeout on the
+// second one leaves it uncertain, even when its first operation was confirmed.
+string[][] batch=[["load","save"],["load","save"],["load"]];
+RunProgress.Receipt[] prefix=[new(1,"load","a",true),new(1,"save","b",true)];
+var clean=RunProgress.Assess(batch,[1],prefix,2,"b",false,false,false);
+Check(clean is { AtBoundary:true, FirstUnstarted:2 } && clean.Value.State(1)==RunProgress.ItemState.Completed);
+Check(RunProgress.Assess(batch,[1],prefix,2,"b",true,false,false) is {AtBoundary:false,Check:2});
+Check(RunProgress.Assess(batch,[1],[..prefix,new(2,"load","c",true)],2,"c",false,false,false)
+    is {AtBoundary:false,Check:2,FirstUnstarted:3});
+Check(RunProgress.Assess(batch,[1],prefix,2,"b",false,true,false) is {AtBoundary:false,Active:2});
+Check(RunProgress.Assess(batch,[1],prefix,2,"x",false,false,false) is {AtBoundary:false,Check:2});
+Check(RunProgress.Assess(batch,[1],prefix,2,"a",false,false,false)==null);
+Check(RunProgress.Assess(batch,[2],prefix,2,"b",false,false,false)==null);
+Check(RunProgress.Assess(batch,[1],prefix,2,"b",false,false,true)==null);
+Check(RunProgress.Assess(batch,[1],[new(1,"load","a",false),prefix[1]],2,"b",false,false,false)==null);
+Check(RunProgress.Assess(batch,[1],prefix,1,"b",true,false,false)==null);
+Check(RunProgress.Assess([["load"]],[1],[prefix[0]],1,"a",false,false,true)
+    is {AtBoundary:false,Completed:1,FirstUnstarted:2});
 Console.WriteLine("CC0 sources work without MAA, game data, Windows UI, network access or bridge binaries.");

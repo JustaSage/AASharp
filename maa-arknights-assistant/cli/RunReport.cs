@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: CC0-1.0
+namespace AASharp;
+
+internal static partial class Cli
+{
+    // Freeze the number of operations before the first profile switch. The
+    // current checkboxes are not evidence of what a previous host actually ran.
+    static Arr ProfilePhases(Obj plan) => new(plan["runs"]!.AsArray().Select(row =>
+        (JsonNode?)JsonValue.Create(row!["tasks"]!.AsArray().Count > 1)).ToArray());
+
+    static bool RunId(string value) => Regex.IsMatch(value,@"\A[0-9a-f]{32}\z");
+
+    static RunProgress.Report? ReadProgress(Obj job)
+    {
+        try
+        {
+            string scope=Str(job,"scope"), state=Str(job,"state");
+            bool active=ActiveStates.Contains(state);
+            if (!RunId(Str(job,"id")) || Int(job,"worker_protocol")!=1 ||
+                !active && state is not ("failed" or "stopped" or "needs_attention" or "completed") ||
+                job["request"] is not Obj request || Str(request,"scope","current")!=scope ||
+                job["completed"] is not Arr completed || job["receipts"] is not (null or Arr)) return null;
+            bool pending=job["submission_pending"]?.GetValue<bool>() ?? false;
+            string last=job["receipt"]?.GetValue<string>() ?? "";
+            if (last!="" && (!RunId(last) || job["submission_pending"]==null)) return null;
+            int current=job["index"]?.GetValue<int>() ?? 0;
+            int total=job["total"]?.GetValue<int>() ?? 0;
+            var done=completed.Select(value=>value!.GetValue<int>()).ToArray();
+            var entries=job["receipts"] as Arr ?? new Arr();
+            var phases=new List<string[]>();
+            switch (scope)
+            {
+                case "profiles":
+                    if (request["profiles"] is not Arr { Count: > 0 } names ||
+                        job["profile_phases"] is not Arr steps || steps.Count!=names.Count ||
+                        total!=names.Count || names.Any(n=>string.IsNullOrWhiteSpace(n?.GetValue<string>())) ||
+                        names.Select(n=>n!.GetValue<string>()).Distinct().Count()!=total) return null;
+                    foreach (var step in steps) phases.Add(step!.GetValue<bool>() ? ["switch","remaining"] : ["switch"]);
+                    break;
+                case "all":
+                    // Before the roster scan there is no trustworthy number of items.
+                    if (total is < 1 or > 100) return null;
+                    for (int i=0;i<total;i++) phases.Add(["switch", Str(request,"task")==""?"remaining":"task"]);
+                    break;
+                case "current":
+                    if (job.ContainsKey("index") || job.ContainsKey("total")) return null;
+                    current=1;
+                    phases.Add([Str(request,"task")==""?"daily":"task"]);
+                    break;
+                default: return null;
+            }
+            var receipts=new List<RunProgress.Receipt>();
+            foreach (var node in entries)
+            {
+                if (node is not Obj row || !RunId(Str(row,"id"))) return null;
+                string op=Str(row,"mode");
+                if (op=="task" && Str(row,"task")!=Str(request,"task")) return null;
+                receipts.Add(new(scope=="current" && !row.ContainsKey("index") ? 1 : Int(row,"index"),
+                    op, Str(row,"id"), op!="switch" || Str(row,"account_verification") is "current_ocr" or "selected_row"));
+            }
+            if (job["failed_receipt"]!=null && (last=="" || last!=Str(job,"failed_receipt") ||
+                receipts.Any(r=>r.Id==last))) return null;
+            return RunProgress.Assess(phases,done,receipts,current,last,pending,active,state=="completed");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or FormatException or NullReferenceException or OverflowException)
+        {
+            return null;
+        }
+    }
+
+    static Obj? DescribeProgress(Obj job)
+    {
+        var scope=Str(job,"scope");
+        if (scope is not ("current" or "all" or "profiles")) return null;
+        if (ReadProgress(job) is not {} report)
+            return new Obj { ["state"]=scope=="all" && job["total"]==null ? "roster_unknown" : "unverified",
+                ["can_preview_remaining"]=false, ["next_action"]="check_run" };
+        bool continuation=scope=="profiles" && report.AtBoundary;
+        var items=new Arr();
+        for (int i=1;i<=report.Total;i++)
+        {
+            string state=report.State(i) switch {
+                RunProgress.ItemState.Completed=>"completed", RunProgress.ItemState.InProgress=>"active",
+                RunProgress.ItemState.Check=>"check", _=>"not_started" };
+            var item=new Obj { ["index"]=i, ["state"]=state };
+            if (scope=="profiles") item["profile"]=job["request"]!["profiles"]![i-1]!.DeepClone();
+            items.Add(item);
+        }
+        string next=report.Running ? "wait" : report.Check!=0 ? "check_run" :
+            continuation ? "preview_remaining" : Str(job,"state")=="completed" ? "done" : "check_run";
+        return new Obj { ["state"]=report.Running ? "running" : report.Check!=0 ? "needs_review" :
+                report.Total==report.Completed ? "queues_completed" : "interrupted",
+            ["total"]=report.Total, ["confirmed"]=report.Completed,
+            ["not_started"]=report.Total-report.FirstUnstarted+1, ["items"]=items,
+            ["next_action"]=next, ["can_preview_remaining"]=continuation };
+    }
+
+    static Obj PublicWorkflow()
+    {
+        var job=Current();
+        if (DescribeProgress(job) is Obj progress) job["progress"]=progress;
+        // Only the in-process worker may use the saved request and handoff data.
+        foreach (var key in new[]{"profile_pins","profile_phases","profile_host","queue_pin","roster_pin","hosted_handoff","request"})
+            job.Remove(key);
+        return job;
+    }
+
+    static string ProgressText(Obj? progress,bool zh)
+    {
+        if (progress==null) return "";
+        if (progress["items"] is not Arr items)
+            return Str(progress,"state")=="roster_unknown"
+                ? (zh?"账号名单尚未确认。":"Account list not confirmed yet.")
+                : (zh?"无法核对上次回执，请先查看 MAA 日志。":"Receipts could not be verified. Check MAA before restarting.");
+        int done=Int(progress,"confirmed"), total=items.Count;
+        string header=zh?$"已核对完成 {done} / {total}":$"Confirmed {done} of {total}";
+        if (total==1 && done==1) return "";
+        var lines=new List<string> { header };
+        var visible=items.Take(12).ToList();
+        // Keep the affected item visible even in a long rotation.
+        if (items.FirstOrDefault(x=>Str(x,"state") is "check" or "active") is Obj focus &&
+            !visible.Contains(focus)) visible[^1]=focus;
+        foreach (var item in visible)
+        {
+            string name=VisibleLabel(Str(item,"profile"));
+            if (name=="") name=(zh?"第 ":"Queue ")+Int(item,"index")+(zh?" 份":"");
+            string detail=Str(item,"state") switch {
+                "completed"=>zh?"已完成":"completed", "active"=>zh?"处理中":"in progress",
+                "check"=>zh?"结果待核对，请勿重跑":"check result before retrying", _=>zh?"尚未开始":"not started" };
+            lines.Add(name+" · "+detail);
+        }
+        if (items.Count>visible.Count) lines.Add(zh?$"另有 {items.Count-visible.Count} 份":$"{items.Count-visible.Count} more");
+        if (Flag(progress,"can_preview_remaining"))
+            lines.Add(zh?"可单独预览未开始的配置。":"Preview unstarted profiles with aa# plan --remaining.");
+        return string.Join("\n",lines);
+    }
+}

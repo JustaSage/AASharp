@@ -19,6 +19,9 @@ jobs:
       - name: Check installer timeouts and uncertain receipts without installing
         shell: pwsh
         run: ./tests/windows/check_bootstrap_process.ps1
+      - name: Measure the collapsed and expanded AA# tab without running MAA
+        shell: pwsh
+        run: pwsh -STA -NoProfile -File ./tests/windows/check_host_page.ps1
       - name: Run Python tests including the simulated GUI and ADB workflows
         run: python -B -m unittest discover -s tests -v
       - uses: actions/setup-dotnet@v4

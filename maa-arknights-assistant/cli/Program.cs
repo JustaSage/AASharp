@@ -80,14 +80,14 @@ internal static partial class Cli
         }
         catch (Exception e) when (e is TimeoutException or InvalidOperationException or IOException)
         {
-            var failed = new Obj { ["ok"]=false, ["connected"]=false, ["error"]=e.Message, ["workflow"]=Current(),
+            var failed = new Obj { ["ok"]=false, ["connected"]=false, ["error"]=e.Message, ["workflow"]=PublicWorkflow(),
                 ["help"]=Docs("GUI 桥接 启动 日志") };
             if (action is "doctor" or "diagnose") failed["capture_tool"]="maa_capture";
             return failed;
         }
         return action switch
         {
-            "status" => new Obj { ["ok"]=true, ["workflow"]=Current(), ["gui"]=Present(s) },
+            "status" => new Obj { ["ok"]=true, ["workflow"]=PublicWorkflow(), ["gui"]=Present(s) },
             "settings" => Present(s),
             "doctor" => new Obj { ["ok"]=true, ["connected"]=true, ["gui"]=Present(s), ["diagnosis"]=Diagnosis(s) },
             "diagnose" => Diagnosis(s),

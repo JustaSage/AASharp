@@ -40,7 +40,7 @@
 
 ## 二进制核验
 
-两份项目文件都嵌入账号数据和手册。审计时 MSBuild 枚举到 45 份 CLI C# 源文件，桥接另行编译其中 43 份及自身源码。CLI 又嵌入编好的桥接 DLL。Windows 主程序及桥接 DLL 因此继续按 AGPL-3.0-only 分发。另行下载的官方 MAA 完整包没有打入 AA# 安装包。
+两份项目文件都嵌入账号数据和手册。初次审计时 MSBuild 枚举到 45 份 CLI C# 源文件，桥接另行编译其中 43 份及自身源码。preview.10 加入预览、定时与中断接续后，复核为 53 份和 51 份，桥接仍只排除 `DesktopUi.cs` 与 `Mcp.cs`。CLI 又嵌入编好的桥接 DLL。Windows 主程序及桥接 DLL 因此继续按 AGPL-3.0-only 分发。另行下载的官方 MAA 完整包没有打入 AA# 安装包。
 
 [核验脚本](../tests/windows/check_distribution.ps1)用 MSBuild 读取实际编译项，读取 PE 资源表比对嵌入的桥接、模板表、视图、许可及其他静态资源。另用[单文件测试](../tests/windows/check_cli_bundle.py)在只提供 EXE 的环境核对 `--licenses`、版本、命令和手册。运行时许可取自实际还原的 .NET 包。具体命令见 [BUILDING.md](../BUILDING.md)。
 

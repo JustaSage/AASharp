@@ -57,10 +57,19 @@ internal static partial class Cli
         using var lease = Lock();
         Require(!Active(), "已有任务未结束，请检查 status");
         var gui = Connected(true, true);
+        Dictionary<string,Obj>? inventory=null;
+        string? previous=null;
+        if (p.ContainsKey("remaining_from"))
+        {
+            var (selection,error)=RemainingProfiles(gui,p,false,out inventory);
+            if (error!=null) return error;
+            previous=Str(p,"remaining_from");
+            p=selection!;
+        }
         p = ExpandDailyOptions(gui, p);
         Obj? pins = null;
         Obj preview;
-        if (Str(p, "scope") == "profiles") (preview, pins) = ProfilePlan(gui, p);
+        if (Str(p, "scope") == "profiles") (preview, pins) = ProfilePlan(gui, p,inventory:inventory);
         else preview = Plan(gui, p);
         if (preview["missing_allow"] is Arr {Count:>0} missing)
             return new Obj { ["ok"]=false, ["code"]="RESOURCE_APPROVAL", ["missing_allow"]=missing.DeepClone(),
@@ -77,7 +86,14 @@ internal static partial class Cli
         var job = new Obj { ["id"] = id, ["state"] = "queued", ["scope"] = Str(preview, "scope"),
             ["completed"] = new Arr(), ["target"] = Identity(gui), ["request"] = request,
             ["worker_protocol"] = 1, ["updates"] = updates.DeepClone(), ["created"] = Now() };
-        if (pins != null) job["profile_pins"] = pins;
+        if (pins != null)
+        {
+            job["profile_pins"] = pins;
+            job["total"] = pins.Count;
+            job["profile_phases"] = ProfilePhases(preview);
+            job["profile_host"] = ProfileHost(gui);
+            if (previous!=null) job["continued_from"]=previous;
+        }
         else job["queue_pin"] = Pin(CanonicalPlan(preview["tasks"])!);
         if (request.Remove("expected_accounts"))
             job["roster_pin"] = RosterPin(p["expected_accounts"], Str(gui, "client"));

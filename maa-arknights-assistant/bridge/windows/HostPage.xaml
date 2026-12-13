@@ -27,11 +27,15 @@
         </StackPanel>
       </Border>
       <Grid Margin="4,21,4,16">
-        <StackPanel>
+        <StackPanel Margin="0,0,122,0">
           <TextBlock Text="当前任务" FontSize="16" FontWeight="SemiBold"/>
-          <TextBlock x:Name="Progress" Margin="0,7,0,0" Text="空闲" Opacity=".76"/>
+          <TextBlock x:Name="Progress" Margin="0,7,0,0" Text="空闲" Opacity=".76" TextWrapping="Wrap"/>
+          <TextBlock x:Name="RunDetails" Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+          <Button x:Name="PreviewRemaining" Content="预览剩余配置" Visibility="Collapsed"
+                  ToolTip="只检查尚未开始的配置，不启动任务，不沿用上次资源授权。"
+                  HorizontalAlignment="Left" Margin="0,9,0,0" MinWidth="116" Height="32"/>
         </StackPanel>
-        <Button x:Name="Stop" Content="停止任务" MinWidth="104" Height="32" HorizontalAlignment="Right" VerticalAlignment="Center" IsEnabled="False"/>
+        <Button x:Name="Stop" Content="停止任务" MinWidth="104" Height="32" HorizontalAlignment="Right" VerticalAlignment="Top" IsEnabled="False"/>
       </Grid>
       <Border Height="1" Background="#348096AD"/>
       <StackPanel Margin="4,14,4,14">

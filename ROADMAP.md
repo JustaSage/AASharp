@@ -30,6 +30,14 @@
 - **复用**　新增脚本函数和测试按 CC0 提供。`Invoke-AASharpProcess` 的普通参数调用可独立取用，`-Queue` 分支和[结果约定](maa-arknights-assistant/references/setup.md#安装回执)针对 AA#。
 - **下一步**　把任务中断也区分为已核对完成、执行结果待确认和尚未开始，防止重新执行已消耗资源的队列。
 
+### 第 4 轮 · 从尚未开始的配置继续
+
+- **问题**　第一份已完成，第二份仅切号时，回执数量不能说明剩余任务。整批重跑可能重复消耗资源。
+- **改进**　AA# 页、`aa# status` 和 `maa_status` 按项展示进度。仅在两份配置之间明确中断时才提供[预览剩余配置](maa-arknights-assistant/references/tasks.md#中断后只继续剩余配置)。继续时复核整批配置、设备和执行顺序，启动须重新提交完整的剩余配置清单及本次授权。没有后台重试。
+- **验证**　[模拟队列](tests/windows/check_plan.py)覆盖切号成功但后续未确认、缺少回执、重复编号、旧 ID、授权及保护仓库。[多进程测试](tests/windows/check_hosted_flow.py)在两次宿主交接之间中断，再启动新宿主只执行剩下的一份。[WPF 布局测试](tests/windows/check_host_page.ps1)覆盖三种宽度下的展开和收起。以上均未使用真实账号。
+- **复用**　[RunProgress.cs](maa-arknights-assistant/cli/RunProgress.cs) 只处理顺序批次、操作和回执，独立按 CC0 提供，见[无依赖示例](tests/standalone/README.md)。工作流映射和 MAA 操作分别保留在 `RunReport.cs` 与 `RemainingProfiles.cs` 中。
+- **下一步**　减少模型在读取安装及执行状态时需要猜测的信息，尤其是进程启动受阻、宿主重启及旧版客户端混用。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

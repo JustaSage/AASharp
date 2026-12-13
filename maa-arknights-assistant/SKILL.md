@@ -46,3 +46,4 @@ if ($hash -ne $app.sha256) { throw 'Invalid AA# installation' }
 - 单项用 `task`，临时字段用 `overrides`，如 `{"scope":"all","overrides":{"Fight.IsEnable":false}}`。不要猜字段。用户要求的限制无法满足就停止。可用 `aa# plan --help --json` 查看 MCP 参数。
 - 先用 `maa_plan` 核对 `review.state`、逐项 `review.items` 和 `missing_allow`，需要原始设置时再用 `maa_settings`。`blocked` 时不要启动。库存保持也可能用药或碎石。全部已保存账号的日常用 `{"scope":"all"}`，当前账号用 `{"scope":"current"}`。预览不等于已扫描。需要名单时用 `maa_accounts`。可先用 `maa_plan {"scope":"profiles"}` 检查所有配置。启动时必须按用户选择显式列出配置全名和顺序。只按明确授权同步或永久改配置。
 - 只在玩家要求执行时用相同参数调用一次 `maa_start`。不得擅自授权药剂、源石、抽卡或仓库物品。收到 `queued` 后由 AA# 独立运行。查询或中断恢复用 `maa_status`，需要跟踪时用 `maa_wait_event`。结果不明禁止重提。玩家要求停止时使用 `maa_stop`，仅明确要求退出时才在空闲后使用 `maa_shutdown`。
+- 中断后看 `maa_status.workflow.progress`。`check` 表示本号可能已经执行，不要整批重跑。仅当 `can_preview_remaining=true` 时，单独用 `remaining_from` 传本次工作流 ID 给 `maa_plan`。逐项说明剩余配置和消耗，玩家确认后才可把 `remaining_request` 交给 `maa_start`。资源授权须重新取得。

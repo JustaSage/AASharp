@@ -94,6 +94,25 @@ Windows 上两个已登录账号各刷 1-7 最多一次，只用现有理智。�
 
 以上是 configure 请求。可用 settings 查看实际支持的字段。IsEnable 控制勾选。日常文件由 GUI 的 ConfigFactory 延迟写盘。工具回读运行中模型，不并行编辑文件。不要用此接口输入程序路径、命令或凭据。不同 GUI 的字段并非一一对应，不支持的键会拒绝。任务机制和例外见 [MAA 任务手册](manual/04-tasks.md)。
 
+## 中断后只继续剩余配置
+
+Windows AA# preview.10 起，先看 AA# 页的「当前任务」、`aa# status` 或 `maa_status` 的 `workflow.progress`。每份配置单独列出，`confirmed` 只统计有完整回执的队列。配置管理里的名字可能与游戏里的登录名不同。
+
+| `items[].state` | 含义 |
+| --- | --- |
+| `completed` | 本项预期的每个步骤均有回执。多号切换还要核对登录结果。 |
+| `active` | 仍在准备或执行，保持等待。 |
+| `check` | 可能已消耗资源。先核对 MAA 日志和游戏现场，禁止自动重试。 |
+| `not_started` | 尚未提交该项的任务。 |
+
+例如主号完成，小号尚未开始时，可点击「预览剩余配置」或运行 `aa# plan --remaining`，不会切换账号。若小号只完成切号，或运行中断且回执不全，AA# 会要求先核对结果。全部队列完成后即使还原原配置失败，也不会建议重跑。
+
+1. 仅当 `workflow.progress.can_preview_remaining=true` 时，向 `maa_plan` 单独传 `{"remaining_from":"<workflow.id>"}`。读取 `review.items`、`missing_allow` 和 `remaining_request`。
+2. 确认玩家要继续，核对每份配置和消耗。向 `maa_start` 原样传入 `remaining_request`，仅在本次明确授权时另外传 `allow`。保护仓库和临时设置须与上次一致。仅传旧工作流 ID 无法启动。
+3. 本次提交有新的 `id`，`continued_from` 记录前一轮 ID。重复使用旧 ID 会被拒绝。开始前会再次核对整批配置、目标设备、切号标识、任务及参数。
+
+只支持最近一次 `scope=profiles` 在两份配置之间的明确中断。`all` 的账号顺序可能改变，`current` 没有多份配置，均不提供接续。遇到 `roster_unknown`、`unverified`、无法核对的旧版本记录或 `REMAINING_*` 错误，先查看现场，不要改成从头启动。
+
 ## 状态、停止、错误
 
 - status 返回 gui 和 workflow，前者对应当前进程，后者记录这套工具最近一轮。queued / preparing / scanning / syncing / switch / remaining / daily / task 为进行中，completed 为收到完成信号。failed、needs_attention、stopped 按已完成序号和回执核对现场。

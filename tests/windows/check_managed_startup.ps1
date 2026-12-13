@@ -28,17 +28,66 @@ function Invoke-FixtureCli {
     if ($LASTEXITCODE -or !$result.ok) { throw ($result | ConvertTo-Json -Depth 5) }
     return $result
 }
+# A real harness keeps one MCP client connected across checks. Polling by
+# repeatedly launching the installed EXE can swamp cold-start measurements.
+function Invoke-FixtureRpc([string] $Method, [hashtable] $Payload, [switch] $Notify) {
+    $message = @{jsonrpc='2.0';method=$Method;params=$Payload}
+    if (!$Notify) { $message.id = ++$script:rpcId }
+    $script:client.StandardInput.WriteLine(($message | ConvertTo-Json -Compress -Depth 10))
+    $script:client.StandardInput.Flush()
+    if ($Notify) { return }
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $read = $script:client.StandardOutput.ReadLineAsync()
+        $remaining = 30000 - [int]$timer.ElapsedMilliseconds
+        if ($remaining -le 0 -or !$read.Wait($remaining)) { throw "MCP timeout on $Method" }
+        if (!$read.Result) { throw "MCP client exited during $Method" }
+        $reply = $read.Result | ConvertFrom-Json
+    } while ($null -eq $reply.id)
+    if ($reply.id -ne $message.id -or $reply.error) { throw "Bad MCP response to $Method" }
+    return $reply.result
+}
+function Start-FixtureClient {
+    $script:rpcId = 0
+    $start = [Diagnostics.ProcessStartInfo]::new($exe)
+    $start.ArgumentList.Add('mcp')
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.StandardInputEncoding = [Text.UTF8Encoding]::new($false)
+    $start.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $script:client = [Diagnostics.Process]::Start($start)
+    $script:clientErrors = $script:client.StandardError.ReadToEndAsync()
+    $hello = Invoke-FixtureRpc initialize @{protocolVersion='2025-11-25';capabilities=@{};clientInfo=@{name='AA# WPF test';version='1'}}
+    if ($hello.protocolVersion -ne '2025-11-25') { throw 'MCP handshake failed.' }
+    Invoke-FixtureRpc notifications/initialized @{} -Notify
+}
+function Invoke-FixtureTool([string] $Name, [hashtable] $Payload=@{}) {
+    $result = (Invoke-FixtureRpc tools/call @{name=$Name;arguments=$Payload}).structuredContent
+    if (!$result -or (!$result.ok -and $Name -ne 'maa_desktop_status')) { throw "$Name failed with $($result.code)" }
+    return $result
+}
+function Close-FixtureClient {
+    if (!$script:client) { return }
+    try {
+        $script:client.StandardInput.Close()
+        if (!$script:client.WaitForExit(10000) -or $script:client.ExitCode -or
+            !$script:clientErrors.Wait(2000) -or $script:clientErrors.Result) { throw 'MCP did not exit cleanly.' }
+    } finally { $script:client.Dispose(); $script:client = $null }
+}
 function Stop-FixtureHost {
-    $status = & $exe desktop-status --json | ConvertFrom-Json
+    $status = Invoke-FixtureTool maa_desktop_status
     if (!$status.ok) { return }
     $target = Get-Process -Id $status.pid
     if ($target.Path -ne $maa) { throw 'Refusing to close a different host.' }
     $deadline = [DateTime]::UtcNow.AddMinutes(3)
-    while ((Invoke-FixtureCli call maa_updates).resource_update.state -in 'updating','loading','pending') {
+    while ((Invoke-FixtureTool maa_updates).resource_update.state -in 'updating','loading','pending') {
         if ([DateTime]::UtcNow -gt $deadline) { throw 'Resource update is still active.' }
         Start-Sleep -Seconds 1
     }
-    $null = Invoke-FixtureCli shutdown (ConvertTo-Json -Compress @{pid=$target.Id}) --json
+    $null = Invoke-FixtureTool maa_shutdown @{pid=$target.Id}
     if (!$target.WaitForExit(15000)) { throw 'Test MAA did not exit.' }
 }
 function Assert-ResourceUpdate([switch] $AfterRestart) {
@@ -50,7 +99,7 @@ function Assert-ResourceUpdate([switch] $AfterRestart) {
     } finally { $zip.Dispose() }
     $deadline = [DateTime]::UtcNow.AddMinutes(3)
     do {
-        $live = (Invoke-FixtureCli call maa_updates).resource_update
+        $live = (Invoke-FixtureTool maa_updates).resource_update
         $log = Get-Content -LiteralPath (Join-Path $root 'MAA/debug/gui.log')
         $start = ($log | Select-String 'MaaAssistantArknights GUI started' | Select-Object -Last 1).LineNumber
         $recent = $log | Select-Object -Skip $start
@@ -89,7 +138,7 @@ function Assert-MirrorNotice {
     $null = Start-FixtureHost $true
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
     do {
-        $live = (Invoke-FixtureCli call maa_updates).resource_update
+        $live = (Invoke-FixtureTool maa_updates).resource_update
         $log = Get-Content -LiteralPath (Join-Path $root 'MAA/debug/gui.log')
         $start = ($log | Select-String 'MaaAssistantArknights GUI started' | Select-Object -Last 1).LineNumber
         $recent = $log | Select-Object -Skip $start
@@ -114,12 +163,12 @@ function Start-FixtureHost([bool] $Wake) {
     $deadline = [DateTime]::UtcNow.AddSeconds(45)
     do {
         if ($proc.HasExited) { throw 'MAA exited before loading AA#.' }
-        $status = & $exe desktop-status --json | ConvertFrom-Json
+        $status = Invoke-FixtureTool maa_desktop_status
         if ($status.tab_ready -and $status.pid -eq $proc.Id) { break }
         Start-Sleep -Milliseconds 300
     } while ([DateTime]::UtcNow -lt $deadline)
     if (!$status.auto_load -or !$status.private_maa -or !$status.tab_ready -or $proc.Id -ne $status.pid) { throw 'AA# did not load.' }
-    $plan = Invoke-FixtureCli call maa_schedule
+    $plan = Invoke-FixtureTool maa_schedule
     if ($plan.skip_startup_run -ne $Wake -or $plan.busy -or $plan.run_on_startup -or $plan.enabled_count -ne 0) {
         throw 'Unexpected startup or schedule state.'
     }
@@ -155,7 +204,7 @@ function Assert-FixturePreview([int] $ProcessId) {
     while (!$text.Current.Name -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 150 }
     if (!$button.Current.IsEnabled -or $text.Current.Name -notmatch '仅预览' -or
         $text.Current.Name -notmatch '保护仓库已开启') { throw "Missing protected preview: $($text.Current.Name)" }
-    $preview=Invoke-FixtureCli call maa_plan '{"scope":"current","preserve_inventory":true}'
+    $preview=Invoke-FixtureTool maa_plan @{scope='current';preserve_inventory=$true}
     if (!$preview.review.preserve_inventory -or $preview.review.items.Count -ne 1 -or
         $preview.missing_allow.Count -ne 0 -or (Test-Path -LiteralPath (Join-Path $TestDir 'workflow.json'))) {
         throw 'Preview should remain read-only and require no resources.'
@@ -200,7 +249,7 @@ function Assert-NestedPowerShell {
         }
         $receipt = $stdout.Result | ConvertFrom-Json
         if ($child.ExitCode -or $stderr.Result -or $receipt.code -ne 'INSTALLED' -or !$receipt.tab_ready -or
-            !(Invoke-FixtureCli desktop-status --json).auto_load) { throw 'Invalid PowerShell launch receipt.' }
+            !(Invoke-FixtureTool maa_desktop_status).auto_load) { throw 'Invalid PowerShell launch receipt.' }
     } finally { $child.Dispose() }
 }
 try {
@@ -210,9 +259,10 @@ try {
     $null = Invoke-FixtureCli install --terminal --json
     $exe = (Get-Content -LiteralPath (Join-Path $root 'current.json') -Raw | ConvertFrom-Json).path
     if (![IO.Path]::GetFullPath($exe).StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Not an isolated install.' }
+    Start-FixtureClient
     $setup = Invoke-FixtureCli bootstrap --install-only --maa-zip $MaaZip --json
     if (!$setup.tab_ready -or !$setup.auto_load -or $setup.ready -or $setup.code -ne 'INSTALLED') { throw 'Unexpected setup receipt.' }
-    $hostId = (Invoke-FixtureCli desktop-status --json).pid
+    $hostId = (Invoke-FixtureTool maa_desktop_status).pid
     if ((Get-Process -Id $hostId).Path -ne $maa) { throw 'Wrong host.' }
     $check = Find-FixtureControl $hostId AASharpHideAnnouncements 60
     if (!$check.Current.IsEnabled -or $check.GetCurrentPattern($toggle).Current.ToggleState -ne 'Off') { throw 'Unexpected default.' }
@@ -263,9 +313,11 @@ try {
     'Direct launch, scheduled-wake arguments, persistent announcement suppression and manual view passed.'
 } finally {
     try {
-        if ($exe -and $exe -ne $FixtureExe -and (Test-Path -LiteralPath $maa)) { Stop-FixtureHost }
+        if ($script:client -and $exe -ne $FixtureExe -and (Test-Path -LiteralPath $maa)) { Stop-FixtureHost }
     } finally {
-        $env:MAA_BRIDGE_DIR = $oldDir
-        Write-Host "Fixture files: $TestDir"
+        try { Close-FixtureClient } finally {
+            $env:MAA_BRIDGE_DIR = $oldDir
+            Write-Host "Fixture files: $TestDir"
+        }
     }
 }

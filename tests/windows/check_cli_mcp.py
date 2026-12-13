@@ -114,10 +114,14 @@ def check(exe, root):
             if name in ("maa_start", "maa_plan"):
                 native = contract(tools[name])
                 fields = native["inputSchema"]["properties"]
+                assert fields.pop("remaining_from") == {"type":"string"}
                 assert fields.pop("stage") == {"type":"string"}
                 assert fields.pop("preserve_inventory") == {"type":"boolean"}
                 assert native == contract(spec)
                 assert "Award" in tools[name]["inputSchema"]["properties"]["task"]["description"]
+            elif name == "maa_status":
+                assert {**tools[name], "description": spec["description"]} == spec
+                assert "can_preview_remaining" in tools[name]["description"]
             elif name == "maa_updates":
                 assert {**tools[name], "description": spec["description"]} == spec
                 assert "resource_update" in tools[name]["description"]
