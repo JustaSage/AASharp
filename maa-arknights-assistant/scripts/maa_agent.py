@@ -103,9 +103,8 @@ def file_lock(path):
     with path.open("a+b") as f:
         if os.name=="nt":
             import msvcrt
-            if not f.tell():
-                f.write(b"0")
-                f.flush()
+            # Windows can lock a range past EOF. Writing a marker before
+            # acquiring it races another opener that already owns byte zero.
             f.seek(0)
             msvcrt.locking(f.fileno(),msvcrt.LK_LOCK,1)
         else:

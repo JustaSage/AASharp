@@ -318,6 +318,14 @@
 - **复用**　命令清单、文字排版和参数测试均可按 CC0 复用，双授权文件保留原有选项，见 [Human.cs](maa-arknights-assistant/cli/Human.cs) 与 [Program.cs](maa-arknights-assistant/cli/Program.cs)。命令按英文展示，安装器语言和桌面设置不受影响。
 - **下一步**　继续根据真实安装和双账号使用反馈核对提示能否指导下一步操作。
 
+### 第 40 轮 · 同时启动时先等锁
+
+- **问题**　完整回归中，旧版 Python 客户端偶发在首次打开 `launch.lock` 时收到权限错误。让一个调用方先锁住空文件的首字节便可稳定复现。后来的调用方在等待前尝试写入，写入本身就会失败。
+- **改进**　[旧版入口](maa-arknights-assistant/scripts/maa_agent.py)直接申请首字节锁，不写占位符。空文件也能锁定该范围，见 [Python 文件锁说明](https://docs.python.org/3/library/msvcrt.html#msvcrt.locking)和 [Microsoft 运行库说明](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/locking?view=msvc-170)。Windows 单文件程序原本就直接申请锁，安装和运行仍不需要 Python。
+- **验证**　[并发测试](tests/test_tools.py)覆盖空文件、旧版已有内容、真正的打开失败和另一个持有者先进入。40 组双调用模拟中，每组只发起一次启动。另在同一个空文件上用 .NET 与 Python 互相核对占用和释放，没有启动真实模拟器。
+- **复用**　`file_lock` 及上述测试按 CC0 提供，适用于 Windows 上使用同一文件和同一字节范围协调的进程。
+- **下一步**　让旧客户端并发场景继续参与回归。真实助手安装、双号日常与设备睡眠唤醒仍需分别验收。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

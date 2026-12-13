@@ -148,6 +148,48 @@ with patch('maa_runtime_entry.prepare_cli',side_effect=PermissionError('private 
                 check.assert_called_once_with({"platform":"windows","maa_dir":str(app.parent)},cache_dir=Path(d))
                 launch.assert_not_called()
 
+    def test_lock_preserves_empty_and_legacy_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"workflow.lock"
+            with agent.file_lock(path):
+                self.assertEqual(path.stat().st_size,0)
+            self.assertEqual(path.read_bytes(),b"")
+            path.write_bytes(b"0")
+            with agent.file_lock(path):
+                self.assertEqual(path.stat().st_size,1)
+            self.assertEqual(path.read_bytes(),b"0")
+            with patch.object(Path,"open",side_effect=PermissionError("denied")), self.assertRaises(PermissionError):
+                with agent.file_lock(path):
+                    self.fail("access denied must not enter the critical section")
+
+    @unittest.skipUnless(os.name=="nt","Windows byte-range lock")
+    def test_windows_empty_launch_lock_waits_without_writing(self):
+        import msvcrt
+        locking=msvcrt.locking
+        waiting=Event()
+        entered=Event()
+        def observe(fd,mode,size):
+            self.assertEqual((mode,size),(msvcrt.LK_LOCK,1))
+            self.assertEqual(os.lseek(fd,0,os.SEEK_CUR),0)
+            waiting.set()
+            locking(fd,mode,size)
+        def acquire():
+            with agent.file_lock(path):
+                entered.set()
+        with tempfile.TemporaryDirectory() as d, ThreadPoolExecutor(max_workers=1) as pool:
+            path=Path(d)/"launch.lock"
+            with patch.object(msvcrt,"locking",side_effect=observe):
+                with path.open("w+b") as owner:
+                    locking(owner.fileno(),msvcrt.LK_NBLCK,1)
+                    pending=pool.submit(acquire)
+                    if not waiting.wait(3):
+                        pending.result(timeout=1)  # Surface a premature write failure.
+                        self.fail("the contender never waited for the lock")
+                    self.assertFalse(entered.is_set())
+                pending.result(timeout=5)
+            self.assertTrue(entered.is_set())
+            self.assertEqual(path.stat().st_size,0)
+
     def test_concurrent_agent_launches_reuse_one_gui(self):
         with tempfile.TemporaryDirectory() as d:
             app=Path(d)/"MAA.exe"
