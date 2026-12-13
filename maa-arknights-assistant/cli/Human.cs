@@ -410,6 +410,7 @@ internal static partial class Cli
         {
             "disabled"=>"Automatic downloads are off in MAA settings.",
             "watching"=>"Automatic downloads are on.",
+            "checking"=>"Checking game resources after the MAA update.",
             "pending"=>"Waiting for MAA to be idle.",
             "updating"=>"Updating with MAA.",
             "loading"=>"Downloaded. Waiting for MAA to load the update.",

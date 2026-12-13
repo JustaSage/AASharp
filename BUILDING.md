@@ -119,7 +119,11 @@ MAA 6.23.3 和 6.23.4 的加载顺序为 `libloader`、AA#、WPF 主窗口。只
 ./tests/windows/check_maa_ota.ps1 -PreviousFixture '.\old\aa#.exe' -FixtureExe '.\new\aa#.exe' -MaaZip 'D:\Downloads\MAA\MAA-v6.23.3-win-x64.zip'
 ```
 
-测试使用全新目录。第一次由旧版启动，随后把旧测试进程留下的下载和说明移出测试 MAA 目录。升级 AA# 后，MAA 自行下载程序包、重载资源、保存待更新记录。测试核对增量包的 SHA-256 后正常重开 MAA。由 MAA 启动其更新器并重启，测试不直接调用更新器。最后检查组件摘要、说明原文、头像缓存、回退条件和本机 MCP。若上游包已变化，先重新核对版本与文件摘要。
+测试使用全新目录。第一次由旧版启动，随后把旧测试进程留下的下载和说明移出测试 MAA 目录。升级 AA# 后，MAA 自行下载程序包、重载资源、保存待更新记录。测试核对增量包及其中 7 个程序文件与 39 个资源文件的 SHA-256 后正常重开 MAA。由 MAA 启动其更新器并重启，测试不直接调用更新器。最后检查组件摘要、说明原文、头像缓存、回退条件和本机 MCP。若上游包已变化，先重新核对版本与文件摘要。
+
+MAA 在[升级后的首次启动](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.4/src/MaaWpfGui/ViewModels/Dialogs/VersionUpdateDialogViewModel.cs#L561-L595)跳过常规更新检查。AA# 等 MAA 处理完首次启动标记且空闲后补一次原生资源检查，沿用启动检查和自动下载开关。测试要求看到本次启动的成功响应，已加载版本与磁盘一致，且均不早于程序包和升级前的版本。资源已是最新时不得重复下载。
+
+真实升级结束后，测试在同一份空白配置上模拟三次首次启动，隐藏版本说明并选择未配置 CDK 的 Mirror 酱。分别关闭启动检查或自动下载时，都不应请求资源。两项都开启时，应检查一次，保留更新源和显示偏好，不发起程序检查。
 
 `tests/windows/check_maa_host.py` 还会关闭测试宿主，留下真实产生的 `windows.lock`。离线运行 `schedule --recent`、`status --recent`、带参考服和不带参考服的 `status --game-day` 时检查不会向已退出的 MAA 投递请求。重新启动后再验证在线参考服、可核对的配置名和定时状态。验收依据是实际请求与回执，不依赖机器的启动耗时。
 

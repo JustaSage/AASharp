@@ -113,6 +113,45 @@ internal static partial class Cli
         Check(!Tick(pending with {Checking=true},10) && !Tick(cleared,11),"completed by native updater");
         Check(!Tick(pending with {Version=DateTimeOffset.MinValue},12) &&
             !Tick(pending with {Version=DateTimeOffset.MinValue},60),"unknown baseline");
+        foreach (var initial in new[] { cleared, pending, cleared with {Auto=false}, cleared with {Checking=true} })
+        foreach (bool enabled in new[] {true,false})
+        foreach (bool first in new[] {true,false})
+        {
+            watch=new();
+            watch.OnStartup(initial,enabled,first);
+            Check(watch.WaitingForUpgradeCheck==(initial==cleared && enabled && first),"only after a program upgrade");
+        }
+        foreach (var changed in new[] { pending, newer, cleared with {Auto=false}, cleared with {Checking=true}, cleared })
+        {
+            watch=new();
+            watch.OnStartup(cleared,true,true);
+            Check(!watch.TryBeginUpgradeCheck(changed,changed!=cleared,true,true) && !watch.WaitingForUpgradeCheck &&
+                !watch.TryBeginUpgradeCheck(cleared,true,true,true),"cancel when disabled or already checked");
+        }
+        watch=new();
+        var unknown=cleared with {Version=DateTimeOffset.MinValue};
+        watch.OnStartup(unknown,true,true);
+        Check(!watch.TryBeginUpgradeCheck(unknown,true,true,true) &&
+            !watch.TryBeginUpgradeCheck(cleared,true,false,true) &&
+            !watch.TryBeginUpgradeCheck(cleared,true,true,false) && watch.WaitingForUpgradeCheck,
+            "wait for version, first-boot handler and idle host");
+        Check(watch.TryBeginUpgradeCheck(cleared,true,true,true) && !Tick(cleared,1) &&
+            watch.State=="checking" && watch.Applying && Diagnostic()=="in_progress" &&
+            UpdateSummary(new Obj { ["resource_update"]=watch.Report() }).Contains("Checking game resources"),
+            "protect the post-update check and explain it in the CLI");
+        Check(!Tick(pending,3) && !Tick(pending,9,retry:true) &&
+            !watch.TryBeginUpgradeCheck(cleared,true,true,true),"no parallel update during the check");
+        watch.EndUpgradeCheck();
+        Check(!Tick(pending,10) && !Tick(pending,12) && Tick(pending,13),"normal grace period after check");
+        watch.Finished(now.AddSeconds(15));
+        Check(!Tick(newer,16) && watch.State=="applied" && !watch.Applying &&
+            !watch.TryBeginUpgradeCheck(newer,true,true,true),"reloaded after upgrade, exactly once");
+        watch=new();
+        watch.OnStartup(cleared,true,true);
+        Check(watch.TryBeginUpgradeCheck(cleared,true,true,true) && !Tick(cleared,0),"second launch");
+        watch.EndUpgradeCheck();
+        Check(!Tick(cleared,1) && watch.State=="watching" && !watch.Applying &&
+            !watch.TryBeginUpgradeCheck(cleared,true,true,true),"no false success or repeated check");
         Console.WriteLine("MAA resource auto-update, idle gating, retries, reload and live diagnostics OK");
     }
 }

@@ -61,7 +61,7 @@ function Stop-FixtureHost {
     $target = Get-Process -Id $status.pid
     if ($target.Path -ne $maa) { throw 'Refusing to close a different host.' }
     $deadline = [DateTime]::UtcNow.AddMinutes(3)
-    while ((Invoke-FixtureTool maa_updates).resource_update.state -in 'updating','loading','pending') {
+    while ((Invoke-FixtureTool maa_updates).resource_update.state -in 'checking','updating','loading','pending') {
         if ([DateTime]::UtcNow -gt $deadline) { throw 'Resource update is still active.' }
         Start-Sleep -Seconds 1
     }

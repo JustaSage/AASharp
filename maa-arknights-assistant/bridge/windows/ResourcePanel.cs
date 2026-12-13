@@ -45,10 +45,18 @@ namespace AASharp
                 if (mirrorNotice && (view.Source!="MirrorChyan" || view.VerifiedSource || !Gui.MirrorUnconfigured()))
                     mirrorNotice=false;
                 BindResourceNotice(view.Auto);
-                bool idle=view.Pending && !view.Checking && !ResourceUpdates.Running && view.Auto &&
+                bool idle=(view.Pending || ResourceUpdates.WaitingForUpgradeCheck) &&
+                    !view.Checking && !ResourceUpdates.Running && view.Auto &&
                     !Gui.HasNativeTask && !SettingUp && !inspecting && !Active();
+                bool check=false;
+                if (ResourceUpdates.WaitingForUpgradeCheck)
+                {
+                    var startup=Gui.ResourceStartup();
+                    check=ResourceUpdates.TryBeginUpgradeCheck(view,startup.Enabled,!startup.AfterUpgrade,idle);
+                }
                 if (ResourceUpdates.Observe(view,DateTimeOffset.UtcNow,idle,retry))
                     _=FinishResourceUpdate();
+                else if (check) _=FinishUpgradeCheck();
                 RenderResources(view);
                 resourceReady=true;
             }
@@ -59,6 +67,13 @@ namespace AASharp
                 retryBinding=DateTimeOffset.UtcNow.AddSeconds(10);
                 try { BindResourceNotice(false); } catch (Exception) { }
             }
+        }
+
+        static async Task FinishUpgradeCheck()
+        {
+            try { await Gui.CheckResourcesAfterUpgrade(); }
+            catch (Exception) { /* Leave the next regular check to MAA. */ }
+            finally { ResourceUpdates.EndUpgradeCheck(); }
         }
 
         static async Task FinishResourceUpdate()
@@ -83,6 +98,8 @@ namespace AASharp
             string version=view.Version==DateTimeOffset.MinValue ? "" : view.Version.ToLocalTime().ToString("MM-dd HH:mm")+"  ·  ";
             string message=ResourceUpdates.State switch
             {
+                "checking"=>Gui.AnnouncementLanguage.StartsWith("zh",StringComparison.OrdinalIgnoreCase)
+                    ? "MAA 已升级，正在检查游戏资源" : "MAA updated. Checking game resources.",
                 "updating"=>"正在使用 MAA 更新游戏资源",
                 "loading"=>"已下载，等待 MAA 空闲后加载",
                 "pending"=>"发现新资源，空闲后自动更新",

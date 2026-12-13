@@ -22,13 +22,42 @@ internal sealed class ResourceWatch
     ResourceView? last;
     DateTimeOffset readyAt;
     DateTimeOffset? before,finishedAt;
+    DateTimeOffset? upgradeBaseline;
     int failures;
-    bool applied,unverified;
+    bool applied,unverified,checkingUpgrade;
     internal bool Running { get; private set; }
-    internal bool Applying => State is "updating" or "loading";
+    internal bool Applying => State is "checking" or "updating" or "loading";
     internal string? DownloadSource { get; private set; }
     internal string State { get; private set; }="watching";
     internal DateTimeOffset RetryAt { get; private set; }
+
+    // The first launch of an updated program can replace newer resources
+    // with its bundled snapshot and skip the regular startup check.
+    internal bool WaitingForUpgradeCheck => upgradeBaseline.HasValue;
+
+    internal void OnStartup(ResourceView view,bool checkOnStartup,bool afterUpgrade)
+    {
+        if (afterUpgrade && checkOnStartup && view.Auto && !view.Checking && !view.Pending)
+            upgradeBaseline=view.Version;
+    }
+
+    internal bool TryBeginUpgradeCheck(ResourceView view,bool enabled,bool ready,bool idle)
+    {
+        if (upgradeBaseline is not { } baseline) return false;
+        if (!enabled || !view.Auto || view.Checking || view.Pending || Running || before!=null ||
+            baseline!=DateTimeOffset.MinValue && view.Version>baseline)
+        {
+            upgradeBaseline=null;
+            return false;
+        }
+        if (!ready || !idle || view.Version==DateTimeOffset.MinValue) return false;
+        upgradeBaseline=null;
+        checkingUpgrade=true;
+        State="checking";
+        return true;
+    }
+
+    internal void EndUpgradeCheck() => checkingUpgrade=false;
 
     internal bool Observe(ResourceView view,DateTimeOffset now,bool idle,bool retry=false)
     {
@@ -42,6 +71,7 @@ internal sealed class ResourceWatch
             unverified=false;
             if (before==null) DownloadSource=null;
         }
+        if (checkingUpgrade) return false;
         if (Running)
         {
             if (!view.Pending) State="loading";
@@ -73,7 +103,7 @@ internal sealed class ResourceWatch
             State=!view.Auto ? "disabled" : unverified ? "unverified" : applied ? "applied" : "watching";
             return false;
         }
-        if (previous?.Pending!=true || previous?.Auto!=true || view.Checking || previous?.Checking==true ||
+        if (State=="checking" || previous?.Pending!=true || previous?.Auto!=true || view.Checking || previous?.Checking==true ||
             previous?.Source!=view.Source || previous?.VerifiedSource!=view.VerifiedSource)
         {
             readyAt=now.AddSeconds(3);

@@ -53,6 +53,103 @@ function Assert-StoppedFixture {
         $origin.files_sha256 -ne (Get-FileHash -LiteralPath $manifest).Hash) { throw 'Original receipt changed.' }
 }
 
+function Get-VerifiedResourceBaseline([string] $Archive) {
+    # Verify all changed files before relaunch. Once MAA is running it can
+    # legitimately replace bundled resources with newer ones from upstream.
+    $zip = [IO.Compression.ZipFile]::OpenRead($Archive)
+    try {
+        foreach ($files in $pins.program,$table.resources) {
+            foreach ($entry in $files.PSObject.Properties) {
+                $stream = $zip.GetEntry($entry.Name).Open()
+                try { $digest = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+                finally { $stream.Dispose() }
+                if ($digest -ne $entry.Value) { throw "Unexpected OTA entry $($entry.Name)." }
+            }
+        }
+        $reader = [IO.StreamReader]::new($zip.GetEntry('resource/version.json').Open())
+        try { ($reader.ReadToEnd() | ConvertFrom-Json).last_updated } finally { $reader.Dispose() }
+    } finally { $zip.Dispose() }
+}
+
+function Get-DiskResourceVersion {
+    (Get-Content -LiteralPath (Join-Path $folder 'resource/version.json') -Raw | ConvertFrom-Json).last_updated
+}
+
+function Assert-RelaunchedResources([string] $Previous,[string] $Baseline,[string] $Source='GitHub') {
+    $deadline = [DateTime]::UtcNow.AddMinutes(3)
+    do {
+        $live = (Invoke-FixtureTool maa_updates).resource_update
+        $log = Get-Content -LiteralPath (Join-Path $folder 'debug/gui.log')
+        $start = ($log | Select-String 'MaaAssistantArknights GUI started' | Select-Object -Last 1).LineNumber
+        if (!$start) { throw 'Missing MAA launch marker.' }
+        $recent = $log | Select-Object -Skip $start
+        $checks = ($recent | Select-String '/api/resources/MaaResource/latest').Count
+        $downloads = ($recent | Select-String 'Start to download file.*MaaResourceGithub.zip').Count
+        if ($checks -gt 1 -or $downloads -gt 1) { throw 'Duplicate resource request after program update.' }
+        $ok = $recent | Select-String 'HTTP: OK GET .*/api/resources/MaaResource/latest'
+        $current = $live.state -eq 'watching' -and $Previous -le $Baseline -and !$downloads
+        if ($ok -and ($live.state -eq 'applied' -or $current)) { break }
+        if ([DateTime]::UtcNow -gt $deadline) { throw "Missing resource recheck. Checks $checks, state $($live.state)." }
+        Start-Sleep -Seconds 1
+    } while ($true)
+    $disk = Get-DiskResourceVersion
+    $actual = ([DateTimeOffset]$live.version_utc).UtcDateTime.ToString('yyyy-MM-dd HH:mm:ss.fff')
+    if (!$live.enabled -or $live.source -ne $Source -or $actual -ne $disk -or
+        $actual -lt $Previous -or $actual -lt $Baseline -or $checks -ne 1 -or
+        ($current -and $actual -ne $Baseline) -or
+        (!$current -and ($downloads -ne 1 -or $actual -eq $Baseline -or $live.download_source -ne 'GitHub'))) {
+        throw "Resources did not recover. Previous $Previous, OTA $Baseline, running $actual, disk $disk."
+    }
+    Write-Host "Resources before $Previous, OTA $Baseline, after $actual UTC. Checks $checks, downloads $downloads."
+}
+
+function Assert-FirstBootPreference([bool] $Check,[bool] $Auto) {
+    # Replay only MAA's first-boot marker in the already upgraded blank
+    # fixture. Hide release notes so their visibility cannot drive the check.
+    Assert-StoppedFixture
+    if ((Get-InstalledTestImage $FixtureExe) -ne $exe) { throw 'Unexpected test image.' }
+    $settings = Get-Content -LiteralPath $gui -Raw | ConvertFrom-Json
+    if ($settings.Update.UpdatePackage -or $settings.Update.IsFirstBoot -or
+        ($settings.Configurations.PSObject.Properties.Name -join ',') -ne 'Default' -or
+        @($settings.Timers.List | Where-Object IsEnabled).Count) { throw 'Expected an idle blank fixture.' }
+    $settings.Update.IsFirstBoot = $true
+    $settings.Update.DoNotShowUpdate = $true
+    $settings.Update.CheckOnStartup = $Check
+    $settings.Update.AutoDownloadUpdatePackage = $Auto
+    $settings.Update.UpdateSource = 'MirrorChyan'
+    $startVersion = Get-DiskResourceVersion
+    [IO.File]::WriteAllText($gui,($settings | ConvertTo-Json -Depth 100))
+    Start-FixtureClient
+    try {
+        $null = Invoke-FixtureCli bootstrap --install-only --json
+        $hostInfo = Invoke-FixtureTool maa_desktop_status
+        $testProcess = Get-Process -Id $hostInfo.pid
+        if (!$hostInfo.tab_ready -or $testProcess.Path -ne $maa -or $testProcess.WaitForExit(7000)) {
+            throw 'Lost the upgraded desktop.'
+        }
+        if ($Check -and $Auto) { Assert-RelaunchedResources $startVersion $startVersion 'MirrorChyan' }
+        $state = (Invoke-FixtureTool maa_updates).resource_update
+        $log = Get-Content -LiteralPath (Join-Path $folder 'debug/gui.log')
+        $start = ($log | Select-String 'MaaAssistantArknights GUI started' | Select-Object -Last 1).LineNumber
+        $recent = $log | Select-Object -Skip $start
+        if (!$start -or ($recent | Select-String '/api/resources/MAA/latest|MessageBox #[0-9]+ shown') -or
+            $state.enabled -ne $Auto -or $state.source -ne 'MirrorChyan') { throw 'Unexpected program check or preference.' }
+        if ((!$Check -or !$Auto) -and (($recent | Select-String '/api/resources/MaaResource/latest|MaaResourceGithub.zip') -or
+            (Get-DiskResourceVersion) -ne $startVersion -or $state.state -notin 'watching','disabled')) {
+            throw 'Ignored startup or download opt-out.'
+        }
+    } finally {
+        try { Stop-FixtureHost } finally { Close-FixtureClient }
+    }
+    Assert-StoppedFixture
+    $saved = (Get-Content -LiteralPath $gui -Raw | ConvertFrom-Json).Update
+    if ($saved.IsFirstBoot -or !$saved.DoNotShowUpdate -or $saved.CheckOnStartup -ne $Check -or
+        $saved.AutoDownloadUpdatePackage -ne $Auto -or $saved.UpdateSource -ne 'MirrorChyan') {
+        throw 'First boot was not consumed or a saved preference changed.'
+    }
+    Write-Host "First boot with hidden notes. Startup check $Check, automatic downloads $Auto. Preferences preserved."
+}
+
 $prior = $env:MAA_BRIDGE_DIR
 try {
     $env:MAA_BRIDGE_DIR = $TestDir
@@ -140,6 +237,9 @@ try {
         (Get-Content -LiteralPath $notes -Raw) -notmatch '@[A-Za-z0-9-]+') {
         throw 'Unexpected package or release notes. Leave the fixture stopped.'
     }
+    $baseline = Get-VerifiedResourceBaseline $file
+    $previous = ([DateTimeOffset]$update.version_utc).UtcDateTime.ToString('yyyy-MM-dd HH:mm:ss.fff')
+    if (!$baseline -or $previous -ne (Get-DiskResourceVersion)) { throw 'Missing original resource version.' }
     $notesHash = (Get-FileHash -LiteralPath $notes).Hash
     $checkpoint = (Get-FileHash -LiteralPath $pointer).Hash
     $disk = (Invoke-FixtureCli updates --json).program_update
@@ -169,6 +269,7 @@ try {
         if (!$result.tab_ready -or $result.ready -or !$live.tab_ready -or !$live.private_maa -or
             !$live.auto_load -or $process.Path -ne $maa -or $live.version -ne $new.version) { throw 'Wrong host after update.' }
         if ($process.WaitForExit(15000)) { throw "Early exit after MAA update. Code $($process.ExitCode)" }
+        Assert-RelaunchedResources $previous $baseline
         $check = Invoke-FixtureCli mcp --check --json
         $app = (Invoke-FixtureCli inventory --json).maa
         $running = (Invoke-FixtureTool maa_updates).program_update
@@ -179,11 +280,9 @@ try {
         if (!$check.desktop_online -or $check.last_game_check_verified -or $check.code -ne 'LOCAL_MCP_OK' -or
             !$app.registered -or !$app.auto_load -or $app.version -ne $table.current -or
             $preview.code -ne 'ROLLBACK_MAA_VERSION' -or $preview.can_rollback) { throw 'Wrong state after update.' }
-        foreach ($files in $pins.program,$table.resources) {
-            foreach ($entry in $files.PSObject.Properties) {
-                if ((Get-FileHash -LiteralPath (Join-Path $folder $entry.Name)).Hash -ne $entry.Value) {
-                    throw 'Updated files do not match the official package.'
-                }
+        foreach ($entry in @($pins.program.PSObject.Properties) + @($table.resources.PSObject.Properties['resource/tasks/tasks.json'])) {
+            if ((Get-FileHash -LiteralPath (Join-Path $folder $entry.Name)).Hash -ne $entry.Value) {
+                throw 'Updated program or required task table does not match the official package.'
             }
         }
         $after = @(Get-ChildItem -LiteralPath $pictures -File -ErrorAction SilentlyContinue).Count
@@ -198,6 +297,9 @@ try {
     if ($updated.DoNotShowUpdate -or $updated.UpdatePackage -or $updated.IsFirstBoot -or
         $original -ne (Get-FileHash -LiteralPath $owner).Hash) { throw 'Changed receipt or update preference.' }
     'Native MAA update, relaunch, local MCP, original notes, unchanged picture cache and rollback checks passed.'
+    Assert-FirstBootPreference $false $true
+    Assert-FirstBootPreference $true $false
+    Assert-FirstBootPreference $true $true
 } finally {
     $env:MAA_BRIDGE_DIR = $prior
     Write-Host "Fixture files: $TestDir"

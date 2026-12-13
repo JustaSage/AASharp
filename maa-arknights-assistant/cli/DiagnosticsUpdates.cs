@@ -199,7 +199,7 @@ internal static partial class Cli
         {
             string? state=Str(live,"state") switch
             {
-                "updating" or "loading"=>"in_progress",
+                "checking" or "updating" or "loading"=>"in_progress",
                 "pending"=>"available", "applied"=>"applied",
                 "retry" or "unverified"=>"failed", _=>null
             };

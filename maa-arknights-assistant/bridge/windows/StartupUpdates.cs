@@ -176,6 +176,8 @@ namespace AASharp
                 var view=Gui.ResourceStatus();
                 BindResourceNotice(view.Auto);
                 Gui.PrepareStartupCheck(view,()=>mirrorNotice=true);
+                var startup=Gui.ResourceStartup();
+                ResourceUpdates.OnStartup(view,startup.Enabled,startup.AfterUpgrade);
             }
             catch (Exception) { /* On upstream API changes retain MAA's native check. */ }
         }

@@ -17,6 +17,23 @@ internal static partial class Gui
 
     static object UpdateSettings => Get(T("ViewModels.UI.SettingsViewModel"),"VersionUpdateSettings");
 
+    // ShowUpdateOrDownload in these releases takes the release-notes path
+    // instead of the normal program + resource checks on the first relaunch.
+    internal static (bool Enabled,bool AfterUpgrade) ResourceStartup()
+    {
+        var dialog=Get(T("Helper.Instances"),"VersionUpdateDialogViewModel");
+        if (dialog.GetType().Assembly.GetName().Version is not { Major:6,Minor:23,Build:3 or 4,Revision:0 } ||
+            Get(UpdateSettings,"StartupUpdateCheck") is not true) return (false,false);
+        var bootstrap=T("Main.Bootstrapper");
+        if (Get(bootstrap,"IsDemoMode") is true || Get(bootstrap,"IsCoreInitSkipped") is true ||
+            Get(bootstrap,"IsResourceBroken") is true || Call(dialog,"IsDebugVersion",(object)null!) is true)
+            return (false,false);
+        return (true,(bool)Get(dialog,"IsFirstBootAfterUpdate"));
+    }
+
+    internal static Task CheckResourcesAfterUpgrade() =>
+        (Task)Call(T("Models.ResourceUpdater"),"ResourceUpdateAndReloadAsync")!;
+
     internal static AASharp.ResourceView ResourceStatus()
     {
         var settings=UpdateSettings;

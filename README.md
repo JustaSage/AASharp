@@ -22,7 +22,7 @@
 
 开发版 preview.10 全新安装使用 [MAA v6.23.4](https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/tag/v6.23.4)。安装窗口会显示下载量、百分比和本次续传用到的内容。点 **暂停下载** 可以稍后再打开 AA# [继续安装](maa-arknights-assistant/references/setup.md#依赖下载中断)。手边有窗口所列的官方完整包时，选 **选择本地 ZIP** 即可。
 
-由 AA# 安装的 MAA 已从 6.23.3 自行更新到 6.23.4 时，开发版会[核对新版本](maa-arknights-assistant/references/setup.md#升级与回退)，保留已有配置。
+由 AA# 安装的 MAA 从 6.23.3 自行更新到 6.23.4 时，开发版会[核对新版本](maa-arknights-assistant/references/setup.md#升级与回退)，保留已有配置。若已开启「启动时检查更新」和「自动下载更新包」，升级后首次启动会在空闲时补查游戏资源。程序包里的资源较旧时，无需再重启一次就能更新。
 
 想知道更新是否已经生效，可以运行 `aa# updates`。如果 MAA 已排队等待重启，开发版会分别显示当前版本和目标版本。MAA 关闭时也能查看已安装版本和待更新记录。切换配置可能触发重启，轮换预览也会提醒你。
 

@@ -78,7 +78,9 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 
 `maa_setup` 和 `maa_connect` 只在需要区分实例或客户端时指定 `index` 和 `client`。`maa_self_update` 仅检查更新，安装升级和回滚由用户在本机处理。`maa_desktop_status` 用于确认控制授权及准备进度。使用内嵌版时，`host` 为 `MAA`，`pid` 是当前 MAA 的进程号，`tab_ready` 表示第五页已加载。CLI 的 stdio 适配进程可以在任务提交后退出。`maa_screenshot` 成功时返回一个 PNG 图片块，文本和结构化结果中只保留图片元数据。升级或回滚导致可执行文件路径变化时，从新的文件再生成一次配置并重连。
 
-`maa_updates` 只读查询 MAA 程序和游戏资源。支持实时状态的宿主会返回 `resource_update`。其中 `version_utc` 是 MAA 已加载的版本时间，`source` 是配置的更新源，`download_source` 是 AA# 本次调用的下载渠道，未知时为空。`pending` 等待空闲，`updating` 和 `loading` 期间请勿关闭 MAA 或切换配置，`applied` 表示新版本已加载。`retry` 给出下次尝试时间 `retry_at`，`unverified` 表示暂未确认更新成功。MAA 自行处理检测与加载，助手无需持续运行。
+`maa_updates` 只读查询 MAA 程序和游戏资源。支持实时状态的宿主会返回 `resource_update`。其中 `version_utc` 是 MAA 已加载的版本时间，`source` 是配置的更新源，`download_source` 是 AA# 本次调用的下载渠道，未知时为空。
+
+`checking` 表示程序升级后首次启动正在补查游戏资源，`pending` 等待空闲，`updating` 和 `loading` 分别表示更新与加载。检查、更新或加载期间请勿关闭 MAA 或切换配置。`applied` 表示已加载新版本，`retry` 给出下次尝试时间 `retry_at`，`unverified` 表示暂未确认更新成功。MAA 自行处理检测与加载，助手无需持续运行。
 
 当 `program_notice=mirror_requires_cdk` 时，MAA 提醒该更新源需要 CDK 才能更新程序。请单独查看游戏资源的 `state`。此提示不要求助手更改设置、索取凭据或点击对话框。
 

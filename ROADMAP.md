@@ -574,6 +574,14 @@
 - **复用**　[安装位置与版本记录](maa-arknights-assistant/cli/ProvisionLocations.cs)、[回退检查](maa-arknights-assistant/cli/InstallationUpdates.cs)和两份测试均采用 CC0，仍需 AA# 对应的安装逻辑。读取本机记录不会把外部配置及上游资源纳入源码示例。
 - **下一步**　等待真实助手的双号日常验收。优先核对计划与最终回执一致、原配置恢复和跨版本接续。
 
+### 第 72 轮 · 程序升级后自动补回较新的游戏资源
+
+- **问题**　实测 MAA 6.23.3 已加载 12 月 13 日的游戏资源，升级到 6.23.4 后程序包覆盖成 12 月 9 日的版本。升级后的首次启动走版本说明分支，常规资源检查要等下次启动或定时检查。
+- **改进**　启动检查、自动下载都开启时，AA# 等首次启动处理完毕且宿主空闲，调用一次 MAA 原生资源检查。遇到已有检查、待处理更新或已加载新资源就让原流程继续。AA# 页、CLI 和 MCP 都能区分检查、下载和加载。
+- **验证**　[真实升级测试](tests/windows/check_maa_ota.ps1)核对官方增量包 46 个文件。升级后检查一次、下载一次，内存及磁盘都恢复为 [12 月 13 日 14:41:35 UTC 的资源](https://github.com/MaaAssistantArknights/MaaResource/commit/e4b068b0c87e0d34a1a8aaa2543ff6e4e6a793d0)。另用空白配置验证关闭检查、关闭自动下载及隐藏版本说明。[离线测试](tests/native-diagnostics/ResourceChecks.cs)覆盖等待空闲、提前完成、手动检查和未知资源时间。
+- **复用**　[ResourceWatch.cs](maa-arknights-assistant/bridge/windows/ResourceWatch.cs)可按 CC0 独立提取。[示例](tests/standalone/Program.cs)演示一次检查如何交接给延迟下载。[MAA 启动判断与资源调用](maa-arknights-assistant/bridge/windows/ResourceUpdates.cs)及其[接入点](maa-arknights-assistant/bridge/windows/StartupUpdates.cs)沿用 AGPL。
+- **下一步**　继续核对真实助手使用时更新、配置切换和任务回执的先后顺序。新版 MAA 若调整升级路径，需要重新确认是否已自行补查资源。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

@@ -13,7 +13,7 @@ AA# preview.10 起可直接运行 `aa# examples --export` 获得本示例，也�
 - `maa-arknights-assistant/cli/SourceZip.cs` 用 `SourceZip.Create` 将相对路径和 UTF-8 文件内容组成 ZIP。文件名按序排列，CRLF 统一为 LF，使用固定时间、文件属性和无压缩存储。`SourceZip.Matches(stream, expected)` 从流的当前位置比到末尾，最多读预期长度加一字节，不解压。用于比对已知内容，不验证签名。
 
 - `maa-arknights-assistant/cli/AccountsNames.cs` 校验显示名、拒绝重复或相互包含的名字、为掩码邮箱选择可区分的片段。调用 `AccountNames.Validate` 或 `AccountNames.Selectors` 时只传入界面已经显示的名字。示例使用合成数据。
-- `maa-arknights-assistant/bridge/windows/ResourceWatch.cs` 接收版本、是否有更新、空闲状态和时间。它只作判断，调用方负责下载、加载和报告结束。把文件作为源码加入你的项目即可使用内部类型。
+- `maa-arknights-assistant/bridge/windows/ResourceWatch.cs` 接收版本、是否有更新、空闲状态和时间。使用 `OnStartup` 记录程序升级后的首次启动。等 `TryBeginUpgradeCheck` 返回成功后，调用方执行一次检查，在 `finally` 中调用 `EndUpgradeCheck`。`Observe` 负责判断何时可以下载，调用方负责下载、加载和报告结束。把文件作为源码加入你的项目即可使用内部类型。
 - `maa-arknights-assistant/bridge/windows/WindowLabels.cs` 格式化窗口和托盘的文字，保留自定义前缀，重复调用不会重复加标记。
 - `maa-arknights-assistant/cli/QueueReview.cs` 只接收内存数据。`Conflicts` 对同一客户端、同一设备的匹配串做规范化，只返回冲突位置。`Permissions` 核对作战、领奖和库存保持的授权，`Combat` 读取次数上限和连战倍率，`Effects` 列出可能的额外消耗。用法见 `Program.cs` 中的合成示例。
 - `maa-arknights-assistant/cli/DailyTimeline.cs` 推演本地时间的每日计划。输入时段、优先顺序、配置名、当前时刻和提前分钟数，返回下一次发生时刻、预计的活动配置和抢占关系。还可传入定时器上次检查的本地分钟 `lastVisited` 和 `TimeZoneInfo` 时区，用 `StartClock`、`PrepareClock` 区分已检查、回拨、缺失或重复的分钟。只对按本地分钟递增检查的调度器传入 `lastVisited`。带 `out` 参数的重载还会返回最早生效的切换或开始动作，供手动任务开始前提醒。示例包含自定义夏令时规则，无需修改系统时间。
