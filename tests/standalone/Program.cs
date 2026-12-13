@@ -578,6 +578,26 @@ Check(sharedDate!=null && sharedDate.Start==yearEnd.Next.AddHours(-1) && sharedD
     sharedDate.Contains(sharedDate.Start) && !sharedDate.Contains(sharedDate.Start.AddTicks(-1)) &&
     !sharedDate.Contains(sharedDate.End) && sharedDate.Contains(sharedDate.End.AddTicks(-1)));
 Check(ServiceDay.CommonWindow([])==null && ServiceDay.CommonWindow([beforeReset,afterReset])==null);
+
+// A five-item job paused twice. Receipts can arrive out of order and
+// another batch can use the same labels. Only the named links are valid.
+BatchSequence.Segment[] parts=[new("first",5,2),new("second",3,1)];
+BatchSequence.Receipt<string>[] proof=[
+    new("unrelated",1,"A"),new("second",1,"C"),new("first",2,"B"),new("first",1,"A")];
+var joined=BatchSequence.Join("third","second",new[]{"D","E"},parts,proof,3);
+Check(joined is {Total:5} && joined.Earlier.Select(row=>row.Key).SequenceEqual(new[]{"A","B","C"}));
+Check(BatchSequence.Join("third","first",new[]{"D","E"},parts,proof,3)==null);
+Check(BatchSequence.Join("first","second",new[]{"D","E"},parts,proof,3)==null);
+Check(BatchSequence.Join("third","second",new[]{"D","E"},parts,proof,2)==null);
+Check(BatchSequence.Join("third","second",new[]{"D","E"},parts,proof.Skip(2),3)==null);
+Check(BatchSequence.Join("third","second",new[]{"D","E"},parts,proof.Append(proof[1]),3)==null);
+Check(BatchSequence.Join("third","second",new[]{"D","E"},parts,proof.Append(new("second",2,"F")),3)==null);
+Check(BatchSequence.Join("third","second",new[]{"a","E"},parts,proof,3,StringComparer.OrdinalIgnoreCase)==null);
+Check(BatchSequence.Join("third","second",new[]{"D","D"},parts,proof,3)==null);
+Check(BatchSequence.Join("third","second",new[]{"D"},parts,proof,3)==null);
+Check(BatchSequence.Join("third","second",new[]{"D","E"},[parts[0],new("second",4,2)],proof,3)==null);
+Check(BatchSequence.Join("third","second",new[]{"D","E"},[new("second",int.MaxValue,1)],proof,3)==null);
+Console.WriteLine("Batch continuations: linked suffixes, mixed receipts, gaps, duplicates and bounds checked.");
 // The scheduler and manual runs can both issue record 7. One bad snapshot
 // must neither double count the good source nor pick a winner for record 8.
 (string Source,int Number,string Result)[] observations=[

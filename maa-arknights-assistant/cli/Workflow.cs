@@ -128,14 +128,19 @@ internal static partial class Cli
         var job = new Obj { ["id"] = id, ["state"] = "queued", ["scope"] = Str(preview, "scope"),
             ["completed"] = new Arr(), ["target"] = Identity(gui), ["request"] = request,
             ["worker_protocol"] = 1, ["updates"] = updates.DeepClone(), ["created"] = Now() };
-        CarryReceipts(last,job,DateTimeOffset.UtcNow);
+        var observedAt=DateTimeOffset.UtcNow;
+        CarryReceipts(last,job,observedAt);
         if (pins != null)
         {
             job["profile_pins"] = pins;
             job["total"] = pins.Count;
             job["profile_phases"] = ProfilePhases(preview);
             job["profile_host"] = ProfileHost(gui);
-            if (previous!=null) job["continued_from"]=previous;
+            if (previous!=null)
+            {
+                job["continued_from"]=previous;
+                CarryRotation(last,job,observedAt);
+            }
         }
         else job["queue_pin"] = Pin(CanonicalPlan(preview["tasks"])!);
         request.Remove("expected_accounts");

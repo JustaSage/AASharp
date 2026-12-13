@@ -481,6 +481,12 @@ def check(dotnet, mock, hook, exe, root):
             key = submit(mcp, **selected)
             result = finished(key)
             assert result["continued_from"] == batch and result["completed"] == [1]
+            projected=mcp.call("status",view="brief")["workflow"]
+            assert projected["progress"]["confirmed"]==projected["progress"]["total"]==1
+            rotation=projected["progress"]["rotation"]
+            assert rotation["confirmed"]==rotation["total"]==rotation["runs"]==2
+            assert projected["progress"]["items"][0]["rotation_index"]==2
+            assert not any(k in json.dumps(projected) for k in ("rotation_trace","prior_receipts","checksum",batch))
             assert mcp.call("start", **selected)["code"] == "PLAN_SUBMITTED"
             assert mcp.call("start", **request)["code"] == "PLAN_REQUIRED"
         assert [r["profile"] for r in runs()[5:]] == ["夜班 / B"] * 2 + ["test"] * 2

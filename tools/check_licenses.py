@@ -52,6 +52,7 @@ SAMPLE = {
     APP + "cli/QueueReview.cs",
     APP + "cli/DailyTimeline.cs",
     APP + "cli/RunProgress.cs",
+    APP + "cli/BatchSequence.cs",
     APP + "cli/RunTimeline.cs",
     APP + "cli/ReceiptBook.cs",
     APP + "cli/ServiceDay.cs",

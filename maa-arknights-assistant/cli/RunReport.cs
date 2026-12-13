@@ -200,11 +200,14 @@ internal static partial class Cli
         }
         string next=report.Running ? "wait" : report.Check!=0 ? "check_run" :
             continuation ? "preview_remaining" : Str(job,"state")=="completed" ? "done" : "check_run";
-        return new Obj { ["state"]=report.Running ? "running" : report.Check!=0 ? "needs_review" :
+        var result=new Obj { ["state"]=report.Running ? "running" : report.Check!=0 ? "needs_review" :
                 report.Total==report.Completed ? "queues_completed" : "interrupted",
             ["scope"]=scope, ["total"]=report.Total, ["confirmed"]=report.Completed, ["timeline"]=WorkflowTimeline(job,items),
             ["not_started"]=report.Total-report.FirstUnstarted+1, ["items"]=items,
             ["next_action"]=next, ["can_preview_remaining"]=continuation };
+        if (scope=="profiles" && job.ContainsKey("continued_from"))
+            result["rotation"]=RotationProgress(job,report,items);
+        return result;
     }
 
     static bool StopRequested(Obj job) => Str(job,"state")=="stopping" ||
@@ -273,9 +276,10 @@ internal static partial class Cli
     static Obj PublicWorkflow()
     {
         var job=Current();
-        job.Remove("prior_receipts");
         job.Remove("progress");
         if (DescribeProgress(job) is Obj progress) job["progress"]=progress;
+        job.Remove("prior_receipts");
+        job.Remove("rotation_trace");
         if (job["receipts"] is Arr receipts)
             foreach (var receipt in receipts.OfType<Obj>())
             {
@@ -318,6 +322,7 @@ internal static partial class Cli
         var clock=progress["timeline"];
         bool offsets=Flag(clock,"offset_changed");
         var lines=new List<string>();
+        if (progress["rotation"] is Obj rotation) lines.Add(RotationText(rotation,zh));
         if (Str(clock,"state")=="recorded")
         {
             string from=MomentText(clock,"submitted",zh,offsets),to=MomentText(clock,"updated",zh,offsets);
@@ -337,8 +342,10 @@ internal static partial class Cli
         int done=Int(progress,"confirmed"), total=items.Count;
         string header=zh?$"已核对完成 {done} / {total}":$"Confirmed {done} of {total}";
         bool single=total==1 && done==1;
-        if (single && items[0]?["completed_tasks"]==null && items[0]?["confirmed_at"]==null) return string.Join("\n",lines);
-        if (!single) lines.Add(header);
+        if (single && progress["rotation"]==null && items[0]?["completed_tasks"]==null && items[0]?["confirmed_at"]==null)
+            return string.Join("\n",lines);
+        if (progress["rotation"]!=null) lines.Add((zh?"本次接续 · ":"This run · ")+header);
+        else if (!single) lines.Add(header);
         bool combat=false;
         var visible=items.Take(12).ToList();
         // Keep the affected item visible even in a long rotation.

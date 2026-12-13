@@ -429,6 +429,16 @@ class PlanBox(Mailbox):
         assert not self.requests
         resumed = self.run_job(dict(request,allow=["stone"]))
         assert resumed["continued_from"] == stopped["id"] and resumed["progress"]["confirmed"] == 1
+        rotation=resumed["progress"]["rotation"]
+        assert rotation["state"]=="tracked" and rotation["runs"]==rotation["total"]==rotation["confirmed"]==2
+        assert rotation["earlier_confirmed"]==1 and resumed["progress"]["total"]==1
+        assert resumed["progress"]["items"][0]["rotation_index"]==2
+        assert "rotation_trace" not in resumed and "prior_receipts" not in resumed
+        short=self.command("status","--brief")
+        assert "2 of 2 profiles confirmed" in short and "1 of 1 profile confirmed" in short
+        assert "Rotation" in self.command("status")
+        assert not any(n in json.dumps(json.loads(checkpoint.read_bytes())["rotation_trace"],ensure_ascii=False)
+                       for n in (*NAMES,*PROFILES,"allow","request","submitted_tasks","address"))
         assert [r.get("mode") for r in self.requests if r["action"]=="start"] == ["switch","remaining"]
         assert all(r["expected_profile"] == PROFILES[1] for r in self.requests if r["action"]=="start")
         self.today_cases(stopped,resumed)
@@ -438,6 +448,7 @@ class PlanBox(Mailbox):
         self.interrupt = ""
         self.requests.clear()
         progress = uncertain["progress"]
+        assert "rotation" not in progress
         assert not progress["can_preview_remaining"] and progress["confirmed"] == 1
         assert [r["state"] for r in progress["items"]] == ["completed","check"]
         assert progress["items"][1]["review_step"]==dict(operation="remaining",state="result_unknown",
@@ -531,7 +542,9 @@ class PlanBox(Mailbox):
             path.write_text(json.dumps(bad),encoding="utf-8")
             damaged=self.call("status",{"view":"today"})
             assert damaged["limited"] and "PRIVATE" not in json.dumps(damaged)
-            assert self.call("status",{"view":"brief"},success=False)["workflow"]["progress"]["confirmed"]==1
+            tail=self.call("status",{"view":"brief"},success=False)["workflow"]["progress"]
+            assert tail["confirmed"]==1 and tail["rotation"]=={"state":"unavailable"}
+            assert "rotation_index" not in tail["items"][0]
             self.mode="cost"
             missing=json.loads(saved)
             missing["receipts"][-1]["evidence"]=["private:Completed"]

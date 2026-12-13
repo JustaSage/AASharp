@@ -97,6 +97,7 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 Windows preview.10 支持 `maa_status {"view":"brief"}`。适合回答「两个号跑完了吗」或在助手重新连接后核对上一轮。只读一次当前状态，不拉起 MAA，也不要求原客户端持续在线。
 
 - `live=true` 表示可核对当前 MAA 宿主。先看 `activity.state`，再看 `workflow.progress` 和各项的 `confirmed_at`。停止本轮仍使用 `activity.stop_request`。此查询不验证游戏画面。
+- 接续后，`workflow.progress.confirmed` 和 `total` 只统计本轮。`progress.rotation.state=tracked` 时，用 `rotation.confirmed` 和 `rotation.total` 回答整次轮换的进度，已包含本轮。`unavailable` 时只报本轮，不能按同名配置拼接其他任务。
 - `LIVE_STATUS_UNVERIFIED` 时，工具返回 `ok=false`、`live=false`。即使 `structuredContent.workflow` 保留已核实的旧回执，也不能据此推断当前游戏状态或直接接续。
 - 某份队列显示 `check` 时看[`review_step`](tasks.md#中断后该核对哪一步)。按 `next_action` 提醒玩家核对账号或任务结果。即使 `switch_confirmed=true`，也不能将后续队列报告为成功。
 - 精简结果不含设备地址、任务设置、截图信息、日志、原始回执或安装进度。需要完整任务诊断时用 `maa_status {}`。终端对应 `aa# status --brief`，加 `--json` 可保留结构化的逐号记录。

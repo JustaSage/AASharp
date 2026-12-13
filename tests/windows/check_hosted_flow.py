@@ -91,6 +91,10 @@ class HostBox(Mailbox):
         assert self.job == stopped
         complete = self.host(request=request)
         assert complete["state"] == "completed" and complete["continued_from"] == stopped_id
+        resumed=self.call("status")["workflow"]
+        assert "rotation_trace" not in resumed and resumed["progress"]["total"]==1
+        assert resumed["progress"]["rotation"]["confirmed"]==resumed["progress"]["rotation"]["total"]==2
+        assert resumed["progress"]["items"][0]["rotation_index"]==2
         assert self.call("stop",{"workflow_id":stopped_id},success=False)["code"] == "WORKFLOW_CHANGED"
         assert self.call("start", request, success=False)["code"] == "REMAINING_STALE"
         assert [r["expected_profile"] for r in self.requests if r["action"]=="start"] == [

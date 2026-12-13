@@ -90,6 +90,8 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 
 两份配置之间中断时，点「预览剩余配置」或运行 `aa# plan --remaining`。如果中断期间 MAA 定时跑过同名配置，预览会标出记录中已完成的同类任务，同时提示下一次可能切换配置或启动的时刻。无需额外资源授权时，核对后可直接继续。也可以让助手[只继续剩余配置](maa-arknights-assistant/references/tasks.md#中断后只继续剩余配置)。
 
+**两个号都跑完了吗？** 早班已完成，晚班接续后也完成，AA# 页会显示整次轮换完成 2 / 2 份，本次接续完成 1 / 1 份。终端用 `aa# status --brief` 看 `Rotation` 和 `This run`。如果早班的记录已无法核对，只报告本轮结果。
+
 支持本机 MCP 的助手可以通过 `maa_status` 查询进度，通过 `maa_wait_event` 补读告警。默认连续 10 分钟没有可识别进展时提醒一次，提醒不会自动停止任务。最近 512 条事件保存在本机。能否主动显示通知取决于助手的 MCP 支持。详见[任务参数与停止](maa-arknights-assistant/references/tasks.md)和[故障排查](maa-arknights-assistant/references/manual/05-troubleshooting.md)。
 
 ## 升级与卸载
@@ -128,7 +130,7 @@ AA 取自 MaaArknightsAssistant，`#` 的灵感来自 LeagueSharp（L#）。AA# 
 
 ## 许可与复用
 
-**开发版 preview.10** 内置 17 个独立 C# 模块，包括[固定时区的每日刷新](maa-arknights-assistant/cli/ServiceDay.cs)、[MCP 进度通知](maa-arknights-assistant/cli/McpProgress.cs)、[大文件断点续传与整包校验](maa-arknights-assistant/cli/VerifiedTransfer.cs)、[只显示最新查询结果](maa-arknights-assistant/cli/LatestSnapshot.cs)、[按勾选顺序编号](maa-arknights-assistant/cli/SelectionOrder.cs)、[按本地日期合并回执](maa-arknights-assistant/cli/ReceiptBook.cs)、跨日时间核对、定时冲突推演、资源检查、中断接续、JSON-RPC 通信与源码打包。用 `aa# examples` 看清单，用 `aa# examples --export` 将源码、测试和许可保存到当前目录。也可以指定新文件名。
+**开发版 preview.10** 内置 18 个独立 C# 模块，包括[分批任务接续核对](maa-arknights-assistant/cli/BatchSequence.cs)、[固定时区的每日刷新](maa-arknights-assistant/cli/ServiceDay.cs)、[MCP 进度通知](maa-arknights-assistant/cli/McpProgress.cs)、[大文件断点续传与整包校验](maa-arknights-assistant/cli/VerifiedTransfer.cs)、[只显示最新查询结果](maa-arknights-assistant/cli/LatestSnapshot.cs)、[按勾选顺序编号](maa-arknights-assistant/cli/SelectionOrder.cs)、[按本地日期合并回执](maa-arknights-assistant/cli/ReceiptBook.cs)、跨日时间核对、定时冲突推演、资源检查、中断接续、JSON-RPC 通信与源码打包。用 `aa# examples` 看清单，用 `aa# examples --export` 将源码、测试和许可保存到当前目录。也可以指定新文件名。
 
 已有示例包时，可以和本机 AA# 内嵌的示例逐字节比对。核对无需 SDK，不解压也不执行文件。不同版本或重新打包的 ZIP 可能不同。此操作只核对内容，不能证明下载来源。
 

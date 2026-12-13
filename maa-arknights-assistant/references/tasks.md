@@ -155,6 +155,16 @@ Windows 上两个已登录账号各刷 1-7 最多一次，只用现有理智。�
 
 从 Windows AA# preview.10 起，`maa_status.workflow.progress.items` 按执行顺序列出每份配置或账号的结果。`scope=all` 按本轮序号区分账号，`scope=profiles` 显示配置名。先核对 `workflow.id`，避免把上一轮记录认成 MAA 正在执行的另一轮。
 
+接续后，`progress.confirmed`、`total` 和 `items[].index` 仍以本轮为准。假设最初选了五份，完成两份后接续一次，又完成一份后再次接续，最后一轮完成两份时可以这样读。
+
+| 范围 | 已核对的队列 | 从哪里看 |
+| --- | --- | --- |
+| 本次接续 | 2 / 2 | `progress.confirmed`、`progress.total` |
+| 之前两轮 | 3 | `progress.rotation.earlier_confirmed` |
+| 整次轮换 | 5 / 5 | `progress.rotation.confirmed`、`progress.rotation.total`，已含本轮 |
+
+只有明确提交「继续剩余配置」才会关联前后两轮。`rotation.state=tracked` 时，`rotation.runs` 是提交轮数，`items[].rotation_index` 是最初选择时的顺序。MAA 切换配置引起的重启不另计一轮。独立开始的同名配置和原生定时不参与统计。旧版记录、留存范围以外或无法核对的回执会显示 `rotation.state=unavailable`，不推算总数。能否继续仍只看当前状态和 `can_preview_remaining`。
+
 `workflow.progress.timeline` 标明 AA# 提交和最后更新的本地时间，`source=aa_workflow`。完成项的 `confirmed_at` 来自该项最后一张已核对的回执，格式含 UTC 偏移。`confirmed_day_offset` 为 0 表示今天，−1 表示昨天。按 Windows 本地日历计算，与游戏每日刷新时间无关。缺少时间、时钟回拨导致顺序矛盾或旧记录没有分项时间时，不从整轮更新时间推算各号完成日期。队列核对和接续规则不受影响。
 
 例如某个账号的回执包含 `"completed_tasks":["StartUp","Award","Fight"]`，可报告已完成唤醒、领奖和作战。只有完整队列通过核对、提交的任务顺序与 MAA 的完成结果一致时才列明细。同类任务只列一次。未执行完、回执不匹配或旧记录证据不足时省略这个字段。字段缺失表示没有可核对的明细，不能据此断言某项任务没有执行。
@@ -165,7 +175,7 @@ Windows 上两个已登录账号各刷 1-7 最多一次，只用现有理智。�
 
 Windows 开发版 preview.10 可在「AA# → 当前任务」点「今日回执」，或运行 `aa# status --today`。列表按确认时间倒序。展开时，开始新一轮、收到新的完成回执、任务结束或本地日期变化都会刷新。需要重新核对配置名称时可手动点「刷新」。收起或离开页面后停止更新。助手可调用 [`maa_status {"view":"today"}`](native-mcp.md#只查任务进度) 获取查询时刻的记录。这个查询不会启动 MAA、提交队列或改变接续位置。
 
-例如早班完成后中断，晚班由另一轮接续完成。上次进度只显示晚班，今天的记录会列出两行。
+例如早班完成后中断，晚班由另一轮接续完成。如果两份都在今天确认，今日回执会列出两行。若早班昨天就已完成，今日回执只列晚班，整次轮换仍可显示两份都已完成。
 
 ```text
 21:39 · 晚班 · 唤醒、领奖

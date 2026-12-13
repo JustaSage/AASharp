@@ -136,7 +136,7 @@ AA# 负责启动 MAA、选择设备、识别游戏画面和执行任务。只调
 
 ## 日常
 
-- 只查进度时优先调用 `maa_status {"view":"brief"}`。先看 `live` 和 `activity`，再看 `workflow.progress`。`live=false` 表示只有保存的记录，不能当作实时进度或接续依据。需要排障时再取无参数的 `maa_status`，安装进度用 `maa_desktop_status`。
+- 查进度用 `maa_status {"view":"brief"}`。先看 `live` 和 `activity`。`live=false` 表示只有保存的记录，不能当作实时进度或接续依据。排障用 `maa_status {}`，安装进度用 `maa_desktop_status`。
 
 - Windows 全账号日常按勾选执行作战、基建、公招、商店和领奖，不含集成战略、仓库。玩家要求保护仓库时三个范围都可传 `preserve_inventory=true`，不与资源授权混用。例如 `{"scope":"all","stage":"1-7","preserve_inventory":true}`。保护模式公招只检查，商店不购物，跳过可能消耗库存交付订单的基建，不用药、源石或抽卡。指定目标时加 `expected_accounts`，完整脱敏名单必须一致。不要把示例关卡当成用户的选择。
 - 单项用 `task`，临时字段用 `overrides`，如 `{"scope":"all","overrides":{"Fight.IsEnable":false}}`。不要猜字段。用户要求的限制无法满足就停止。可用 `aa# plan --help --json` 查看 MCP 参数。
@@ -144,6 +144,6 @@ AA# 负责启动 MAA、选择设备、识别游戏画面和执行任务。只调
 - 只在玩家要求执行且已核对预览时调用一次 `maa_start`。原样传入本次 `maa_plan` 的 `start_request`，仅另加明确获准的 `allow`。禁止自行拼凑或删去 `plan_id`。没有 `start_request` 时先检查范围、冲突或宿主版本。`PLAN_CHANGED` 时重新预览并确认，`PLAN_SUBMITTED`、`PLAN_EXPIRED` 或回执不明先查 `maa_status`，不要重提。不得擅自授权药剂、源石、抽卡或仓库物品。收到 `queued` 后由 AA# 独立运行。查询或中断恢复用 `maa_status`，需要跟踪时用 `maa_wait_event`。结果不明禁止重提。只停止本轮时，向 `maa_stop` 原样传 `maa_start.stop_request` 或对应的 `maa_status.activity.stop_request`。`WORKFLOW_CHANGED` 时不要去掉编号重试。`activity.state=maa_busy` 表示当前忙碌来自 AA# 工作流以外，`workflow` 是历史。只有玩家明确要求停止当前任意任务时才可无参停止。仅明确要求退出时才在空闲后使用 `maa_shutdown`。
 - 问“游戏刷新后”时用 `maa_status {"view":"game_day"}`。报告 `reference_client`、`since` 至 `as_of` 和 `next_reset_at`。仅按时间筛选，可能有其他服。离线可按玩家指定的 `client` 查询，缺少参考服先问清。定时 `crossed_reset=true` 或预览有 `reset_crossings` 时，勿把整队的每个动作都算在刷新后。
 - 查 AA# 今天完成了什么，用 `maa_status {"view":"today"}`，按 Windows 本地日期统计。查昨晚到现在或合看 MAA 定时，用 `maa_status {"view":"recent"}`，只覆盖过去 24 小时。按 `items[].confirmed_at` 和 `source` 区分 AA# 与 MAA 定时。`other_timer_runs` 不计入完成数，详情用 `maa_schedule {"view":"recent"}`。`run` 仅用于本次分组，配置名和序号不能确定账号身份。`limited` 表示记录不全，`check_latest` 时另查最近一轮。缺少回执不能断言没跑或直接补跑。
-- 汇报时按 `maa_status.workflow.progress.items` 分账号或配置说明结果。`progress.state=unverified` 时先核对，不报完成。`completed_tasks` 只列核对过的任务类型。缺少明细时只报告队列状态，不要拿计划、当前勾选或次数上限补全结果。作战次数、掉落和实际消耗需单独证据。
+- `workflow.progress.items` 只列本轮。接续后 `rotation.state=tracked` 时，整次完成数用 `rotation.confirmed`，已含本轮。`progress.state=unverified` 时先核对，不报完成。按 `completed_tasks` 报告任务，缺失时只报队列状态，不用计划或勾选项补全。作战次数、掉落和实际消耗需单独证据。
 - 中断后看 `maa_status.workflow.progress`。遇到 `check` 时看每项 `review_step.next_action`。`check_account` 先核对游戏当前账号，`check_queue` 先核对 MAA 队列和实际消耗。未知结果不要重跑。仅当 `can_preview_remaining=true` 时，单独用 `remaining_from` 传本次工作流 ID 给 `maa_plan`。逐项说明剩余配置和消耗，玩家确认后才可把预览的 `start_request` 交给 `maa_start`。资源授权须重新取得。
 - 接续预览中 `review.timer_history.state=review` 时，按 `items[].timer_activity` 提醒同名配置有原生定时记录，先核对是否仍需执行。`matching_tasks` 仅表示任务类型重合，不能推断同一游戏号、同一关卡或相同消耗。没有记录也不要据此判断没有跑过。

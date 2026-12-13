@@ -462,6 +462,14 @@
 - **复用**　[RunHistory.cs](maa-arknights-assistant/cli/RunHistory.cs) 的离线判断采用 CC0，依赖 Windows 进程与 AA# 的安装信息。仅需合并回执时可独立使用 CC0 的 [ReceiptBook.cs](maa-arknights-assistant/cli/ReceiptBook.cs)。原桥接许可和合并程序的 AGPL 不变。
 - **下一步**　继续用实际部署和双账号反馈验证回执，区分宿主切换间隙和确实已退出，留意离线记录的可读性。
 
+### 第 58 轮 · 接续后也看得见整次进度
+
+- **问题**　早班已完成，接续只跑晚班。看到「1 / 1」，玩家和刚重新连接的助手很难判断两份配置是否都跑完了。
+- **改进**　AA# 页、终端和 MCP 同时给出本轮和整次计数。只关联明确接续的剩余配置，按完整顺序核对历史回执。不把同名任务、定时或 MAA 重启当成接续。证据不足时只报本轮。执行范围和授权保持原样。
+- **验证**　[五份配置分三轮](tests/native-diagnostics/RotationChecks.cs)跨午夜完成。调换顺序、缺回执、历史过期或本轮结果待查都不会误报完成。[模拟宿主接续](tests/windows/check_hosted_flow.py)只运行剩下的一份，[终端和 MCP](tests/windows/check_plan.py)核实 2 / 2 与 1 / 1 同时成立。
+- **复用**　[BatchSequence.cs](maa-arknights-assistant/cli/BatchSequence.cs) 与[独立测试](tests/standalone/Program.cs)采用 CC0。只依赖 .NET，可独立核对分批任务。调用者提供已核实的前后轮关系及稳定标识。[RotationHistory.cs](maa-arknights-assistant/cli/RotationHistory.cs) 负责 AA# 记录的核对。合并程序仍按 AGPL 分发。
+- **下一步**　同一张清单显示之前完成的配置、任务和时间，让用户不用在今日回执里另找早班。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。
