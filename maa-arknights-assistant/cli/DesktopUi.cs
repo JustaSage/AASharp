@@ -168,8 +168,8 @@ internal static partial class Cli
                 bool upgrade=Flag(InstalledAssistant(new()),"ok");
                 bool confirmed=upgrade
                     ? ConfirmSetup(new("更新 AA#","Update AA#"),
-                        new("将更新 AA# 并在完成后打开。请先等待任务结束并退出 MAA。",
-                            "Update AA# and open it afterwards? Wait for tasks to finish and exit MAA before updating."),
+                        new("请等任务完成并退出 MAA。更新时会同步已安装的官方助手说明，保留你改过的文件。完成后将打开 AA#。",
+                            "Wait for tasks to finish and exit MAA. The update refreshes official assistant guides, keeps your edits and opens AA#."),
                         new("更新并打开","Update and open"))
                     : ConfirmSetup(new("安装 AA#","Install AA#"),
                         new("为当前 Windows 用户安装 AA#，在开始菜单中添加快捷方式，并在可用时将 aa# 命令加入用户 PATH。\n\n首次启动时将提示下载所需依赖（MAA）。",

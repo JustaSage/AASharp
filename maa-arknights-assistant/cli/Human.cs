@@ -175,6 +175,19 @@ internal static partial class Cli
 
     static string HumanSchedule(Obj plan) => ScheduleText(plan,false);
 
+    static string GuideSummary(Obj result)
+    {
+        if (result["skills"] is not Obj skills) return "";
+        var lines=new List<string>();
+        foreach (var (key,description) in new[]{ ("updated","updated"), ("restored","restored"),
+            ("preserved","left untouched for review"), ("missing","missing and left uninstalled") })
+        {
+            int count=Int(skills,key);
+            if (count>0) lines.Add($"{count} assistant {(count==1?"guide":"guides")} {description}.");
+        }
+        return lines.Count==0 ? "" : "\n"+string.Join(" ",lines);
+    }
+
     static string Human(string action,Obj r)
     {
         if (action=="examples") return Str(r,"message","Could not load examples. Check your AA# installation.");
@@ -198,7 +211,7 @@ internal static partial class Cli
             "bootstrap" when Flag(r,"ready")=>"AA# is ready. MAA is connected and the Arknights home screen was verified.",
             "bootstrap" when Str(r,"state")=="installed"=>"AA# installed. Open the AA# tab in MAA to set up the game.",
             "bootstrap"=>"AA# is setting up MAA. Run aa# bootstrap --status to check progress.",
-            "install" when Str(r,"state")=="updated"=>"AA# updated. Run aa# to open MAA.",
+            "install" when Str(r,"state")=="updated"=>"AA# updated. Run aa# to open MAA."+GuideSummary(r),
             "install" when Str(r,"state")=="current"=>"AA# is up to date.",
             "install"=>"AA# installed. Open it from the Start menu.",
             "desktop-status" when r["setup"] is Obj setup=>Human("setup",setup),
@@ -225,6 +238,8 @@ internal static partial class Cli
             "capture_test"=>$"Capture verified: {Int(r,"width")} x {Int(r,"height")}.",
             "self-update" when Str(r,"state")=="available"=>"An update is available.",
             "self-update" when Str(r,"state")=="current"=>"AA# is up to date.",
+            "self-update" when Str(r,"state")=="rolled_back"=>"Previous version restored."+GuideSummary(r),
+            "self-update" when Str(r,"state")=="updated"=>"AA# updated. Reopen it and check your assistant guides.",
             _=>"Done."
         };
     }

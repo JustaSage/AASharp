@@ -78,6 +78,14 @@
 - **复用**　[ReviewWindow.cs](maa-arknights-assistant/cli/ReviewWindow.cs) 是独立的 CC0 模块，可测试过期、容量和并发领取。`aa# examples --export` 包含本模块。[ReviewedPlan.cs](maa-arknights-assistant/cli/ReviewedPlan.cs) 同样按 CC0 提供，依赖 AA# 任务格式。合并程序沿用 AGPL。
 - **下一步**　核对旧版用户升级后的技能说明，防止使用新工具时仍按旧参数提交。
 
+### 第 10 轮 · 程序升级时同步助手说明
+
+- **问题**　用 preview.9 安装脚本锁定的源码生成测试程序。升级返回 `updated`，豆包、Codex、WorkBuddy 三份官方说明却全部保留在旧版，助手仍可能按旧参数提交任务。
+- **改进**　本地安装器核实已登记的每份官方说明，报告更新、保留和缺失数量。用户修改的说明不进入回退记录。安装记录提交失败时恢复原文件，版本回退时复核内容后再恢复。详情见[升级与回退](maa-arknights-assistant/references/setup.md#升级与回退)。
+- **验证**　[跨版本测试](tests/windows/check_skill_upgrade.py)在临时目录用两代 Windows 单文件测试程序执行三次升级和两次回退，覆盖三种宿主、CRLF、删除、改写和相邻文件。[安装器回归](tests/windows/install-native/Fixture.cs)还模拟了升级或回退中途写入失败、回退内容损坏。
+- **复用**　[InstallationGuides.cs](maa-arknights-assistant/cli/InstallationGuides.cs) 和跨版本测试按 CC0 提供。迁移代码依赖 AA# 的安装记录及官方内容校验，未作为独立示例导出。安装包整体许可保持不变。
+- **下一步**　让一行安装命令也向短时客户端返回说明同步情况。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

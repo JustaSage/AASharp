@@ -66,6 +66,22 @@ jobs:
           python -B tests/windows/check_cli_flow.py (Get-Command dotnet).Source --single-file
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B tests/windows/check_hosted_flow.py (Get-Command dotnet).Source
+      - name: Get the previous installer's pinned sources for an isolated upgrade
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@v4
+        with:
+          ref: f2375e9232aacd349a340dca0445bd9902dbb380
+          path: .work/previous
+          persist-credentials: false
+      - name: Upgrade and roll back three assistant guides in a temporary home
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          dotnet publish .work/previous/maa-arknights-assistant/cli -c Release -r win-x64 -p:AASharpFixture=true -o "$env:RUNNER_TEMP/aa-old"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet publish maa-arknights-assistant/cli -c Release -r win-x64 -p:AASharpFixture=true -o "$env:RUNNER_TEMP/aa-new"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tests/windows/check_skill_upgrade.py "$env:RUNNER_TEMP/aa-old/aa#.exe" "$env:RUNNER_TEMP/aa-new/aa#.exe"
       - name: Check official WPF startup in a disposable directory
         if: github.event_name == 'workflow_dispatch'
         shell: pwsh

@@ -40,7 +40,7 @@ internal static partial class Cli
             try
             {
                 var next=Stage(source,hash,version,Math.Max(Sequence(active),BuildSequence));
-                return ActivateLocked(active,next,false);
+                return ActivateLocked(active,next,false,localInstaller:true);
             }
             finally
             {

@@ -77,6 +77,8 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 
 等任务结束，退出旧版后运行新版安装包。升级后从「AA#」页重新复制接入配置，替换原有的 `maa-gui` 条目并重连。旧版托管命令需迁移时，在核对安装包后运行 `& './AASharp-Setup-win-x64.exe' install --migrate`，ARM64 用户替换对应文件名。迁移只接管经核验的命令入口。手动导入和替换旧版 MCP 的步骤见[原生 MCP 接入说明](maa-arknights-assistant/references/native-mcp.md)。
 
+开发版 preview.10 的本地安装器会同步已登记宿主的官方 `SKILL.md`。手动修改过的说明和同目录的其他文件都保留。你删除的已登记说明不会重新安装。详见[升级与回退](maa-arknights-assistant/references/setup.md#升级与回退)。
+
 | Windows 目录 | 用途 |
 | --- | --- |
 | `%LOCALAPPDATA%\Programs\AASharp\MAA` | MAA 程序和配置 |

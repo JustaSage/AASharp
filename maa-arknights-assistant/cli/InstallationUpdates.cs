@@ -77,7 +77,7 @@ internal static partial class Cli
             return ActivateLocked(active,candidate,rollback);
         }
 
-        Obj ActivateLocked(Obj active,Obj candidate,bool rollback)
+        Obj ActivateLocked(Obj active,Obj candidate,bool rollback,bool localInstaller=false)
         {
             // Keep the currently active image and one verified previous pointer.
             // Existing processes continue using their immutable image.
@@ -85,9 +85,14 @@ internal static partial class Cli
             if (Active()) return InstallFailure("BUSY","请等待当前工作流结束");
             if (rollback) candidate["sequence"] = Sequence(active);
             candidate["previous"] = Previous(active);
-            if (rollback) Publish(candidate,active);
-            else PublishWithGuide(candidate,active);
+            Obj? skills=null;
+            // Only the running local installer carries the target version's
+            // guide. A rollback uses the validated originals in the checkpoint.
+            if (rollback || localInstaller) skills=PublishUpgrade(candidate,active,rollback);
+            else Publish(candidate,active);
             var result = Describe(candidate,"",rollback ? "rolled_back" : "updated");
+            if (skills!=null) result["skills"]=skills;
+            else result["skill_state"]="check_after_restart";
             result["restart_required"] = true;
             return result;
         }

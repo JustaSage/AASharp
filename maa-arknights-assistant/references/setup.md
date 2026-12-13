@@ -23,6 +23,14 @@ Windows AA# 使用独立的官方 MAA 安装。按[Windows 安装指南](../../I
 
 安装后，双击上述目录的 MAA.exe 和从开始菜单打开 AA# 都能载入第五个标签页。直接打开 MAA 会遵循它的启动设置。AA# 打开时跳过启动后自动运行，避免在环境准备期间提交日常。定时设置见[定时执行](manual/06-schedule.md)。
 
+## 升级与回退
+
+从 Windows preview.10 起，用新版安装包更新时，会检查 AA# 登记的助手目录，包括豆包、Codex 和 WorkBuddy。只更新能通过完整内容校验的官方 `SKILL.md`。已登记后自行删除的说明不会被重建，手动修改、路径无法核实的文件以及同目录下的其他内容都会保留。安装包也会按原有规则识别豆包。
+
+- `install --upgrade --json` 返回 `skills.updated`、`matched`、`preserved` 和 `missing` 数量。`preserved` 表示有说明无法确认来自官方或已被修改。此时请保留自己的内容，对照当前版本的手册核对工具参数。
+- `self-update '{"rollback":true}'` 在存在上一版本时可以回退。仅对本次本地升级替换且之后未被修改的官方说明恢复原文件，数量见 `skills.restored`。安装记录中只为上一版保留核实过的官方说明，不保存用户自行修改的内容。
+- 更新后在对应宿主刷新技能并重连 MCP。手动导入的 MCP 路径需按新版接入信息更新。通过签名清单切换版本时若看到 `check_after_restart`，请在重新打开 AA# 后核对宿主说明。自动更新 MAA 游戏资源不会写入助手说明。
+
 ## 版本和源码
 
 运行 `aa# --version`，正式打包的版本号在 `+` 后带有 40 位 Git 提交号。`aa# --licenses` 显示当前程序随附的许可和第三方声明。可从对应的 [Release](https://github.com/JustaSage/AASharp/releases) 下载源码，核对提交号后按同一版本的构建文档操作。也可以把下列地址里的 `COMMIT` 换成该提交号。

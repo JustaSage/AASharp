@@ -475,6 +475,44 @@ internal static partial class Cli
         File.WriteAllText(file,PreviousGuide()+"user edit");
         Require(Str(Install(),"doubao_skill")=="conflict" && File.ReadAllText(file).EndsWith("user edit"));
         Require(Flag(manager.Uninstall(new Obj()),"ok") && File.ReadAllText(file).EndsWith("user edit"));
+
+        // Fail the version switch after updating two guides. Both originals
+        // and the prior installation must be byte-identical after recovery.
+        File.WriteAllText(file,PreviousGuide());
+        Require(Flag(Install(),"ok"));
+        var other=manager.Install(new Obj { ["host"]="workbuddy" },source,"0.3.0-preview.5");
+        var second=Path.Combine(Str(other,"host_link"),"SKILL.md");
+        var current=File.ReadAllBytes(second);
+        var unix=Encoding.UTF8.GetBytes(PreviousGuide());
+        File.WriteAllBytes(file,original);
+        File.WriteAllBytes(second,unix);
+        string update=Path.Combine(home,"new.exe"), pointer=Path.Combine(home,"program","current.json");
+        File.WriteAllText(update,"new fixture");
+        byte[] before=File.ReadAllBytes(pointer);
+        Obj Upgrade()=>manager.Install(new Obj { ["upgrade"]=true },update,"0.3.0-preview.10");
+        FailNextCommit=true;
+        Reject<IOException>(()=>Upgrade());
+        Require(!FailNextCommit && before.SequenceEqual(File.ReadAllBytes(pointer)));
+        Require(original.SequenceEqual(File.ReadAllBytes(file)) && unix.SequenceEqual(File.ReadAllBytes(second)));
+        Require(Int(Upgrade()["skills"],"updated")==2);
+        Require(current.SequenceEqual(File.ReadAllBytes(file)) && current.SequenceEqual(File.ReadAllBytes(second)));
+        var onNew=File.ReadAllBytes(pointer);
+        FailNextCommit=true;
+        Reject<IOException>(()=>manager.Update(new Obj { ["rollback"]=true }));
+        Require(!FailNextCommit && onNew.SequenceEqual(File.ReadAllBytes(pointer)));
+        Require(current.SequenceEqual(File.ReadAllBytes(file)) && current.SequenceEqual(File.ReadAllBytes(second)));
+        Require(!Directory.EnumerateFiles(home,"*.bak",SearchOption.AllDirectories).Any());
+
+        // Editing a checkpoint cannot authorize writing arbitrary guide bytes.
+        var tampered=ReadObject(pointer,0)!;
+        var payloads=tampered["previous"]!["guide_restore"]!["files"]!.AsObject();
+        foreach (string key in payloads.Select(pair=>pair.Key).ToArray())
+            payloads[key]=Convert.ToBase64String("untrusted"u8);
+        Atomic(pointer,tampered);
+        var restored=manager.Update(new Obj { ["rollback"]=true });
+        Require(Int(restored["skills"],"preserved")==2);
+        Require(current.SequenceEqual(File.ReadAllBytes(file)) && current.SequenceEqual(File.ReadAllBytes(second)));
+        Require(File.ReadAllText(extra)=="keep");
     }
 
     [STAThread]

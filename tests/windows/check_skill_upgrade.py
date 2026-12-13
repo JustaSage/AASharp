@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: CC0-1.0
+"""Exercise two actual single-file fixture builds. Never accept a production installer."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def check(old, new):
+    with tempfile.TemporaryDirectory(prefix="AA# 升级 ") as temp:
+        root = Path(temp).resolve()
+        home = root / "fixture-home"
+        pointer = root / "Programs/AASharp/current.json"
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PYTHON", "DOTNET_", "MAA_", "AASHARP_"))}
+        env.update(PATH=str(Path(os.environ["SystemRoot"]) / "System32"), DOTNET_ROOT=str(root / "absent"),
+                   DOTNET_BUNDLE_EXTRACT_BASE_DIR=str(root / "runtime"), MAA_BRIDGE_DIR=str(root))
+
+        def run(exe, *args):
+            proc = subprocess.run([str(exe), *args], cwd=root, env=env, capture_output=True, timeout=90)
+            if proc.returncode or proc.stderr:
+                raise AssertionError((args, proc.returncode, proc.stdout[:250], proc.stderr[:160]))
+            return json.loads(proc.stdout)
+
+        for exe in (old, new):
+            if run(exe, "--bundle-info").get("fixture") is not True:
+                raise ValueError("Use only builds published with -p:AASharpFixture=true")
+        files = []
+        for name in ("doubao", "codex", "workbuddy"):
+            result = run(old, "--json", "install", json.dumps({"host": name}))
+            file = Path(result["host_link"]) / "SKILL.md"
+            if not file.resolve().is_relative_to(home) or not pointer.is_file():
+                raise ValueError("Unexpected fixture paths")
+            files.append(file)
+        doubao, codex, workbuddy = files
+        old_bytes = doubao.read_bytes()
+        assert all(file.read_bytes() == old_bytes for file in files)
+        current = (Path(__file__).resolve().parents[2] / "maa-arknights-assistant/SKILL.md").read_bytes()
+        current = current.replace(b"\r\n", b"\n")
+        assert old_bytes != current and b"start_request" in current
+        windows = old_bytes.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+        codex.write_bytes(windows)
+        note = doubao.with_name("notes.txt")
+        note.write_bytes(b"user note")
+        unrelated = home / "unregistered/maa-arknights-assistant/SKILL.md"
+        unrelated.parent.mkdir(parents=True)
+        unrelated.write_bytes(old_bytes)
+        old_edit = old_bytes + b"custom text before upgrade"
+        workbuddy.write_bytes(old_edit)
+
+        def upgrade():
+            result = run(new, "--json", "install", "--upgrade")
+            assert result["ok"] and result["state"] == "updated"
+            assert "previous" not in result and "guide_restore" not in result
+            assert "custom text" not in pointer.read_text(encoding="utf-8")
+            assert note.read_bytes() == b"user note"
+            return result["skills"]
+
+        def rollback():
+            result = run(new, "--json", "self-update", '{"rollback":true}')
+            assert result["state"] == "rolled_back" and "guide_restore" not in result
+            return result["skills"]
+
+        report = upgrade()
+        assert report["updated"] == 2 and report["preserved"] == 1, report
+        assert doubao.read_bytes() == codex.read_bytes() == current and workbuddy.read_bytes() == old_edit
+        assert rollback()["restored"] == 2
+        assert doubao.read_bytes() == old_bytes and codex.read_bytes() == windows
+        assert workbuddy.read_bytes() == old_edit
+
+        workbuddy.write_bytes(old_bytes)
+        assert upgrade()["updated"] == 3
+        assert all(file.read_bytes() == current for file in files)
+        new_edit = current + b"custom text after upgrade"
+        doubao.write_bytes(new_edit)
+        report = rollback()
+        assert report["restored"] == 2 and report["preserved"] == 1, report
+        assert doubao.read_bytes() == new_edit and codex.read_bytes() == windows and workbuddy.read_bytes() == old_bytes
+        codex.unlink()  # simulate a guide removed by the owner in this fixture only
+        report = upgrade()
+        assert report["missing"] == report["updated"] == report["preserved"] == 1, report
+        assert not codex.exists() and workbuddy.read_bytes() == current and doubao.read_bytes() == new_edit
+        assert note.read_bytes() == b"user note" and not list(home.rglob("*.bak")) and not list(home.rglob("*.tmp"))
+        assert unrelated.read_bytes() == old_bytes
+        print("Previous installer, three skill hosts, CRLF, user edits, deleted guide and two rollbacks passed.")
+
+
+if __name__ == "__main__":
+    check(*(Path(name).resolve() for name in sys.argv[1:]))
