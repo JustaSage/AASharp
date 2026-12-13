@@ -82,6 +82,8 @@ jobs:
           dotnet publish maa-arknights-assistant/cli -c Release -r win-x64 -p:AASharpFixture=true -o "$env:RUNNER_TEMP/aa-new"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B tests/windows/check_skill_upgrade.py "$env:RUNNER_TEMP/aa-old/aa#.exe" "$env:RUNNER_TEMP/aa-new/aa#.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./tests/windows/check_installer_receipt.ps1 -PreviousFixture "$env:RUNNER_TEMP/aa-old/aa#.exe" -FixtureExe "$env:RUNNER_TEMP/aa-new/aa#.exe"
       - name: Check official WPF startup in a disposable directory
         if: github.event_name == 'workflow_dispatch'
         shell: pwsh

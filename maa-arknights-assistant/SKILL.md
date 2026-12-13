@@ -25,6 +25,7 @@ finally { $sha.Dispose() }
 if ($hash -ne $app.sha256) { throw 'Invalid AA# installation' }
 '{}' | & $exe call maa_desktop_status -
 - preview.10 起优先看 `maa_desktop_status.readiness`。`ok=true` 仅表示宿主在线，`ready=true` 且 `code=VERIFIED` 对应上次通过验收。`PREPARING` 时等待，`RECEIPT_UNKNOWN` 时先核对现场。需要重新核对当前游戏画面时用 `maa_verify`。
+- `skill_sync` 描述刚才同步的说明，`guide_health` 只反映当前登记的说明文件。`review` 时保留用户修改，按当前 MCP 工具定义核对参数。缺少说明不等于游戏未安装，不要因此重装或重复启动任务。
 ```
 
 仅支持 Windows x64 和 ARM64。其他系统直接说明暂不支持并停止。未安装时只按 https://init.aasharp.io 的当前说明运行安装命令，已有安装也可以用同一条命令继续。无需 Git、Python、.NET SDK 或用户另装 MAA。

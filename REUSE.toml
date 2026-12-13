@@ -218,6 +218,7 @@ path = [
   "tests/windows/check_host_page.ps1",
   "tests/windows/check_plan.py",
   "tests/windows/check_skill_upgrade.py",
+  "tests/windows/check_installer_receipt.ps1",
   "tests/windows/cli-flow/BootstrapCases.cs",
   "tests/windows/cli-flow/EmulatorCases.cs",
   "tests/windows/gui/HostedQueue.cs",

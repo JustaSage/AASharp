@@ -10,6 +10,48 @@ internal static partial class Cli
         static string GuideHash(byte[] data) => Convert.ToHexStringLower(SHA256.HashData(data));
         static string GuideKey(string host) => GuideHash(Encoding.UTF8.GetBytes(host.ToUpperInvariant()));
 
+        string GuideCondition(string host)
+        {
+            if (!Path.IsPathFullyQualified(host) || !SamePath(Path.GetFileName(host),Skill) ||
+                !IsRegularLocal(host) || !SamePath(Path.GetFullPath(host),host)) return "conflict";
+            string file=Path.Combine(host,"SKILL.md");
+            if (!IsRegularLocal(file)) return "conflict";
+            if (!File.Exists(file) && !Directory.Exists(file)) return "missing";
+            return CheckHost(host);
+        }
+
+        // Only the installed command reports guide health. It is an optional
+        // diagnostic and never determines whether a game setup is ready.
+        internal Obj? GuideHealth()
+        {
+            try
+            {
+                if (!IsRegularLocal(Pointer) || ReadObject(Pointer,128*1024) is not Obj record ||
+                    !SamePath(Str(record,"path"),Self) || Str(record,"version")!=BuildVersion ||
+                    !Regex.IsMatch(Str(record,"sha256"),@"\A[a-f0-9]{64}\z") ||
+                    !SamePath(VersionPath(Str(record,"sha256")),Self)) return null;
+                int matched=0,missing=0,outdated=0,preserved=0;
+                foreach (string host in OwnedList(record,"hosts"))
+                {
+                    switch (GuideCondition(host))
+                    {
+                        case "matched": matched++; break;
+                        case "official_previous": outdated++; break;
+                        case "missing": case "missing_guide": missing++; break;
+                        default: preserved++; break;
+                    }
+                }
+                string state=outdated+missing+preserved>0 ? "review" : matched>0 ? "current" : "not_registered";
+                return new Obj { ["state"]=state, ["matched"]=matched, ["missing"]=missing,
+                    ["outdated"]=outdated, ["preserved"]=preserved };
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                or InvalidOperationException or JsonException or NullReferenceException)
+            {
+                return new Obj { ["state"]="unverified" };
+            }
+        }
+
         static byte[]? RestoredGuide(Obj? saved,string key,byte[] current)
         {
             // A checkpoint may select only known, unmodified releases. It
@@ -53,20 +95,14 @@ internal static partial class Cli
             {
                 foreach (string host in hosts)
                 {
-                    if (!Path.IsPathFullyQualified(host) || !SamePath(Path.GetFileName(host),Skill) ||
-                        !IsRegularLocal(host) || !SamePath(Path.GetFullPath(host),host))
-                    {
-                        preserved++;
-                        continue;
-                    }
-                    string file=Path.Combine(host,"SKILL.md");
-                    string state=CheckHost(host);
-                    if (state is "missing" or "missing_guide" || (!File.Exists(file) && !Directory.Exists(file)))
+                    string state=GuideCondition(host);
+                    if (state is "missing" or "missing_guide")
                     {
                         missing++;
                         continue;
                     }
                     if (state is not ("matched" or "official_previous")) { preserved++; continue; }
+                    string file=Path.Combine(host,"SKILL.md");
                     string key=GuideKey(host);
                     if (rollback && (saved?["changes"] is not Obj priorChanges || priorChanges[key]==null)) continue;
                     if (!rollback && state=="matched") { matched++; continue; }

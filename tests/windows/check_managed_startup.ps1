@@ -5,6 +5,7 @@
 param(
     [Parameter(Mandatory)][string] $FixtureExe,
     [Parameter(Mandatory)][string] $MaaZip,
+    [string] $PreviousFixture,
     [switch] $CheckResourceUpdate,
     [string] $TestDir = (Join-Path ([IO.Path]::GetTempPath()) ('AA# WPF ' + [Guid]::NewGuid().ToString('N')))
 )
@@ -269,13 +270,21 @@ try {
     $env:MAA_BRIDGE_DIR = $TestDir
     $exe = $FixtureExe
     if ((Invoke-FixtureCli --bundle-info).fixture -ne $true) { throw 'Requires an AASharpFixture executable.' }
-    $null = Invoke-FixtureCli install --terminal --json
+    if ($PreviousFixture) {
+        $setup = & "$PSScriptRoot/check_installer_receipt.ps1" -FixtureExe $FixtureExe `
+            -PreviousFixture $PreviousFixture -TestDir $TestDir -MaaZip $MaaZip
+    } else {
+        $null = Invoke-FixtureCli install --terminal --json
+    }
     $exe = (Get-Content -LiteralPath (Join-Path $root 'current.json') -Raw | ConvertFrom-Json).path
     if (![IO.Path]::GetFullPath($exe).StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Not an isolated install.' }
     Start-FixtureClient
-    $setup = Invoke-FixtureCli bootstrap --install-only --maa-zip $MaaZip --json
+    if (!$PreviousFixture) { $setup = Invoke-FixtureCli bootstrap --install-only --maa-zip $MaaZip --json }
     if (!$setup.tab_ready -or !$setup.auto_load -or $setup.ready -or $setup.code -ne 'INSTALLED') { throw 'Unexpected setup receipt.' }
     $loaded = Invoke-FixtureTool maa_desktop_status
+    if ($PreviousFixture -and ($loaded.guide_health.matched -ne 1 -or $loaded.guide_health.preserved -ne 1)) {
+        throw 'MCP lost the current guide status.'
+    }
     if (!$loaded.readiness -or $loaded.readiness.ready -or !$loaded.readiness.next_action) {
         throw 'Loading the host alone must not imply a verified game.'
     }

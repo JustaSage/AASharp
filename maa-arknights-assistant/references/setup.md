@@ -6,6 +6,8 @@
 
 使用仓库里的 [Windows 安装脚本](../../packaging/install.ps1) 时，先看 `code` 和 `next_action`。`-Status -Json` 只检查这个版本，不会下载、安装或启动游戏。
 
+- 开发版脚本在安装器提供信息时，`skill_sync` 会列出本次升级同步的说明数量。旧版安装器可能只报告 `doubao`。这个字段不会改变依赖安装或游戏验收的结果。
+- 在 preview.10 程序中，`-Status -Json`、`aa# bootstrap --status --json` 和 `maa_desktop_status` 还会重新读取已登记的说明，只返回 `guide_health` [数量与状态](native-mcp.md#查看安装进度)。它与本次安装记录分开，用户在安装后编辑说明也可以核对。状态 `review` 表示可检查助手说明，无需因此重复安装。
 - `COMMAND_TIMEOUT` 表示这次读取超时。验证安装包时可再次运行 `-Check -Json`，查询进度时可稍后再查 `-Status -Json`。
 - `RECEIPT_UNKNOWN` 表示没有拿到可靠的安装、升级或环境准备回执。原请求可能还在运行。先查看 Windows 提示，再用 `-Status -Json` 核对。不要自动重复提交。安装状态未知时 `installed` 为 `null`，只读查询也可能暂时看不到新版本。
 - `PERMISSION_DENIED` 表示当前用户或宿主不允许操作。停止并告知用户。

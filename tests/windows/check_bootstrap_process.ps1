@@ -7,7 +7,7 @@ $tokens = $null
 $issues = $null
 $parsed = [Management.Automation.Language.Parser]::ParseFile($source, [ref]$tokens, [ref]$issues)
 if ($issues.Count) { throw $issues[0] }
-foreach ($name in 'Invoke-AASharpProcess','New-AASharpTimeout') {
+foreach ($name in 'Invoke-AASharpProcess','New-AASharpTimeout','Write-AASharpResult','Get-AASharpSkillSync') {
     $function = $parsed.Find({
         param($node)
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -15,6 +15,23 @@ foreach ($name in 'Invoke-AASharpProcess','New-AASharpTimeout') {
     if (!$function) { throw "Missing $name" }
     . ([scriptblock]::Create($function.Extent.Text))
 }
+$Json = $true
+$skillSync = Get-AASharpSkillSync ([PSCustomObject]@{ skills=@{ updated=1; missing=0; preserved=1; path='ignored'; matched=-1 } })
+$preview = Write-AASharpResult ([ordered]@{code='PREPARING'; ready=$false}) | ConvertFrom-Json
+if ($preview.code -ne 'PREPARING' -or $preview.ready -or $preview.skill_sync.updated -ne 1 -or
+    $preview.skill_sync.preserved -ne 1 -or $preview.skill_sync.path -or $preview.skill_sync.matched) {
+    throw 'Short-client guide summary is incorrect.'
+}
+$uncertain = Write-AASharpResult (New-AASharpTimeout setup $true) | ConvertFrom-Json
+if ($uncertain.code -ne 'RECEIPT_UNKNOWN' -or $uncertain.retryable -or $uncertain.skill_sync.updated -ne 1) {
+    throw 'An accepted upgrade must not turn an unconfirmed setup into success.'
+}
+$skillSync = Get-AASharpSkillSync ([PSCustomObject]@{ doubao_skill='conflict'; path='ignored' })
+$previous = Write-AASharpResult ([PSCustomObject]@{code='INSTALLED'; ready=$false}) | ConvertFrom-Json
+if ($previous.skill_sync.doubao -ne 'conflict' -or $previous.path -or $previous.ready) {
+    throw 'Older installer guide results were lost.'
+}
+$skillSync = $null
 $hostFile = (Get-Process -Id $PID).Path
 $probe = Join-Path ([IO.Path]::GetTempPath()) ("AA# timeout test " + [guid]::NewGuid().ToString('N') + '.ps1')
 $log = "$probe.log"

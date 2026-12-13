@@ -86,6 +86,14 @@
 - **复用**　[InstallationGuides.cs](maa-arknights-assistant/cli/InstallationGuides.cs) 和跨版本测试按 CC0 提供。迁移代码依赖 AA# 的安装记录及官方内容校验，未作为独立示例导出。安装包整体许可保持不变。
 - **下一步**　让一行安装命令也向短时客户端返回说明同步情况。
 
+### 第 11 轮 · 一行命令保留升级和依赖安装结果
+
+- **问题**　脚本返回最后一条环境准备回执，助手无法得知升级时哪些说明已经更新。脚本进程结束后，用户又可能修改说明文件。
+- **改进**　安装器的说明同步数量随 `skill_sync` 传出。`-Status -Json` 和 `maa_desktop_status` 用 `guide_health` 报告查询时的文件状态。检查不会传出目录或说明全文，不影响 `ready` 判定。[字段说明](maa-arknights-assistant/references/setup.md#安装回执)
+- **验证**　[端到端脚本测试](tests/windows/check_installer_receipt.ps1)让旧版升级成功、保留手写说明、依赖包校验失败，再独立查询并识别新变化。使用[官方 MAA 6.23.3](tests/windows/check_managed_startup.ps1)的完整包时，脚本返回已安装，MCP 读到了相同的说明状态。无真实玩家账号或游戏操作。
+- **复用**　[安装脚本](packaging/install.ps1)的 `Get-AASharpSkillSync`、[安装器核对代码](maa-arknights-assistant/cli/InstallationGuides.cs)和端到端测试按 CC0 提供，使用 AA# 的安装回执格式。
+- **下一步**　继续检查短时客户端面对宿主版本差异或连接中断时的提示，减少错误的重试。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

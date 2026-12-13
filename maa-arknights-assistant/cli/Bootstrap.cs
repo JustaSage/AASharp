@@ -101,6 +101,7 @@ internal static partial class Cli
         if (Flag(brief,"ready") && status["setup_changed_at"]!=null)
             summary["verified_at"]=status["setup_changed_at"]!.DeepClone();
         status["readiness"]=summary;
+        if (Distribution.GuideHealth() is Obj guides) status["guide_health"]=guides;
         if (Str(status,"code")=="DESKTOP_REQUIRED" && Str(summary,"next_action")=="check_status")
         {
             // The installer can already be running before the first desktop
@@ -120,6 +121,13 @@ internal static partial class Cli
         if (!string.Equals(Str(installed,"path"),Self,StringComparison.OrdinalIgnoreCase)
             || Str(installed,"bridge_sha256")!=BundledDigest)
             return InstallFailure("VERSION_CONFLICT","请从当前用户安装的 AA# 启动。");
+        var result=RunBootstrap(option,zip);
+        if (Distribution.GuideHealth() is Obj guides) result["guide_health"]=guides;
+        return result;
+    }
+
+    static Obj RunBootstrap(string option,string? zip)
+    {
         if (option=="--status") return BootstrapStatus();
         using var running=new Mutex(false,BootstrapMutex,out bool owner);
         if (!owner) return BootstrapStatus();

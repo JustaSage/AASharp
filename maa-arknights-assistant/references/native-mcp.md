@@ -43,6 +43,8 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 
 ## 查看安装进度
 
+Windows preview.10 的 `maa_desktop_status` 可附带 `guide_health`。AA# 每次只读核对已登记的助手说明。`matched` 统计当前版本，`outdated` 统计已识别的旧版，`preserved` 统计有修改或无法核实的文件，`missing` 统计已删除的说明。没有登记技能时，`not_registered` 不影响直接使用 MCP。请依照当前 `tools/list` 返回的定义使用工具，保留用户手动修改的内容。
+
 开发版 preview.10 在 `maa_desktop_status` 中增加 `readiness`，直接运行 `aa# desktop-status` 会显示对应的英文摘要。查询不会启动 MAA、触发环境准备或运行日常。若调用宿主尚未就绪，旧接口仍可能返回 `ok=false`，请同时检查 `readiness.next_action`。
 
 | 结果 | 下一步 |

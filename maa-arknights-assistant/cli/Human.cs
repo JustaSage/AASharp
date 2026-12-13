@@ -63,8 +63,19 @@ internal static partial class Cli
 
     static int PrintResult(string action,Obj result,bool machine)
     {
-        Console.WriteLine(machine ? Json(result) : Human(action,result));
+        Console.WriteLine(machine ? Json(result) : Human(action,result)+GuideHint(result));
         return Flag(result,"ok") ? 0 : 1;
+    }
+
+    static string GuideHint(Obj result)
+    {
+        if (result["guide_health"] is not Obj guides) return "";
+        return Str(guides,"state") switch
+        {
+            "review"=>$"\nAssistant guides · {Int(guides,"outdated")} outdated, {Int(guides,"preserved")} unverified, {Int(guides,"missing")} missing. Check your assistant's SKILL.md.",
+            "unverified"=>"\nCould not check the installed assistant guides.",
+            _=>""
+        };
     }
 
     static string StateName(string state) => state switch {

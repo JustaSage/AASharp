@@ -69,6 +69,8 @@ python -B tests/windows/check_hosted_flow.py (Get-Command dotnet).Source
 
 在准备新版本时，用上一版安装脚本锁定的源码和待发布源码分别执行 `dotnet publish maa-arknights-assistant/cli -c Release -r win-x64 -p:AASharpFixture=true -o <独立目录>`，再运行 `python -B tests/windows/check_skill_upgrade.py <旧测试程序> <新测试程序>`。该测试先核对两个程序均为测试版，在临时用户目录里检查三种宿主、回退、本地修改和删除文件。确认 `Installation.cs` 认识上一版的官方说明，并更新 [Windows 手动验收流程](tests/check.yml.example)中的上一版源码提交。测试构建禁止发行。
 
+运行 `./tests/windows/check_installer_receipt.ps1 -PreviousFixture <旧测试程序> -FixtureExe <新测试程序>` 可核对完整安装脚本。在临时目录内，测试副本使用离线包、独立用户目录及测试构建的哈希，正式脚本仍拒绝测试构建。默认用损坏的离线依赖检查升级成功但依赖失败时的回执。给 `check_managed_startup.ps1` 增加 `-PreviousFixture <旧测试程序>` 则用同一流程升级并启动官方 MAA。需要两个不同版本的单文件测试构建，测试程序不能发布给用户。
+
 `check_bootstrap_eof.py` 让短时 PowerShell 客户端先退出，分别检查输出流关闭和延迟命令的完成情况。测试只使用本地模拟程序。在 PowerShell 7 上分别验证默认路径和旧运行时的兼容路径，Windows PowerShell 5.1 仍需单独验收。
 
 `check_host_page.ps1` 可独立检查 WPF 控件在不同宽度下的布局。给它加上 `-FixtureBridge <测试版 MaaGuiBridge.dll>` 会校验勾选、取消和离开页面时撤销确认。用 `-p:AASharpFixture=true` 和单独的 `--artifacts-path` 构建该测试版，详见 [Windows 测试流程](tests/check.yml.example)。它不需要网络，也不启动 MAA。

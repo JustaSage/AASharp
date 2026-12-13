@@ -27,6 +27,7 @@ $failure = 'UNSUPPORTED_PLATFORM'
 $hint = 'AA# requires Windows x64 or ARM64 with Windows PowerShell 5.1 or PowerShell 7.'
 $installed = $false
 $pendingStep = $null
+$skillSync = $null
 
 # Cover process creation as well as execution. A native program can wait
 # before it even enters Main, so a timeout after Start() alone is too late.
@@ -173,9 +174,30 @@ function Write-AASharpStep([string] $Message) {
 }
 
 function Write-AASharpResult($Result) {
-    if ($Json) { ConvertTo-Json -InputObject $Result -Depth 10 -Compress }
+    if ($Json) {
+        if ($skillSync) {
+            if ($Result -is [Collections.IDictionary]) { $Result['skill_sync'] = $skillSync }
+            else { Add-Member -InputObject $Result -NotePropertyName skill_sync -NotePropertyValue $skillSync -Force }
+        }
+        ConvertTo-Json -InputObject $Result -Depth 16 -Compress
+    }
     elseif ($Result.message) { Write-Host $Result.message }
     elseif ($Result.code) { Write-Host $Result.code }
+}
+
+function Get-AASharpSkillSync($Receipt) {
+    # Never forward installation paths, command lines or guide contents.
+    if ($Receipt.skills) {
+        $summary = [ordered]@{}
+        foreach ($field in 'updated','restored','matched','preserved','missing') {
+            $count = $Receipt.skills.$field
+            if (($count -is [int] -or $count -is [long]) -and $count -ge 0) { $summary[$field] = $count }
+        }
+        if ($summary.Count) { return $summary }
+    }
+    if ($Receipt.doubao_skill -in 'matched','conflict','legacy_managed') {
+        return [ordered]@{ doubao = $Receipt.doubao_skill }
+    }
 }
 
 function Test-AASharpPackage([string] $Path) {
@@ -299,6 +321,12 @@ try {
             else { Write-AASharpResult $result }
             return
         }
+        $skillSync = Get-AASharpSkillSync $result
+        if ($skillSync.updated -eq 1) { Write-AASharpStep 'Updated one assistant guide.' }
+        elseif ($skillSync.updated) { Write-AASharpStep "Updated $($skillSync.updated) assistant guides." }
+        if ($skillSync.preserved -or $skillSync.doubao -eq 'conflict') {
+            Write-AASharpStep 'Local assistant guides were kept. Check SKILL.md if the assistant follows old instructions.'
+        }
     } else {
         $stage = 'status'
         $failure = 'INSTALL_RECORD_INVALID'
@@ -336,7 +364,11 @@ try {
     $reply = $process.Output
     if (-not $Status -and -not $reply) { $pendingStep = 'setup' }
     if (-not $reply) { throw $hint }
-    $reply
+    if ($Json -and $skillSync) {
+        $outcome = $reply | ConvertFrom-Json
+        if ($outcome.ok -isnot [bool]) { throw $hint }
+        Write-AASharpResult $outcome
+    } else { $reply }
 } catch {
     if ($pendingStep) {
         Write-AASharpResult (New-AASharpTimeout $pendingStep $installed)
