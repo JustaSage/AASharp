@@ -143,6 +143,27 @@ function Find-FixtureControl([int] $ProcessId,[string] $Id,[int] $Seconds=20) {
     } while ([DateTime]::UtcNow -lt $deadline)
     if ($Seconds -gt 0) { throw "Missing $Id. Check the official announcement feed and the WPF fixture." }
 }
+function Assert-FixturePreview([int] $ProcessId) {
+    $invoke=[System.Windows.Automation.InvokePattern]::Pattern
+    $button=Find-FixtureControl $ProcessId Preview
+    $protected=Find-FixtureControl $ProcessId PreviewProtected
+    if ($protected.GetCurrentPattern($toggle).Current.ToggleState -ne 'Off') { throw 'Unexpected preview default.' }
+    $protected.GetCurrentPattern($toggle).Toggle()
+    $button.GetCurrentPattern($invoke).Invoke()
+    $text=Find-FixtureControl $ProcessId PreviewResult
+    $deadline=[DateTime]::UtcNow.AddSeconds(20)
+    while (!$text.Current.Name -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 150 }
+    if (!$button.Current.IsEnabled -or $text.Current.Name -notmatch '仅预览' -or
+        $text.Current.Name -notmatch '保护仓库已开启') { throw "Missing protected preview: $($text.Current.Name)" }
+    $preview=Invoke-FixtureCli call maa_plan '{"scope":"current","preserve_inventory":true}'
+    if (!$preview.review.preserve_inventory -or $preview.review.items.Count -ne 1 -or
+        $preview.missing_allow.Count -ne 0 -or (Test-Path -LiteralPath (Join-Path $TestDir 'workflow.json'))) {
+        throw 'Preview should remain read-only and require no resources.'
+    }
+    (Find-FixtureControl $ProcessId DismissPreview).GetCurrentPattern($invoke).Invoke()
+    $protected.GetCurrentPattern($toggle).Toggle()
+    Write-Output 'Protected WPF and MCP previews passed without creating a workflow.'
+}
 function Assert-FixturePreference([bool] $Expected) {
     $settings = (Get-Content -LiteralPath $gui -Raw | ConvertFrom-Json).AnnouncementInfo
     if ($settings.DoNotShow -ne $Expected -or $settings.DoNotShowAgain -ne $false) { throw 'Wrong announcement setting.' }
@@ -211,6 +232,7 @@ try {
     }
     $setting = Find-FixtureControl $hostId HideAnnouncements
     if ($setting.GetCurrentPattern($toggle).Current.ToggleState -ne 'On') { throw 'Tab and dialog disagree.' }
+    Assert-FixturePreview $hostId
     (Find-FixtureControl $hostId ShowAnnouncements).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $check = Find-FixtureControl $hostId AASharpHideAnnouncements
     if ($check.GetCurrentPattern($toggle).Current.ToggleState -ne 'On') { throw 'Manual view lost preference.' }

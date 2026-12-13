@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: CC0-1.0
+namespace AASharp;
+
+internal static partial class Cli
+{
+    static string VisibleLabel(string value) => IsPrintable(value) ? value : "[…]";
+
+    static string ReviewLabel(string code,bool zh) => code switch
+    {
+        "StartUp"=>zh?"唤醒":"Wake up", "Fight"=>zh?"作战":"Combat",
+        "Award"=>zh?"领奖":"Rewards", "Recruit"=>zh?"公招":"Recruitment",
+        "Mall"=>zh?"信用商店":"Credit store", "Infrast"=>zh?"基建":"Base",
+        "Roguelike"=>zh?"集成战略":"Integrated Strategies", "UserDataUpdate"=>zh?"数据更新":"Data update",
+        "DepotMaintain"=>zh?"库存保持":"Depot maintenance", "OperProgress"=>zh?"干员进度":"Operator progress",
+        "SwitchTheme"=>zh?"切换主题":"Switch theme", "Custom"=>zh?"自定义任务":"Custom task",
+        "medicine"=>zh?"理智药":"sanity potions", "stone"=>zh?"源石":"Originite Prime",
+        "free_gacha"=>zh?"免费寻访":"free pulls",
+        "base_orders"=>zh?"基建可能交付订单":"base orders may use stock",
+        "expedited"=>zh?"加急许可":"expedited plans",
+        "recruitment"=>zh?"招聘许可":"recruitment permits",
+        "credits"=>zh?"购物花费信用":"store purchases use credits",
+        "credit_fight"=>zh?"信用作战消耗理智":"credit combat uses sanity",
+        "depot_combat"=>zh?"库存保持可能追加作战":"depot maintenance may add battles",
+        "PreRunScript"=>zh?"开始前脚本":"pre-run script", "PostRunScript"=>zh?"结束后脚本":"post-run script",
+        "Shutdown"=>zh?"关机":"shut down", "Hibernate"=>zh?"休眠":"hibernate", "Sleep"=>zh?"睡眠":"sleep",
+        "ExitArknights"=>zh?"退出游戏":"exit game", "ExitSelf"=>zh?"关闭 MAA":"close MAA",
+        "ExitEmulator"=>zh?"关闭模拟器":"close emulator", "ExitPCClient"=>zh?"关闭 PC 客户端":"exit PC client",
+        "LockScreen"=>zh?"锁屏":"lock screen", "BackToAndroidHome"=>zh?"返回安卓桌面":"return to Android home",
+        _=>VisibleLabel(code)
+    };
+
+    static IEnumerable<string> ReviewValues(JsonNode? list) =>
+        list is Arr values ? values.Select(v=>v!.GetValue<string>()) : [];
+
+    static string CombatText(Obj f,bool zh)
+    {
+        var info=new List<string>();
+        var stages=string.Join(" / ",ReviewValues(f["stages"]).Select(VisibleLabel));
+        if (stages.Length>0) info.Add(stages);
+        var modes=new List<string>();
+        if (Flag(f,"weekly")) modes.Add(zh?"周计划":"weekly plan");
+        if (Flag(f,"optional_stage")) modes.Add(zh?"备选":"alternates");
+        if (Flag(f,"custom_annihilation")) modes.Add(zh?"剿灭":"annihilation");
+        if (modes.Count>0)
+            info.Add((zh?"实际关卡取决于":"stage depends on ")+string.Join(zh?"、":", ",modes));
+        else if (stages.Length==0) info.Add(zh?"当前关卡":"current stage");
+        if (f["times_limit"]!=null) info.Add(zh?$"最多 {Int(f,"times_limit")} 次":$"up to {Int(f,"times_limit")} runs");
+        else info.Add(zh?"未限次数":"no run limit");
+        if (Flag(f,"drop_target")) info.Add(zh?"有材料目标":"drop target");
+        int series=Int(f,"series",-1);
+        if (series==0) info.Add(zh?"自动连战":"auto repeat");
+        if (series>1) info.Add(zh?$"{series} 连战":$"repeat ×{series}");
+        if (Flag(f,"uneven_series")) info.Add(zh?"次数与连战倍率不整除":"limit does not fit repeat count");
+        if (f["medicine_limit"]!=null) info.Add(zh?$"普通药上限 {Int(f,"medicine_limit")}":$"regular potion limit {Int(f,"medicine_limit")}");
+        if (Flag(f,"expiring_medicine")) info.Add(zh?"另含临期药":"expiring potions separately");
+        if (Flag(f,"activity_medicine")) info.Add(zh?"另含活动临期药":"event potions separately");
+        if (f["stone_limit"]!=null) info.Add(zh?$"源石上限 {Int(f,"stone_limit")}":$"Prime limit {Int(f,"stone_limit")}");
+        return string.Join(" · ",info);
+    }
+
+    static string ReviewText(Obj plan,bool zh)
+    {
+        var summary=plan["review"]!.AsObject();
+        var items=summary["items"]!.AsArray();
+        string scope=Str(plan,"scope");
+        string head=scope switch {
+            "profiles"=>zh?$"{items.Count} 份配置":items.Count==1?"1 MAA profile":$"{items.Count} MAA profiles",
+            "all"=>zh?"全部账号，逐号执行":"All saved accounts, one at a time",
+            _=>zh?"当前账号，不切号":"Current account, no switching"
+        };
+        if (Int(summary,"blocked_count") is >0 and var blocked)
+            head+=zh?$" · {blocked} 项无法执行":$" · {blocked} blocked";
+        if (Int(summary,"approval_count") is >0 and var approvals)
+            head+=zh?$" · {approvals} 项需要授权":$" · {approvals} need approval";
+        var lines=new List<string> { (zh?"仅预览 · ":"Preview only · ")+head };
+        if (Flag(summary,"busy")) lines.Add(zh?"当前有任务或准备工作，暂不能开始。":"Busy. Wait for the current operation to finish.");
+        if (Flag(summary,"preserve_inventory")) lines.Add(zh?"保护仓库已开启。":"Inventory protection is on.");
+        if (scope=="all")
+        {
+            int count=Int(summary,"expected_count");
+            lines.Add(zh ? (count>0?$"预期 {count} 个账号。":"")+"启动时才核对名单，以下限制按每个账号计算。"
+                : (count>0?$"Expecting {count}. ":"")+"List checked at start. Limits apply to each account.");
+        }
+        string Join(IEnumerable<string> v) => string.Join(zh?"、":", ",v);
+        string Labels(IEnumerable<string> v) => Join(v.Select(c=>ReviewLabel(c,zh)));
+        int i=0;
+        foreach (var item in items.OfType<Obj>())
+        {
+            var tasks=ReviewValues(item["tasks"]).ToArray();
+            string name=VisibleLabel(Str(item,"profile"));
+            string title=scope=="profiles" ? $"{++i}. {name}  " : name.Length>0 ? name+"  " : "";
+            if (tasks.Length>0)
+                title+=string.Join(zh?" → ":" > ",tasks.Select(code=>ReviewLabel(code,zh)));
+            lines.Add(title.TrimEnd());
+            foreach (var fight in item["combat"]!.AsArray().OfType<Obj>())
+                lines.Add("   "+CombatText(fight,zh));
+            foreach (string code in ReviewValues(item["issues"]))
+            {
+                string message=ReviewIssue(code,zh);
+                if (code=="LOGIN_OVERLAP") message+=" · "+Join(ReviewValues(item["conflicts_with"]).Select(VisibleLabel));
+                lines.Add("   "+(zh?"需处理 · ":"Blocked · ")+message);
+            }
+            if (item["hazards"] is Arr {Count:>0} hazards)
+                lines.Add("   "+(zh?"请先关闭 · ":"Disable first · ")+Labels(ReviewValues(hazards)));
+            var missing=ReviewValues(item["missing_allow"]).ToArray();
+            if (missing.Length>0) lines.Add("   "+(zh?"需授权 · ":"Needs approval · ")+Labels(missing));
+            var allowed=ReviewValues(item["uses"]).Except(missing).ToArray();
+            if (allowed.Length>0) lines.Add("   "+(zh?"本次已允许 · ":"Allowed for this run · ")+Labels(allowed));
+            if (item["effects"] is Arr {Count:>0} effects)
+                lines.Add("   "+(zh?"留意 · ":"Check · ")+Labels(ReviewValues(effects)));
+            if (item["skipped"] is Arr {Count:>0} skipped)
+                lines.Add("   "+(zh?"本轮跳过 · ":"Skipping · ")+Labels(ReviewValues(skipped)));
+        }
+        if (!Flag(plan,"ok")) lines.Add(zh?"本批暂不能运行，未切号。":"This batch is blocked. No accounts were switched.");
+        else if (scope=="profiles")
+        {
+            string origin=VisibleLabel(Str(summary,"restore_profile"));
+            lines.Add(zh?$"全部完成后恢复配置「{origin}」，游戏保留在最后一个账号。"
+                :$"After completion, restore profile {origin}. The game stays on the last account.");
+        }
+        return string.Join(Environment.NewLine,lines);
+    }
+}

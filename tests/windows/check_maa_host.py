@@ -102,7 +102,7 @@ def check(dotnet, mock, hook, exe, root):
         if path.is_file() and path.suffix in {".exe", ".dll", ".json"}:
             shutil.copy2(path, gui / path.name)
     app = gui / "MAA.exe"
-    for flag in ("mock-profiles", "mock-host", "mock-fixed-adb", "mock-hold-queue"):
+    for flag in ("mock-profiles", "mock-host", "mock-fixed-adb", "mock-hold-queue", "mock-depot"):
         (ipc / flag).touch()
     env = {k: v for k, v in os.environ.items()
            if not k.upper().startswith(("MAA_", "AASHARP_", "DOTNET_", "PYTHON"))}
@@ -164,6 +164,17 @@ def check(dotnet, mock, hook, exe, root):
             assert timers["enabled_count"] == 2 and timers["next"]["slot"] == 1, timers
             assert timers["slots"][1]["temporary"] and timers["slots"][1]["shadowed_by"] == 1
             assert timers["wake_registration"] == "off" and "task_name" not in timers
+            preview = mcp.call("plan", scope="profiles")
+            assert preview["ok"] and preview["review"]["approval_count"] == 2, preview
+            assert preview["missing_allow"] == ["medicine", "stone"]
+            assert "never-export-this" not in json.dumps(preview)
+            request = dict(scope="profiles", profiles=["test", "夜班 / B"])
+            assert mcp.call("start", **request)["code"] == "RESOURCE_APPROVAL"
+            safe = mcp.call("plan", preserve_inventory=True, **request)
+            assert safe["review"]["state"] == "ready"
+            assert all(row["skipped"] == ["DepotMaintain"] for row in safe["review"]["items"])
+            assert not (ipc / "workflow.json").exists() and not (ipc / "mock-runs.jsonl").exists()
+            print("MCP reported depot refills from two real bridge snapshots and blocked an unapproved submission")
             key = submit(mcp, scope="current", task="Award")
             wait_for(runs, lambda entries: len(entries) == 1)
             row = wait_for(current, lambda j: j.get("id") == key and j.get("receipt"))
@@ -183,7 +194,7 @@ def check(dotnet, mock, hook, exe, root):
         (ipc / "mock-hold-core-tail").touch()
         with MCP(exe, ipc, env) as mcp:
             host(mcp, proc.pid)
-            key = submit(mcp, scope="profiles", profiles=["test", "夜班 / B"])
+            key = submit(mcp, scope="profiles", profiles=["test", "夜班 / B"], preserve_inventory=True)
             wait_for((ipc / "mock-core-polled-after-idle").is_file, bool)
             # The GUI reports idle and StartUp has its completion callback, but
             # MaaCore would reject (or pick up) the following queue prematurely.
@@ -213,7 +224,7 @@ def check(dotnet, mock, hook, exe, root):
         (ipc / "mock-hold-restart").touch()
         with MCP(exe, ipc, env) as mcp:
             host(mcp, final)
-            key = submit(mcp, scope="profiles", profiles=["夜班 / B"])
+            key = submit(mcp, scope="profiles", profiles=["夜班 / B"], preserve_inventory=True)
             wait_for((ipc / "mock-restart-ready").is_file, bool)
             checkpoint = current()
             assert checkpoint["id"] == key and checkpoint["next_profile"] == "夜班 / B"

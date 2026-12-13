@@ -1,0 +1,224 @@
+# SPDX-License-Identifier: CC0-1.0
+"""Run the real Windows planner against synthetic profile snapshots only."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+
+from check_cli_flow import Mailbox, PROFILES, NAMES, ROTATE
+
+
+class PlanBox(Mailbox):
+    def __init__(self, root, exe):
+        super().__init__(root, exe)
+        self.reads = []
+
+    def snapshot(self, name):
+        gui = super().snapshot(name)
+        wake, award, fight = (r["settings"] for r in gui["tasks"])
+        fight.update(Series=2, StoneCount=3, MedicineCount=1)
+        if self.mode in ("invalid", "collision", "other-device"):
+            wake["AccountName"] = "ＡＢ３" if name == PROFILES[0] else "ab3-test"
+            if self.mode == "other-device" and name == PROFILES[1]:
+                gui.update(address="127.0.0.1:1111")
+        if self.mode == "invalid":
+            if name == PROFILES[0]:
+                gui.update(auto_detect=True, hazards=["Shutdown", "PreRunScript"])
+                wake["AccountSwitchEnabled"] = False
+            else:
+                gui["tasks"][1]["settings"]["IsEnable"] = None
+                award["FreeGacha"] = True
+        if self.mode == "busy":
+            gui["idle"] = False
+        if self.mode in ("depot", "depot-off", "old", "protected", "only-depot", "expiring"):
+            settings = dict(IsEnable=True, UseStone=True, UseMedicine=True, UseExpiringMedicine=False,
+                            PlanList=[dict(UseStone=True, StoneCount=3, UseMedicine=True, MedicineCount=2)])
+            if self.mode == "old":
+                settings = dict(IsEnable=True)
+            if self.mode in ("depot-off", "expiring"):
+                settings.update(UseStone=False, UseExpiringMedicine=self.mode == "expiring")
+                settings["PlanList"][0].update(UseMedicine=False)
+            if self.mode == "only-depot":
+                gui["tasks"] = gui["tasks"][:1]
+            gui["tasks"].append(dict(type="DepotMaintain", enabled=True, settings=settings))
+        if self.mode == "protected":
+            award["FreeGacha"] = True
+            fight.update(UseStone=True, UseMedicine=True, UseExpiringMedicine=True, UseExpireMedicineForActivity=True)
+            gui["tasks"].append(dict(type="Infrast", enabled=True, settings=dict(IsEnable=True)))
+            if name == PROFILES[1]:
+                gui["tasks"] = [t for t in gui["tasks"] if t["type"] != "Fight"]
+                gui["tasks"].append(dict(type="Mall", enabled=True,
+                                         settings=dict(IsEnable=True, VisitFriends=False, CreditFight=True, Shopping=True)))
+        return gui
+
+    def reply(self, request):
+        if request["action"] in ("status", "profiles"):
+            self.reads.append(request["action"])
+        if request["action"] == "start" and request["mode"] == "daily":
+            self.requests.append(request)
+            self.run = dict(id=request["id"], state="completed", evidence=["daily"])
+            return dict(ok=True, id=request["id"])
+        return super().reply(request)
+
+    def command(self, *args, ok=True):
+        p = subprocess.run([str(self.exe), *args], cwd=self.root, encoding="utf-8",
+                           capture_output=True, timeout=15)
+        assert p.returncode == (0 if ok else 1) and not p.stderr, (args, p.stdout[:300], p.stderr[:120])
+        return p.stdout
+
+    def preview(self, payload, ok=True):
+        before = len(self.requests)
+        plan = self.call("plan", payload, success=ok)
+        raw = json.dumps(plan, ensure_ascii=False)
+        assert all(n not in raw for n in NAMES + ["ＡＢ３", "ab3-test", "private", "profile_pins", "AccountName\": \"123"])
+        assert before == len(self.requests)
+        return plan
+
+    def review_cases(self):
+        review = self.preview(ROTATE)["review"]
+        assert review["state"] == "ready" and review["restore_profile"] == "默认"
+        assert [item["profile"] for item in review["items"]] == PROFILES
+        assert review["items"][0]["combat"][0]["uneven_series"]
+        assert review["items"][0]["tasks"] == ["StartUp", "Award", "Fight"]
+        output = self.command("plan", "--profiles", *reversed(PROFILES))
+        assert output.index(PROFILES[1]) < output.index(PROFILES[0])
+        assert all(label in output for label in ("CE-6", "up to 3", "weekly plan", "repeat", "Rewards"))
+        assert all(n not in output for n in NAMES)
+        listed = json.loads(self.command("--json", "plan", "--profiles"))
+        assert listed["review"]["all_saved_profiles"] and len(listed["runs"]) == 3
+        assert all(n in self.command("profiles") for n in PROFILES)
+        self.command("plan", "--all", "--profiles", ok=False)
+        self.command("start", "--profiles", ok=False)
+        for payload in [dict(scope="profiles"), dict(scope="profiles", profiles=[]),
+                        dict(scope="profiles", profiles=["默认", "默认"])]:
+            self.call("start", payload, success=False)
+        all_accounts = self.preview(dict(scope="all", expected_accounts=NAMES))
+        assert all_accounts["review"]["state"] == "scan_pending"
+        assert all_accounts["review"]["expected_count"] == 2 and not all_accounts["review"]["accounts_scanned"]
+        assert all_accounts["review"]["items"][0]["tasks"] == ["StartUp", "Award"]
+        self.mode = "busy"
+        assert self.preview({})["review"]["state"] == "blocked"
+        self.mode = "invalid"
+        broken = self.preview(dict(scope="profiles", profiles=[*PROFILES, "absent"]), False)
+        assert broken["code"] == "PROFILE_CONFLICT" and "runs" not in broken
+        first, second, third = broken["review"]["items"]
+        assert set(first["issues"]) == {"FIX_DEVICE", "ENABLE_SWITCH", "LOGIN_OVERLAP"}
+        assert set(first["hazards"]) == {"Shutdown", "PreRunScript"}
+        assert first["conflicts_with"] == [PROFILES[1]] and second["conflicts_with"] == [PROFILES[0]]
+        assert "TEMPORARY_TASK" in second["issues"] and second["missing_allow"] == ["free_gacha"]
+        assert third["issues"] == ["PROFILE_MISSING"] and broken["review"]["blocked_count"] == 3
+        output = self.command("plan", "--profiles", *PROFILES, ok=False)
+        assert "shut down" in output and "free pulls" in output and "ab3-test" not in output
+        self.mode = "collision"
+        assert self.preview(ROTATE, False)["review"]["blocked_count"] == 2
+        self.call("start", ROTATE, success=False)
+        self.mode = "other-device"
+        assert self.preview(ROTATE)["review"]["blocked_count"] == 0
+        self.mode = "depot"
+        assert self.preview({})["missing_allow"] == ["medicine", "stone"]
+        assert self.preview(ROTATE)["review"]["approval_count"] == 2
+        assert self.preview(dict(ROTATE, allow=["stone"]))["missing_allow"] == ["medicine"]
+        assert self.preview(dict(ROTATE, allow=["medicine", "stone"]))["review"]["items"][0]["uses"] == ["medicine", "stone"]
+        assert self.call("start", ROTATE, success=False)["code"] == "RESOURCE_APPROVAL"
+        assert self.call("start", {}, success=False)["code"] == "RESOURCE_APPROVAL"
+        self.mode = "depot-off"
+        assert self.preview({})["missing_allow"] == []
+        self.mode = "expiring"
+        assert self.preview({})["missing_allow"] == ["medicine"]
+        self.mode = "old"
+        assert self.preview({}, False)["code"] == "DEPOT_UNVERIFIED"
+        assert self.preview(ROTATE, False)["review"]["items"][0]["issues"] == ["DEPOT_UNVERIFIED"]
+        self.call("start", {}, success=False)
+        assert self.preview(dict(overrides={"DepotMaintain.IsEnable":False}))["missing_allow"] == []
+        self.mode = "only-depot"
+        assert self.preview(dict(preserve_inventory=True), False)["code"] == "NO_PROTECTED_TASKS"
+        assert self.preview(dict(ROTATE, preserve_inventory=True), False)["review"]["items"][0]["issues"] == ["NO_PROTECTED_TASKS"]
+        self.call("start", dict(ROTATE, preserve_inventory=True), success=False)
+        assert not self.requests and not (self.root / "workflow.json").exists(), self.requests
+
+    def protected_cases(self):
+        self.mode = "protected"
+        request = dict(ROTATE, preserve_inventory=True)
+        p = self.preview(request)
+        assert p["missing_allow"] == [] and p["review"]["preserve_inventory"]
+        first, second = p["review"]["items"]
+        assert first["tasks"] == ["StartUp","Award","Fight"] and second["tasks"] == ["StartUp","Award","Mall"]
+        assert all(i["skipped"] == ["DepotMaintain","Infrast"] and not i["uses"] for i in (first,second))
+        assert "Inventory protection" in self.command("plan","--profiles",*PROFILES,"--protect")
+        assert "Depot maintenance" in self.command("plan","--protect")
+        for invalid in (dict(request,allow=["medicine"]),dict(request,overrides={"Award.FreeGacha":True}),
+                        dict(request,preserve_inventory="yes")):
+            self.preview(invalid, False)
+            self.call("start", invalid, success=False)
+        assert not self.requests
+        job = self.run_job(request)
+        assert job["completed"] == [1,2] and self.profile == "默认"
+        first_run, second_run = [x for x in self.requests if x.get("mode") == "remaining"]
+        for run in (first_run, second_run):
+            assert not any(r["type"] in ("Infrast","DepotMaintain","StartUp") for r in run["queue"])
+            assert run["overrides"]["Award.FreeGacha"] is False
+            assert not any(k.endswith(".IsEnable") for k in run["overrides"])
+        assert first_run["overrides"]["Fight.UseStone"] is False
+        assert not any(k.startswith("Mall.") for k in first_run["overrides"])
+        assert second_run["overrides"]["Mall.Shopping"] is False
+        assert not any(k.startswith("Fight.") for k in second_run["overrides"])
+        self.run_job({"preserve_inventory":True})
+        assert len(self.requests) == 1 and self.requests[0]["mode"] == "daily"
+        assert [x["type"] for x in self.requests[0]["queue"]] == ["StartUp","Award"]
+        assert self.preview({})["missing_allow"] == ["free_gacha","medicine","stone"]
+
+    def mcp_cases(self):
+        self.mode = "depot"
+        with subprocess.Popen([self.exe, "--test-desktop"], cwd=self.root, text=True, encoding="utf-8",
+                              stdout=subprocess.PIPE, stdin=subprocess.PIPE) as host:
+            try:
+                assert host.stdout.readline().strip() == "ready"
+                request = json.dumps(ROTATE)
+                denied = self.command("call", "maa_plan", request, ok=False)
+                assert json.loads(denied)["code"] == "MCP_DISABLED"
+                host.stdin.write("allow\n")
+                host.stdin.flush()
+                assert host.stdout.readline().strip() == "enabled"
+                plan = json.loads(self.command("call", "maa_plan", request))
+                assert plan["review"]["approval_count"] == 2
+                assert not any(n in json.dumps(plan) for n in NAMES)
+                self.mode = "collision"
+                conflict = json.loads(self.command("call", "maa_plan", request, ok=False))
+                assert conflict["code"] == "PROFILE_CONFLICT"
+                assert conflict["review"]["items"][0]["conflicts_with"] == [PROFILES[1]]
+            finally:
+                host.stdin.write("exit\n")
+                host.stdin.flush()
+                host.wait(timeout=8)
+        assert not self.requests
+
+
+def check(dotnet):
+    project = Path(__file__).resolve().parent / "cli-flow" / "AAFlowFixture.csproj"
+    with tempfile.TemporaryDirectory(prefix="AA# review ") as folder:
+        root = Path(folder)
+        os.environ.update(DOTNET_ROOT=str(dotnet.parent), MAA_BRIDGE_DIR=str(root), MAA_GUI_EXE="")
+        subprocess.run([dotnet, "build", project, "-c", "Release", "--artifacts-path", root / "out",
+                        "--nologo", "-v:q"], check=True, timeout=180)
+        exe, = (root / "out/bin").rglob("AAFlowFixture.exe")
+        shutil.copy2(exe, exe.with_name("adb.exe"))
+        box = PlanBox(root, exe)
+        thread = threading.Thread(target=box.serve, daemon=True)
+        thread.start()
+        try:
+            box.review_cases()
+            box.mcp_cases()
+            box.protected_cases()
+            assert not box.error
+        finally:
+            box.quit.set()
+            thread.join(3)
+    print("Read-only plan, overlap, approvals, CLI, MCP and protected profile rotation passed.")
+
+
+if __name__ == "__main__":
+    check(Path(sys.argv[1]).resolve())

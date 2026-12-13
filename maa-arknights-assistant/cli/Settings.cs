@@ -23,7 +23,8 @@ internal static partial class Cli
         foreach (var (key,v) in changes)
         {
             var pair=key.Split('.');
-            Require(pair.Length==2 && (Tasks.Contains(pair[0]) || (temporary && key=="UserDataUpdate.IsEnable"))
+            Require(pair.Length==2 && (Tasks.Contains(pair[0]) || (temporary && key is "UserDataUpdate.IsEnable"
+                or "DepotMaintain.IsEnable" or "OperProgress.IsEnable" or "SwitchTheme.IsEnable" or "Custom.IsEnable"))
                 && pair[1]!="","请用 任务类型.属性名 格式");
             var field=pair[1];
             Require(!temporary || field is not ("AccountSwitchEnabled" or "AccountName"),"临时覆盖不可修改切号设置");
@@ -108,13 +109,14 @@ internal static partial class Cli
         Require(profiles.ContainsKey(Str(gui,"profile")),"官方配置清单缺少当前配置");
         return profiles;
     }
+    static bool ValidLogin(string name) => name.Length is >=1 and <=128 && name==name.Trim() && IsPrintable(name);
     static string Wake(Obj snapshot)
     {
         var tasks=TaskRows(snapshot).Where(r=>Str(r,"type")=="StartUp").ToList();
         Require(tasks.Count==1 && Flag(tasks[0],"enabled"),"配置须启用唯一的开始唤醒任务");
         var settings=tasks[0]["settings"];
         string name=Str(settings,"AccountName");
-        Require(Flag(settings,"AccountSwitchEnabled") && name.Length is >=1 and <=128 && name==name.Trim() && IsPrintable(name),
+        Require(Flag(settings,"AccountSwitchEnabled") && ValidLogin(name),
             "请在该配置的开始唤醒中开启账号切换并填写游戏登录名");
         return name;
     }
@@ -124,8 +126,8 @@ internal static partial class Cli
         foreach (var (name,s) in ProfileInventory(gui))
         {
             var wake=TaskRows(s).Where(r=>Str(r,"type")=="StartUp").ToList();
-            bool ready=wake.Count==1 && Flag(wake[0],"enabled") && Flag(wake[0]["settings"],"AccountSwitchEnabled")
-                && Str(wake[0]["settings"],"AccountName")!="";
+            bool ready=wake.Count==1 && Flag(wake[0],"enabled") &&
+                Flag(wake[0]["settings"],"AccountSwitchEnabled") && ValidLogin(Str(wake[0]["settings"],"AccountName"));
             rows.Add(new Obj{["name"]=name,["client"]=Str(s,"client"),["address"]=s["address"]?.DeepClone(),
                 ["account_configured"]=ready,["tasks"]=new Arr(TaskRows(s).Where(r=>Flag(r,"enabled")).Select(r=>r["type"]?.DeepClone()).ToArray())});
         }

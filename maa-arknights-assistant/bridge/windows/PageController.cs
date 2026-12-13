@@ -87,6 +87,41 @@ internal static partial class Cli
         SetElement("Message","Text",pageMessage!=""?pageMessage:Str(setup,"message"));
     }
 
+    static void SetVisibility(object element,bool show)
+    {
+        var visibility=Property(element,"Visibility")!;
+        string desired=show ? "Visible" : "Collapsed";
+        if (visibility.ToString()!=desired) SetProperty(element,"Visibility",Enum.Parse(visibility.GetType(),desired));
+    }
+
+    static async Task ShowPlanPreview()
+    {
+        var scope=Property(Element("PreviewScope"),"SelectedIndex") switch {
+            0=>"current", 1=>"all", 2=>"profiles", _=>throw new InvalidOperationException("未选择预览范围")
+        };
+        var request=new Obj { ["scope"]=scope };
+        if (Property(Element("PreviewProtected"),"IsChecked") is true) request["preserve_inventory"]=true;
+        void Enable(bool enabled)
+        {
+            foreach (string control in new[]{"Preview","PreviewScope","PreviewProtected","DismissPreview"})
+                SetElement(control,"IsEnabled",enabled);
+        }
+        Enable(false);
+        try
+        {
+            SetVisibility(Element("PreviewBody"),true);
+            SetElement("PreviewTime","Text","正在读取 MAA 队列…");
+            SetElement("PreviewResult","Text","");
+            // The bridge needs a free dispatcher to read the current snapshots.
+            var result=await Task.Run(()=>Invoke("plan",request));
+            string text=result["review"] is Obj ? ReviewText(result,true) :
+                Str(result,"error","本次无法读取任务，请在 MAA 中检查配置。");
+            SetElement("PreviewResult","Text",text);
+            SetElement("PreviewTime","Text",DateTime.Now.ToString("HH:mm:ss")+"  ·  更改选项或任务后请重新预览");
+        }
+        finally { Enable(true); }
+    }
+
     static async void PageClicked(object sender,EventArgs _)
     {
         try
@@ -95,6 +130,13 @@ internal static partial class Cli
             pageMessage="";
             switch(name)
             {
+                case "Preview":
+                    await ShowPlanPreview();
+                    break;
+                case "DismissPreview":
+                    SetVisibility(Element("PreviewBody"),false);
+                    SetElement("PreviewResult","Text","");
+                    break;
                 case "Access":
                     SaveAccess(Property(sender,"IsChecked") is true);
                     if (!AllowMcp) reviewTarget=null;

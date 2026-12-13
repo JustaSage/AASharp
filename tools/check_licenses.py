@@ -49,6 +49,7 @@ ADAPTERS = {
 }
 LAYOUT = APP + "cli/MaaAccountLayout.json"
 SAMPLE = {
+    APP + "cli/QueueReview.cs",
     APP + "cli/AccountsNames.cs", APP + "bridge/windows/ResourceWatch.cs",
     APP + "bridge/windows/WindowLabels.cs",
     "tests/standalone/Program.cs", "tests/standalone/Standalone.csproj", "tests/standalone/README.md",

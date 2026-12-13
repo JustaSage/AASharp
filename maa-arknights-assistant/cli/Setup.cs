@@ -9,6 +9,8 @@ internal static partial class Cli
             ["next_action"]=next };
 
     static Obj Failure(Exception ex) => ex switch {
+        QueueReview.DepotUnavailableException => Problem("DEPOT_UNVERIFIED",ex.Message,"plan","check_depot"),
+        NoProtectedTasksException => Problem("NO_PROTECTED_TASKS",ex.Message,"plan","check_tasks"),
         UnauthorizedAccessException or System.ComponentModel.Win32Exception { NativeErrorCode: 5 or 740 or 1260 } =>
             Problem("PERMISSION_DENIED","当前宿主未允许该操作。保留安全策略，未改用其他通道。","access","review_host_policy",true),
         JsonException => Problem("INVALID_JSON","JSON 格式无效或包含重复字段"),

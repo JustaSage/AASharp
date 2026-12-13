@@ -215,7 +215,7 @@ internal static partial class Cli
             if (mode == "task") args["task"] = Str(p, "task");
             if (mode != "switch")
             {
-                var changes = p["overrides"] as Obj;
+                var changes = (scope=="profiles" ? ProfileOptions(gui,p) : p)["overrides"] as Obj;
                 var edits = changes?.DeepClone().AsObject() ?? new Obj();
                 Require(Str(gui,"platform")=="windows","此版本仅支持 Windows MAA");
                 // LinkStartWithTasks accepts a subset. Never toggle and save excluded
@@ -334,8 +334,9 @@ internal static partial class Cli
                     var selected = Check();
                     ValidateBoundDevice(selected, Cancel);
                     Run("switch", Wake(selected));
+                    var profileEdits=ProfileOptions(selected,p)["overrides"] as Obj;
                     if (TaskRows(selected).Any(t => Str(t, "type") != "StartUp" &&
-                        SelectedForRun(t, scope, "", p["overrides"] as Obj)))
+                        SelectedForRun(t, scope, "", profileEdits)))
                         Run("remaining");
                     completed.Add(index);
                     Update("preparing");

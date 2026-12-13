@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: CC0-1.0
+namespace AASharp;
+
+internal static partial class Cli
+{
+    // Display-only data stays outside the canonical plan hash and job file.
+    static Obj PreviewPlan(Obj gui,Obj input)
+    {
+        if (Str(input,"scope")=="profiles") return ProfilePlan(gui,input,inspect:true).Preview;
+        var normalized=ExpandDailyOptions(gui,input);
+        var result=Plan(gui,normalized);
+        var summary=ReviewItem(Str(gui,"profile"),result,gui,normalized,[]);
+        result["review"]=BuildReview(gui,input,new Arr(summary));
+        return result;
+    }
+
+    static Obj ReviewItem(string profile,Obj? plan,Obj? gui,Obj request,List<string> issues)
+    {
+        var steps=new Arr();
+        var fights=new Arr();
+        var skipped=new List<string>();
+        var risks=new HashSet<string>(StringComparer.Ordinal);
+        var effects=new HashSet<string>(StringComparer.Ordinal);
+        string scope=Str(request,"scope","current"), task=Str(request,"task");
+        if (plan!=null)
+        {
+            if (scope=="all") steps.Add("StartUp");
+            foreach (var row in TaskRows(plan))
+            {
+                var kind=Str(row,"type");
+                var settings=row["settings"]!.AsObject();
+                steps.Add(kind);
+                risks.UnionWith(QueueReview.Permissions(kind,settings));
+                effects.UnionWith(QueueReview.Effects(kind,settings));
+                if (kind=="Fight") fights.Add(QueueReview.Combat(settings));
+            }
+            if (gui!=null && task.Length==0)
+                foreach (var row in TaskRows(gui))
+                {
+                    var kind=Str(row,"type");
+                    if (!Flag(row,"enabled") || (scope=="all" && kind=="StartUp")) continue;
+                    if (!SelectedForRun(row,scope,task,request["overrides"] as Obj)) skipped.Add(kind);
+                }
+        }
+        var item=new Obj {
+            ["profile"]=profile, ["tasks"]=steps, ["combat"]=fights, ["skipped"]=AccountStrings(skipped),
+            ["uses"]=SortedSetArray(risks), ["effects"]=SortedSetArray(effects),
+            ["missing_allow"]=plan?["missing_allow"]?.DeepClone() ?? new Arr(),
+            ["hazards"]=gui?["hazards"]?.DeepClone() ?? new Arr(), ["issues"]=AccountStrings(issues)
+        };
+        return item;
+    }
+
+    static void AddConflict(Obj item,Obj other)
+    {
+        var issues=item["issues"]!.AsArray();
+        if (item["conflicts_with"]==null)
+        {
+            issues.Add("LOGIN_OVERLAP");
+            item["conflicts_with"]=new Arr();
+        }
+        item["conflicts_with"]!.AsArray().Add(Str(other,"profile"));
+    }
+
+    static Obj BuildReview(Obj gui,Obj request,Arr items)
+    {
+        string scope=Str(request,"scope","current");
+        bool busy=!Flag(gui,"idle") || Active() || SettingUp;
+        int blocked=0, approval=0;
+        foreach (var item in items.OfType<Obj>())
+        {
+            bool invalid=item["issues"] is Arr {Count:>0} || item["hazards"] is Arr {Count:>0};
+            bool missing=item["missing_allow"] is Arr {Count:>0};
+            if (invalid) blocked++;
+            if (missing) approval++;
+            if (item["issues"] is Arr {Count:>0} issues)
+                item["guidance"]=AccountStrings(ReviewValues(issues).Select(code=>ReviewIssue(code,true)));
+            item["state"]=invalid ? "blocked" : missing ? "needs_approval" : scope=="all" ? "scan_pending" : "ready";
+        }
+        var summary=new Obj {
+            ["state"]=busy || blocked>0 ? "blocked" : approval>0 ? "needs_approval" : scope=="all" ? "scan_pending" : "ready",
+            ["busy"]=busy, ["blocked_count"]=blocked, ["approval_count"]=approval,
+            ["preserve_inventory"]=Flag(request,"preserve_inventory"), ["items"]=items
+        };
+        if (scope=="profiles")
+        {
+            summary["restore_profile"]=Str(gui,"profile");
+            summary["all_saved_profiles"]=!request.ContainsKey("profiles");
+        }
+        if (scope=="all")
+        {
+            summary["accounts_scanned"]=false;
+            if (request["expected_accounts"] is Arr expected) summary["expected_count"]=expected.Count;
+        }
+        return summary;
+    }
+
+    static string ReviewIssue(string code,bool zh) => code switch
+    {
+        "UNSUPPORTED_CLIENT"=>zh?"请使用支持切号的安卓客户端":"Select an Android client with account switching",
+        "FIX_DEVICE"=>zh?"请固定设备地址并关闭自动检测":"Set a fixed device and turn off auto-detect",
+        "TEMPORARY_TASK"=>zh?"单次勾选会在重启后重置，请改为固定勾选":"Replace one-time selections before restarting",
+        "CUSTOM_TASK"=>zh?"自定义脚本任务请在 MAA 中手动运行":"Run custom scripts manually in MAA",
+        "ENABLE_STARTUP"=>zh?"请保留并启用一项开始唤醒":"Enable exactly one Wake up task",
+        "ENABLE_SWITCH"=>zh?"请在开始唤醒中开启账号切换":"Turn on account switching in Wake up",
+        "SET_LOGIN"=>zh?"请在开始唤醒中填写有效的登录名":"Set the login name in Wake up",
+        "PROFILE_MISSING"=>zh?"未找到该配置，请核对全名":"Profile not found. Check its full name",
+        "LOGIN_OVERLAP"=>zh?"同一设备的登录名相同或互相包含":"Overlapping logins on the same device",
+        "DEPOT_UNVERIFIED"=>zh?"无法核对库存保持的补给，更新 AA# 或排除此任务":"Update AA# or exclude depot maintenance to avoid unverified refills",
+        "NO_PROTECTED_TASKS"=>zh?"保护仓库后没有可执行的日常任务":"No daily tasks remain with inventory protection on",
+        _=>zh?"核对已选任务和本次临时设置":"Check selected tasks and temporary settings"
+    };
+}

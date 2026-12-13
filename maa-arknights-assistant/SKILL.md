@@ -42,7 +42,7 @@ if ($hash -ne $app.sha256) { throw 'Invalid AA# installation' }
 
 ## 日常
 
-- Windows 全账号日常按勾选执行作战、基建、公招、商店和领奖，不含集成战略、仓库。玩家要求保护仓库时传 `preserve_inventory=true`。例如 `{"scope":"all","stage":"1-7","preserve_inventory":true}`。保护模式公招只检查，商店不购物，跳过可能消耗库存交付订单的基建，不用药、源石或抽卡。指定目标时加 `expected_accounts`，完整脱敏名单必须一致。不要把示例关卡当成用户的选择。
+- Windows 全账号日常按勾选执行作战、基建、公招、商店和领奖，不含集成战略、仓库。玩家要求保护仓库时三个范围都可传 `preserve_inventory=true`，不与资源授权混用。例如 `{"scope":"all","stage":"1-7","preserve_inventory":true}`。保护模式公招只检查，商店不购物，跳过可能消耗库存交付订单的基建，不用药、源石或抽卡。指定目标时加 `expected_accounts`，完整脱敏名单必须一致。不要把示例关卡当成用户的选择。
 - 单项用 `task`，临时字段用 `overrides`，如 `{"scope":"all","overrides":{"Fight.IsEnable":false}}`。不要猜字段。用户要求的限制无法满足就停止。可用 `aa# plan --help --json` 查看 MCP 参数。
-- 先用 `maa_settings` 和 `maa_plan` 核对目标、任务、资源限制和 `missing_allow`。全部已保存账号的日常用 `{"scope":"all"}`，当前账号用 `{"scope":"current"}`。预览不等于已扫描。需要名单时用 `maa_accounts`。指定官方配置时用 `maa_profiles` 和 `scope: profiles`。只按明确授权同步或永久改配置。
+- 先用 `maa_plan` 核对 `review.state`、逐项 `review.items` 和 `missing_allow`，需要原始设置时再用 `maa_settings`。`blocked` 时不要启动。库存保持也可能用药或碎石。全部已保存账号的日常用 `{"scope":"all"}`，当前账号用 `{"scope":"current"}`。预览不等于已扫描。需要名单时用 `maa_accounts`。可先用 `maa_plan {"scope":"profiles"}` 检查所有配置。启动时必须按用户选择显式列出配置全名和顺序。只按明确授权同步或永久改配置。
 - 只在玩家要求执行时用相同参数调用一次 `maa_start`。不得擅自授权药剂、源石、抽卡或仓库物品。收到 `queued` 后由 AA# 独立运行。查询或中断恢复用 `maa_status`，需要跟踪时用 `maa_wait_event`。结果不明禁止重提。玩家要求停止时使用 `maa_stop`，仅明确要求退出时才在空闲后使用 `maa_shutdown`。

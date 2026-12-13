@@ -16,6 +16,8 @@ internal static partial class Cli
         Pin(SortedSetArray(ValidateAccounts(names, client)));
 
     private static bool DailyTask(string kind) => kind is "Fight" or "Infrast" or "Recruit" or "Mall" or "Award";
+    private sealed class NoProtectedTasksException() :
+        InvalidOperationException("保护仓库后没有可执行的日常任务，未提交唤醒或切号");
 
     // Queue exclusions are selectors, never writes to the GUI checkbox or profile.
     private static bool SelectedForRun(Obj row, string scope, string task, Obj? changes)
@@ -26,23 +28,27 @@ internal static partial class Cli
         return Flag(row, "enabled") && (scope != "all" || DailyTask(kind));
     }
 
-    // Resolve shortcuts once against the same GUI snapshot that is used for planning.
-    // The queued worker receives the concrete overrides, never a policy it could expand
-    // differently after switching accounts. Normal validation and queue pins still apply.
+    // Expand against the target queue. Different profiles can have different
+    // task collections. The worker verifies each effective plan before use.
     private static Obj ExpandDailyOptions(Obj gui, Obj request)
     {
         if (!request.ContainsKey("stage") && !request.ContainsKey("preserve_inventory")) return request;
-        Require(Str(request, "scope") == "all" && Str(gui, "platform") == "windows",
-            "stage 和 preserve_inventory 仅适用于 Windows 的 scope=all");
+        string scope=Str(request,"scope","current");
+        Require(Str(gui,"platform")=="windows","仅支持 Windows MAA");
+        Require(!request.ContainsKey("stage") || scope=="all","stage 仅适用于 Windows 的 scope=all");
         Require(!request.ContainsKey("preserve_inventory") ||
             request["preserve_inventory"]?.GetValueKind() is JsonValueKind.True or JsonValueKind.False,
             "preserve_inventory 必须为布尔值");
         Require(!request.ContainsKey("overrides") || request["overrides"] is Obj { Count: > 0 }, "请提供非空 GUI 字段变更");
+        if (Flag(request,"preserve_inventory"))
+            Require(!request.ContainsKey("allow") || request["allow"] is Arr { Count: 0 },
+                "preserve_inventory=true 不能同时授权使用药剂、源石或抽卡");
+        if (scope=="profiles") return request;
         var normalized = request.DeepClone().AsObject();
         normalized.Remove("stage");
         normalized.Remove("preserve_inventory");
         var edits = normalized["overrides"] as Obj ?? new Obj();
-        var chosen = TaskRows(gui).Where(row => SelectedForRun(row, "all", Str(request, "task"), edits))
+        var chosen = TaskRows(gui).Where(row => SelectedForRun(row,scope,Str(request,"task"),edits))
             .Select(row => Str(row, "type")).ToHashSet(StringComparer.Ordinal);
 
         void Set(string key, JsonNode value)
@@ -66,15 +72,18 @@ internal static partial class Cli
         }
         if (Flag(request, "preserve_inventory"))
         {
-            Require(!request.ContainsKey("allow") || request["allow"] is Arr { Count: 0 },
-                "preserve_inventory=true 不能同时授权使用药剂、源石或抽卡");
             Disable("Fight", "UseStone", "UseMedicine", "UseExpiringMedicine", "UseExpireMedicineForActivity");
             Disable("Recruit", "UseExpedited", "RefreshLevel3", "ForceRefresh",
                 "Level3Choose", "Level4Choose", "Level5Choose", "Level6Choose");
             // InfrastBegin can deliver orders before any facility-specific
             // settings take effect, consuming gold bars or originium shards.
-            Require(Str(request, "task") != "Infrast", "基建可能自动交付订单，保护仓库时不能执行基建");
-            if (chosen.Contains("Infrast")) Set("Infrast.IsEnable", false);
+            foreach (string kind in chosen.Where(k=>k is not ("StartUp" or "Fight" or "Recruit" or "Mall" or "Award")))
+            {
+                Require(Str(request,"task")!=kind,"保护仓库时不能执行该任务 "+kind);
+                Set(kind+".IsEnable",false);
+            }
+            if (!chosen.Any(k=>k is "Fight" or "Recruit" or "Mall" or "Award") &&
+                Str(request,"task")!="StartUp") throw new NoProtectedTasksException();
             Disable("Mall", "Shopping", "CreditFight");
             if (chosen.Contains("Mall")) Set("Mall.VisitFriends", true);
             Disable("Award", "FreeGacha", "Orundum", "Mining");
@@ -149,16 +158,11 @@ internal static partial class Cli
                     if (Str(s, "platform") == "windows")
                         Require(settings["UseExpireMedicineForActivity"]?.GetValueKind() is JsonValueKind.True or JsonValueKind.False,
                             "当前桥接无法核对活动临期药，请更新并重新加载 Windows 桥接");
-                    if (settings.ContainsKey("UseStone") && settings["UseStone"]?.GetValueKind() != JsonValueKind.False)
-                        risks.Add("stone");
-                    if ((settings.ContainsKey("UseMedicine") && settings["UseMedicine"]?.GetValueKind() != JsonValueKind.False)
-                        || Flag(settings, "UseExpiringMedicine") || Flag(settings, "UseExpireMedicineForActivity"))
-                        risks.Add("medicine");
                     break;
-                case "Award":
-                    if (Flag(settings, "FreeGacha")) risks.Add("free_gacha");
-                    break;
+                case "Custom":
+                    throw new InvalidOperationException("自定义脚本任务请通过 GUI 手动执行");
             }
+            risks.UnionWith(QueueReview.Permissions(kind,settings));
             selected.Add(new Obj { ["type"] = kind, ["settings"] = settings });
         }
         Require(selected.Count > 0 && (task.Length == 0 || selected.Count == 1), "没有可执行任务或同名任务不唯一");
@@ -203,30 +207,53 @@ internal static partial class Cli
         Require(missing.Count == 0, "请核对资源授权 " + string.Join(", ", missing));
     }
 
-    private static (Obj Row, string Account, string Pin) ProfileSpec(Obj s, Obj p)
+    static Obj ProfileOptions(Obj snapshot,Obj p)
     {
-        Require(SupportsAccounts(Str(s, "client")) && Str(s, "connection") == "adb" && Str(s, "address").Length > 0 &&
-            !Flag(s, "auto_detect") && !Flag(s, "detect_once"), "配置需指向支持切号的固定模拟器和客户端");
-        var tasks = s["tasks"]!.AsArray();
-        Require(!tasks.Any(OneTimeTask), "配置包含单次勾选，无法稳定轮换");
-        Require(!tasks.Any(t => Flag(t, "enabled") && Str(t, "type") == "Custom"), "配置含有需从 GUI 手动执行的自定义任务");
-        var account = Wake(s);
+        var request=new Obj();
+        foreach (var key in new[] { "allow", "overrides", "preserve_inventory" })
+            if (p.ContainsKey(key)) request[key]=p[key]?.DeepClone();
+        return ExpandDailyOptions(snapshot,request);
+    }
+
+    // The preview and worker use exactly the same profile checks. The preview
+    // collects all findings. Execution requires every one of them to pass.
+    private static (Obj Row, string Account, string Pin, Obj Options) ProfileSpec(Obj s, Obj p, List<string>? findings=null)
+    {
+        var issues=findings ?? [];
+        if (!SupportsAccounts(Str(s,"client")) || Str(s,"connection")!="adb") issues.Add("UNSUPPORTED_CLIENT");
+        if (string.IsNullOrWhiteSpace(Str(s,"address")) || Flag(s,"auto_detect") || Flag(s,"detect_once"))
+            issues.Add("FIX_DEVICE");
+        var rows=TaskRows(s).ToArray();
+        if (rows.Any(OneTimeTask)) issues.Add("TEMPORARY_TASK");
+        if (!Flag(p,"preserve_inventory") && rows.Any(t=>Flag(t,"enabled") && Str(t,"type")=="Custom")) issues.Add("CUSTOM_TASK");
+        var wake=rows.Where(t=>Str(t,"type")=="StartUp").ToArray();
+        var wakeSettings=wake.Length==1 ? wake[0]["settings"] : null;
+        var account=Str(wakeSettings,"AccountName");
+        if (wake.Length!=1 || !Flag(wake[0],"enabled")) issues.Add("ENABLE_STARTUP");
+        if (wake.Length==1)
+        {
+            if (!Flag(wakeSettings,"AccountSwitchEnabled")) issues.Add("ENABLE_SWITCH");
+            if (!ValidLogin(account)) issues.Add("SET_LOGIN");
+        }
+        if (findings==null && issues.Count!=0) throw new InvalidOperationException(ReviewIssue(issues[0],true));
         Require(p["overrides"] is not Obj changes || !changes.ContainsKey("StartUp.IsEnable"), "多配置必须逐号唤醒");
-        var request = new Obj();
-        foreach (var key in new[] { "allow", "overrides" })
-            if (p.ContainsKey(key)) request[key] = p[key]?.DeepClone();
+        var request = ProfileOptions(s,p);
         var row = Plan(s, request);
         var selected = row["tasks"]!.AsArray();
-        var startup = selected.Single(t => Str(t, "type") == "StartUp")!;
-        selected.Remove(startup);
-        startup["settings"]!["AccountSwitchEnabled"] = true;
-        startup["settings"]!["AccountName"] = "[已设置]";
-        selected.Insert(0, startup);
+        if (wake.Length==1 && Flag(wake[0],"enabled"))
+        {
+            var startup = selected.Single(t => Str(t, "type") == "StartUp")!;
+            selected.Remove(startup);
+            startup["settings"]!["AccountSwitchEnabled"] = true;
+            startup["settings"]!["AccountName"] = "[已设置]";
+            selected.Insert(0, startup);
+        }
         row["scope"] = "profiles";
         row["profile"] = Str(s, "profile");
-        // GUI field order is immaterial. Bind the hidden login name to the
-        // actual two-phase queue while keeping it out of status and receipts.
-        return (row, account, Pin(new Arr(CanonicalPlan(row), account)));
+        // Bind the hidden selector to the queue. Only a validated profile
+        // can produce an execution pin. Neither pin nor selector leaves AA#.
+        return (row, ValidLogin(account) ? account : "", issues.Count==0 ?
+            Pin(new Arr(CanonicalPlan(row), account)) : "",request);
     }
 
     private static JsonNode? CanonicalPlan(JsonNode? item) => item switch
@@ -237,35 +264,75 @@ internal static partial class Cli
         _ => item?.DeepClone()
     };
 
-    private static (Obj Preview, Obj Pins) ProfilePlan(Obj gui, Obj p)
+    private static (Obj Preview, Obj Pins) ProfilePlan(Obj gui, Obj p, bool inspect=false)
     {
-        Require(p.All(k => k.Key is "scope" or "profiles" or "allow" or "overrides"), "多配置计划含有未支持的字段");
-        var names = p["profiles"] as Arr;
+        Require(p.All(k => k.Key is "scope" or "profiles" or "allow" or "overrides" or "preserve_inventory"),
+            "多配置计划含有未支持的字段");
+        _=ExpandDailyOptions(gui,p); // Validate the policy before selecting a profile.
+        var configs = ProfileInventory(gui);
+        // Listing all saved profiles is deliberately a preview-only shorthand.
+        var names = inspect && !p.ContainsKey("profiles") ? AccountStrings(configs.Keys) : p["profiles"] as Arr;
         Require(names is { Count: > 0 } && names.All(n => n?.GetValueKind() == JsonValueKind.String &&
             n.GetValue<string>().Length > 0) && names.Select(n => n!.GetValue<string>()).Distinct().Count() == names.Count,
             "请按执行顺序提供不重复的官方配置全名");
-        var configs = ProfileInventory(gui);
         var pins = new Obj();
         var runs = new Arr();
+        var items = new Arr();
         var targets = new List<(string Client, string Address, string Account)>();
         foreach (var name in names!.Select(n => n!.GetValue<string>()))
         {
-            Require(configs.ContainsKey(name), "找不到指定的官方配置 " + name);
-            (Obj row, string account, string pin) spec;
-            try { spec = ProfileSpec(configs[name], p); }
-            catch (InvalidOperationException e) { throw new InvalidOperationException(name + "：" + e.Message); }
-            var client = Str(spec.row, "client");
-            var address = Str(spec.row, "address");
-            Require(!targets.Any(t => client == t.Client && address == t.Address &&
-                (t.Account.Contains(spec.account, StringComparison.OrdinalIgnoreCase) ||
-                 spec.account.Contains(t.Account, StringComparison.OrdinalIgnoreCase))),
-                "同一客户端与设备的多个配置含有相同或互相包含的登录名");
-            targets.Add((client, address, spec.account));
-            pins[name] = spec.pin;
-            runs.Add(spec.row);
+            if (!configs.TryGetValue(name,out var snapshot))
+            {
+                Require(inspect,"找不到指定的官方配置 " + name);
+                targets.Add(("","",""));
+                items.Add(ReviewItem(name,null,null,p,["PROFILE_MISSING"]));
+                continue;
+            }
+            var issues=new List<string>();
+            Obj? row=null;
+            Obj effective=p;
+            string selector="";
+            try
+            {
+                var spec=ProfileSpec(snapshot,p,inspect ? issues : null);
+                row=spec.Row;
+                effective=spec.Options;
+                selector=spec.Account;
+                if (issues.Count==0)
+                {
+                    pins[name]=spec.Pin;
+                    runs.Add(row);
+                }
+            }
+            catch (InvalidOperationException ex)
+            {
+                if (!inspect) throw new InvalidOperationException(name+"："+ex.Message);
+                if (ex is QueueReview.DepotUnavailableException) issues.Add("DEPOT_UNVERIFIED");
+                else if (ex is NoProtectedTasksException) issues.Add("NO_PROTECTED_TASKS");
+                else if (!issues.Contains("CUSTOM_TASK")) issues.Add("CHECK_QUEUE");
+            }
+            targets.Add((Str(snapshot,"client"),Str(snapshot,"address"),selector));
+            if (inspect) items.Add(ReviewItem(name,row,snapshot,effective,issues));
+        }
+        foreach (var (i,j) in QueueReview.Conflicts(targets))
+        {
+            Require(inspect,"同一客户端与设备的多个配置含有相同或互相包含的登录名");
+            AddConflict(items[i]!.AsObject(),items[j]!.AsObject());
+            AddConflict(items[j]!.AsObject(),items[i]!.AsObject());
+        }
+        if (inspect && items.Any(item=>item!["issues"] is Arr {Count:>0}))
+        {
+            var problem=Problem("PROFILE_CONFLICT","部分配置无法轮换，请按 review.items 逐项核对。未切号或执行任务。",
+                "plan","review_profiles");
+            problem["scope"]="profiles";
+            problem["review"]=BuildReview(gui,p,items);
+            // Never return a runnable subset of a failed batch.
+            return (problem,new Obj());
         }
         Arr Union(string key) => SortedSetArray(runs.SelectMany(x => x![key]!.AsArray()).Select(x => x!.GetValue<string>()));
-        return (new Obj { ["ok"] = true, ["scope"] = "profiles", ["runs"] = runs,
-            ["hazards"] = Union("hazards"), ["missing_allow"] = Union("missing_allow") }, pins);
+        var result=new Obj { ["ok"] = true, ["scope"] = "profiles", ["runs"] = runs,
+            ["hazards"] = Union("hazards"), ["missing_allow"] = Union("missing_allow") };
+        if (inspect) result["review"]=BuildReview(gui,p,items);
+        return (result,pins);
     }
 }

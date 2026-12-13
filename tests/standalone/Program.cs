@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: CC0-1.0
 using System;
 using System.Linq;
+using System.Text.Json.Nodes;
 using AASharp;
 
-// Built from three files using the base class library alone. No launcher or task table.
+// Built with the base class library alone. No launcher or task table.
 static void Check(bool ok)
 {
     if (!ok) throw new InvalidOperationException("Standalone source check failed.");
@@ -18,6 +19,41 @@ try
     throw new Exception("Ambiguous login should have been rejected.");
 }
 catch (InvalidOperationException) { }
+
+// Compare selectors only within a common device and client. Results are
+// position pairs, so a report can identify collisions without login values.
+var overlaps=QueueReview.Conflicts([
+    ("server","device","abc"),
+    ("server","device","ＡＢＣ＊"),
+    ("server","another","abc"),
+    ("other","device","abc"),
+    ("server","device","")
+]).ToArray();
+Check(overlaps.Length==1 && overlaps[0]==(0,1));
+var sample=new JsonObject {
+    ["UseMedicine"]=false, ["UseStone"]=true, ["UseExpiringMedicine"]=false,
+    ["PlanList"]=new JsonArray(new JsonObject {
+        ["UseMedicine"]=true, ["MedicineCount"]=1, ["UseStone"]=true, ["StoneCount"]=2
+    })
+};
+Check(QueueReview.Permissions("DepotMaintain",sample).SequenceEqual(["stone"]));
+sample["UseExpiringMedicine"]=true;
+Check(QueueReview.Permissions("DepotMaintain",sample).SequenceEqual(["medicine","stone"]));
+sample.Remove("PlanList");
+try
+{
+    QueueReview.Permissions("DepotMaintain",sample);
+    throw new Exception("Missing plan data must not be treated as free.");
+}
+catch (QueueReview.DepotUnavailableException) { }
+var combat=new JsonObject {
+    ["StagePlan"]=new JsonArray("1-7"), ["TimesLimit"]=3, ["EnableTimesLimit"]=true,
+    ["Series"]=2, ["UseMedicine"]=null, ["UseStone"]=false
+};
+Check(QueueReview.Combat(combat)["uneven_series"]!.GetValue<bool>());
+Check(QueueReview.Permissions("Fight",combat).SequenceEqual(["medicine"]));
+combat["TimesLimit"]=int.MaxValue;
+Check(QueueReview.Combat(combat)["times_limit"]==null);
 
 var title=WindowLabels.FormatTitle("Custom - MAA (Test) - v1.0 (已注入)");
 Check(title=="MAA with AA# - Custom (Test) - v1.0" && WindowLabels.FormatTitle(title)==title);

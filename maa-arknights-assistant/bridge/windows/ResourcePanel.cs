@@ -107,13 +107,6 @@ namespace AASharp
             }
             SetVisibility(hint,mirrorNotice);
             SetVisibility(Element("RetryResources"),ResourceUpdates.State=="retry");
-
-            static void SetVisibility(object element,bool show)
-            {
-                var visibility=Property(element,"Visibility")!;
-                string desired=show ? "Visible" : "Collapsed";
-                if (visibility.ToString()!=desired) SetProperty(element,"Visibility",Enum.Parse(visibility.GetType(),desired));
-            }
         }
     }
 }

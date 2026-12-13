@@ -61,7 +61,7 @@ internal static partial class Cli
             case "schedule": return Schedule();
             case "configure": return Configure(p);
             case "accounts": return Accounts(p);
-            case "plan": return Plan(Connected(), p);
+            case "plan": return PreviewPlan(Connected(), p);
             case "start": return Submit(p);
             case "stop": return Stop();
             case "shutdown": return Shutdown(p);
@@ -192,6 +192,16 @@ internal static partial class Cli
             if (args is ["--launch"] or ["open"]) return PrintResult("open",OpenMaa(),machine);
             bool desktop = args.Length>0 && args[0]=="--desktop";
             if (desktop) args=args[1..];
+            if (args is ["plan",var option,..] && option.StartsWith("--",StringComparison.Ordinal))
+            {
+                Obj preview;
+                try { preview=ReadPlanOptions(args[1..]); }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+                {
+                    return PrintResult("plan",Problem("INVALID_ARGUMENT","Use aa# plan --help."),machine);
+                }
+                return PrintResult("plan",desktop ? DesktopRequest("plan",preview) : Invoke("plan",preview),machine);
+            }
             Require(args.Length is 1 or 2, "请使用 aa# help 查看用法");
             Require(Actions.Contains(args[0]) || ManagementActions.Contains(args[0]) || args[0]=="install",
                 "未知命令或选项，请用 aa# help 查看用法");

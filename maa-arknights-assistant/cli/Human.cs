@@ -14,12 +14,40 @@ internal static partial class Cli
           aa# desktop-status  Check setup progress
           aa# schedule        See MAA timers, wake times and conflicts
           aa# updates         See MAA and game resource update status
-          aa# plan            Preview the current task list
+          aa# plan            Check tasks, limits and approvals without starting
+          aa# plan --all      Preview the same tasks for every saved account
+          aa# plan --profiles Check all MAA profiles or name them in order
+          aa# plan --protect  Preview with inventory protection for this run
+          aa# profiles        List MAA profile names and wake-up settings
           aa# status          Check connection and progress
           aa# start           Run the current MAA task list
           aa# stop            Stop the current run
           aa# call maa_status Call an MCP tool once and print JSON
         """;
+
+    // Convenience forms only apply to previews. Never infer an execution
+    // request, a login list, or consent from a human-readable command.
+    static Obj ReadPlanOptions(string[] args)
+    {
+        var result=new Obj();
+        if (args.Count(x=>x=="--protect")==1)
+        {
+            result["preserve_inventory"]=true;
+            args=args.Where(x=>x!="--protect").ToArray();
+            if (args.Length==0) return result;
+        }
+        if (args is ["--all"]) { result["scope"]="all"; return result; }
+        if (args is ["--profiles",..])
+        {
+            var names=args[1..];
+            Require(names.All(n=>!n.StartsWith("--",StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(n)),
+                "请用 aa# plan --help 查看预览选项");
+            result["scope"]="profiles";
+            if (names.Length!=0) result["profiles"]=AccountStrings(names);
+            return result;
+        }
+        throw new ArgumentException("Use aa# plan --help to check the preview options.");
+    }
 
     static Obj OpenMaa()
     {
@@ -65,6 +93,7 @@ internal static partial class Cli
             "MAA_INSTALL_BUSY"=>"AA# is already setting up MAA. Wait for setup to finish.",
             "MAA_INVALID_PACKAGE"=>"The MAA package could not be verified. Use the original supported ZIP.",
             "RESOURCE_APPROVAL"=>"Check resource use in aa# plan. Nothing started.",
+            "DEPOT_UNVERIFIED" or "NO_PROTECTED_TASKS"=>ReviewIssue(code,false)+".",
             "BUSY"=>"A task is in progress. Run aa# status to check it.",
             "MCP_DISABLED"=>"Enable local MCP control in AA#.",
             "DESKTOP_REQUIRED"=>"Open AA# from the Start menu.",
@@ -151,6 +180,7 @@ internal static partial class Cli
 
     static string Human(string action,Obj r)
     {
+        if (action=="plan" && r["review"] is Obj) return ReviewText(r,false);
         if (!Flag(r,"ok")) return HumanFailure(action,r);
         static string Instances(JsonNode? n) => n?["instances"] is Arr rows
             ? $"MuMu: {rows.Count} found, {rows.Count(x=>Str(x,"state")=="running")} running."
@@ -171,7 +201,10 @@ internal static partial class Cli
             "connect"=>"Emulator connected. No tasks started.",
             "setup" or "verify" when Str(r,"state")=="preparing"=>"Setting up MAA. Run aa# desktop-status to check progress.",
             "setup" or "verify" when Str(r,"state")=="verified"=>"MAA connected. Arknights home screen verified.",
-            "profiles"=>$"MAA profiles: {(r["profiles"] as Arr)?.Count ?? 0}.",
+            "profiles"=>string.Join(Environment.NewLine,r["profiles"]!.AsArray().Select(p=>
+                (Str(p,"name")==Str(r,"current")?"* ":"  ")+VisibleLabel(Str(p,"name"))+" · "+
+                (Flag(p,"account_configured")?"login set":"check Wake up")+" · "+
+                string.Join(" > ",ReviewValues(p!["tasks"]).Select(k=>ReviewLabel(k,false))))),
             "start"=>"Queued. Run aa# status to check progress.",
             "stop"=>Str(r,"state")=="idle"?"No tasks are running.":"Stop requested.",
             "screenshot"=>"Screenshot saved to "+Str(r,"screenshot"),

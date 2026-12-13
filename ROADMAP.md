@@ -2,6 +2,18 @@
 
 以 Windows 上的 MAA 为宿主。每次发布前同时检查首页、安装脚本、MCP 接入说明和实机行为。改动优先复用 MAA 已有功能，避免让模型承担点击、轮询或进程管理。
 
+## preview.10 开发记录
+
+今后的原创功能、工具、文档和测试在权利清晰时默认使用 CC0-1.0。逐项记录用户问题、验证结果、复用入口和下一步。独立示例的运行与导出方式见 [BUILDING.md](BUILDING.md)。上游适配层及合并程序保留[原有许可](maa-arknights-assistant/references/licensing.md)。
+
+### 第 1 轮 · 开跑前看清每份配置
+
+- **问题**　旧版两份配置只显示数量，出错时只报第一份。在合成队列里开了库存保持的药剂和源石，旧预览仍返回空授权清单。
+- **改进**　终端、AA# 标签页和 MCP 共享[运行预览](maa-arknights-assistant/references/tasks.md#运行预览)。每份配置单列任务、关卡、上限、所需授权和冲突。库存保持按总开关及每条计划复核，无法核对时不提交。保护仓库扩展到当前号和多配置，按目标队列计算临时设置。
+- **验证**　[隔离队列测试](tests/windows/check_plan.py)和[宿主测试](tests/windows/check_maa_host.py)复现上述问题，确认两份配置都报告所需授权，拒绝未经授权的提交，并验证任务不同的配置各执行一次、恢复原配置。MAA 6.23.3 的[独立启动测试](tests/windows/check_managed_startup.ps1)核对了保护预览与 MCP，没有创建工作流。未使用真实账号或消耗游戏资源。
+- **复用**　[QueueReview.cs](maa-arknights-assistant/cli/QueueReview.cs) 是纯 .NET 的 CC0 源码，可单独检查重叠匹配、资源权限及连战限制。[模拟输入和断言](tests/standalone/Program.cs)可以独立编译。读取 MAA 内部任务的适配代码仍按 AGPL 提供。
+- **下一步**　核对原生定时的实际队列和跨日切换，显示可能被跳过的任务，避免用户把 AA# 的临时限制误当成 MAA 定时的永久设置。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

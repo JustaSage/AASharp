@@ -1,6 +1,36 @@
 # 桌面版任务和设置示例
 
-同一个请求先传给 plan 检查，再传给 start。正式执行由正在运行的 MAA 接管。plan 不启动模拟器，不查账号列表。没有传 task 时使用当前队列，传 task 时只执行一个指定类型的条目。如果 GUI 中有多个同名任务，先查实际配置，工具无法在有歧义时替玩家选一条。
+先调用 `maa_plan` 核对计划。明确范围并确认授权后再调用 `maa_start`。正式执行由正在运行的 MAA 接管。plan 不启动模拟器，不查账号列表。没有传 task 时使用当前队列，传 task 时只执行一个指定类型的条目。如果 GUI 中有多个同名任务，先查实际配置，工具无法在有歧义时替玩家选一条。
+
+## 运行预览
+
+Windows AA# preview.10 起，在 MAA 的「AA# → 运行预览」中选择当前号、所有已登录账号或所有官方配置，点「查看预览」。勾选「保护仓库」只改变本次预览。更改配置后需要重新预览。预览不写配置、不扫描登录页、不创建工作流。打开 AA# 后也可以在终端使用以下命令。
+
+| 要核对的内容 | 终端 | MCP 的 `maa_plan` 参数 |
+| --- | --- | --- |
+| 当前号，临时关闭切号 | `aa# plan` | `{}` |
+| 同一队列轮流执行，按每号显示消耗 | `aa# plan --all` | `{"scope":"all"}` |
+| 检查所有官方配置，包含尚未设置好的配置 | `aa# plan --profiles` | `{"scope":"profiles"}` |
+| 只检查两份指定配置，按指定顺序开启仓库保护 | `aa# plan --profiles "主号" "小号" --protect` | `{"scope":"profiles","profiles":["主号","小号"],"preserve_inventory":true}` |
+
+`--protect` 也能用于 `aa# plan` 和 `aa# plan --all`。以上选项只用于预览。`maa_start` 使用 `profiles` 范围时必须显式提供玩家选定的配置全名和顺序。禁止把全部配置的检查结果直接当作启动授权。
+
+先读 `review.state`，再逐项看 `review.items`。每项会给出任务顺序、跳过的任务、作战次数上限、连战、需授权项目、其他可能的消耗和干扰运行的脚本或结束动作。`uses` 包含已授权的项目，`missing_allow` 只列仍需授权的项目。`issues` 和 `conflicts_with` 按配置说明问题，不返回唤醒登录名。某个配置无效时整批返回 `PROFILE_CONFLICT`，不会提供一份悄悄删减过的执行清单。
+
+| 状态 | 如何处理 |
+| --- | --- |
+| `blocked` | 先处理冲突，或等待当前任务完成。不要代为关闭脚本、改配置或删除登录记录。 |
+| `needs_approval` | 核对逐号消耗。有明确授权时才可添加相应 `allow`。 |
+| `scan_pending` | 尚未扫描账号。`expected_count` 只代表用户预期，开始后才核实名单。 |
+| `ready` | 配置检查通过。启动时仍要核对实际设备、队列和资源状态，预览不保证任务成功。 |
+
+关卡可能受周计划、备选关卡和剿灭设置影响。次数上限与连战倍率不整除时会提示。达到掉落目标或理智不足也可能提前结束。普通药的数量不含临期药。另见 MAA 的[理智作战说明](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/docs/zh-cn/manual/introduction/combat.md)。
+
+### 保护仓库
+
+三个范围均支持 `preserve_inventory=true`。按各自队列保留唤醒、作战、公招检查、访问好友及领奖，排除基建交单、库存保持和非常规任务。关闭用药、碎石、免费寻访、信用购物等开关。**已有理智仍可能消耗。** 保护选项不能同时请求使用资源。保护后没有可执行日常的配置不会只切号后返回成功。`stage` 快捷设置仍仅用于 `scope=all`。
+
+未启用保护时，[库存保持](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/docs/zh-cn/manual/introduction/depot-maintain.md)独立于理智作战检查用药和碎石。普通补给需要同时打开总开关和具体计划的开关，并指定正数。临期药单独核对。AA# 不能核对时会阻止该任务，也可按玩家要求临时排除 `{"overrides":{"DepotMaintain.IsEnable":false}}`。
 
 ## 当前日常和全部账号日常
 

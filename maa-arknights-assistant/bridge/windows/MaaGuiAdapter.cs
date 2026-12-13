@@ -115,6 +115,31 @@ internal static partial class Gui
         ["Award"] = ["Award","Mail","SignInEvent","Orundum","Mining","FreeGacha"],
         ["Roguelike"] = ["StartCount","Investment","InvestCount","Difficulty","Squad","Roles"]
     };
+    // The depot task can refill sanity independently of Fight. Observe it
+    // when comparing queues, without adding it to Fields (the write list).
+    static Dictionary<string,object?> TaskSnapshot(object item)
+    {
+        string kind=Kind(item);
+        var values=Fields.GetValueOrDefault(kind,[]).Append("IsEnable")
+            .ToDictionary(key=>key,key=>Optional(item,key));
+        if (kind!="DepotMaintain") return values;
+        try {
+            var plans=(IEnumerable)Get(item,"PlanList");
+            values["PlanList"]=plans.Cast<object>().Select(plan=>
+                new[]{"Stage","DropId","DropCount","UseMedicine","MedicineCount","UseStone","StoneCount"}
+                    .ToDictionary(k=>k,k=>Optional(plan,k))).ToArray();
+            foreach(string key in new[]{"UseMedicine","UseStone","UseExpiringMedicine","OnlyFirstInsufficientPlan",
+                "SortByProgress","SkipDuringActivity","SkipDuringResourceCollection","UseAutoSeries","UpdateDepot",
+                "IsStageManually","CountDualChipAsChipPack"}) values[key]=Optional(item,key);
+        }
+        catch (Exception) {
+            // An unfamiliar version should block this task only. Keep status,
+            // other queues and the option to exclude the task available.
+            values.Remove("PlanList");
+        }
+        return values;
+    }
+
     static string[] Hazards()
     {
         var h = new List<string>();
@@ -350,7 +375,7 @@ internal static partial class Gui
         var rows = ((IEnumerable)Get(Queue,"TaskItemViewModels")).Cast<object>().ToArray();
         var tasks = Items(Current).Select((item,index) => {
             string kind = Kind(item);
-            var values = Fields.GetValueOrDefault(kind, []).Append("IsEnable").ToDictionary(key => key, key => Optional(item,key));
+            var values = TaskSnapshot(item);
             string status=index<rows.Length ? Get(rows[index],"StatusDisplay").ToString()! : "Refreshing";
             return new { type=kind, enabled=Enabled(item), settings=values, index, status };
         }).ToArray();
@@ -616,8 +641,7 @@ internal static partial class Gui
                     Kind(list[index])!=row.GetProperty("type").GetString())
                     throw new Exception("预览后队列发生变化，未提交任务");
                 var item=list[index];
-                var fields=Fields.GetValueOrDefault(Kind(item),[]).Append("IsEnable")
-                    .ToDictionary(k=>k,k=>Optional(item,k));
+                var fields=TaskSnapshot(item);
                 if (!JsonElement.DeepEquals(row.GetProperty("settings"),JsonSerializer.SerializeToElement(fields)))
                     throw new Exception("预览后任务参数已变化，未提交任务");
                 previous=index;

@@ -59,6 +59,8 @@
 
 Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日常，实测两个官服账号依次唤醒、作战、公招检查、信用和领奖。保护仓库时会跳过可能消耗库存交付订单的基建。官方 Profile 轮换已通过模拟宿主测试。建议先预览计划。遇到登录验证，请本人处理并核对上次任务结果。
 
+开发版 preview.10 可从「AA# → 运行预览」或 `aa# plan --profiles` 检查所有官方配置。加上 `--protect` 比较保护仓库后的任务变化。助手用 `maa_plan` 获取同一份[逐项预览](maa-arknights-assistant/references/tasks.md#运行预览)。预览不扫描账号、不保存设置，也不会启动任务。
+
 ## 任务进度与停止
 
 在「AA#」页点「停止任务」或对助手说「停止当前任务」，然后核对状态。关闭聊天或断开 MCP 不会停止已提交的任务。若 MAA 意外退出，请重新打开 AA# 并查看上次执行结果，避免重复提交。
@@ -93,6 +95,6 @@ AA 取自 MaaArknightsAssistant，`#` 的灵感来自 LeagueSharp（L#）。AA# 
 
 ## 许可与复用
 
-AA# 权利人将可单独授权的原创代码、文档、脚本、测试和资源按 [CC0-1.0](LICENSE) 提供。查看[逐文件清单](REUSE.toml)或直接运行[三个独立源码示例](tests/standalone/README.md)。标有 `CC0-1.0 OR AGPL-3.0-only` 的文件可任选其一，既有授权继续有效。
+AA# 权利人将可单独授权的原创代码、文档、脚本、测试和资源按 [CC0-1.0](LICENSE) 提供。查看[逐文件清单](REUSE.toml)或直接运行[独立源码示例](tests/standalone/README.md)。标有 `CC0-1.0 OR AGPL-3.0-only` 的文件可任选其一，既有授权继续有效。
 
 **Windows 安装包、单文件 CLI 和桥接 DLL 整体按 AGPL-3.0-only 分发。** 账号任务表、MAA 适配层、第三方声明和官网品牌图形的范围见[许可说明](maa-arknights-assistant/references/licensing.md)与[审计记录](docs/licensing-audit.md)。可按[版本与源码](maa-arknights-assistant/references/setup.md#版本和源码)查找所装版本的完整源码。

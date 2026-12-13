@@ -40,6 +40,8 @@ jobs:
         run: python -B tests/windows/check.py dotnet tests/windows/gui/bin/Release/net10.0/MAA.dll
       - name: Verify profile switching and readback after native GUI restart
         run: python -B tests/windows/check_profiles.py dotnet tests/windows/gui/bin/Release/net10.0/MAA.dll
+      - name: Verify plan previews and inventory protection through the native CLI and MCP
+        run: python -B tests/windows/check_plan.py (Get-Command dotnet).Source
       - name: Check official WPF startup in a disposable directory
         if: github.event_name == 'workflow_dispatch'
         shell: pwsh

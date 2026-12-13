@@ -62,6 +62,21 @@ System.Windows.Application.Current!.MainWindow.Closed += () => {
 await Task.WhenAny(closed.Task,Task.Delay(TimeSpan.FromMinutes(3)));
 namespace MaaWpfGui.Configuration.Single.MaaTask {
  public class BaseTask { public bool? IsEnable {get;set;}=true; }
+ public sealed class DepotMaintainTask : BaseTask {
+    public bool UpdateDepot=>true;
+    public bool IsStageManually=>false;
+    public bool SkipDuringActivity=>false;
+    public bool SkipDuringResourceCollection=>false;
+    public bool OnlyFirstInsufficientPlan=>false;
+    public bool SortByProgress=>false;
+    public bool CountDualChipAsChipPack=>false;
+    public bool UseAutoSeries=>true;
+    public bool UseMedicine=>true;
+    public bool UseStone=>true;
+    public bool UseExpiringMedicine=>true;
+    public object[] PlanList=>[new { Stage="1-7", DropId="test", DropCount=5, UseMedicine=false,
+        MedicineCount=0, UseStone=true, StoneCount=1, OtherSetting="never-export-this" }];
+ }
  public class StartUpTask:BaseTask { public bool? AccountSwitchEnabled {get;set;}=true; public string AccountName {get;set;}="original"; }
  public class AwardTask:BaseTask { public bool Award {get;set;}=true; public bool Mail {get;set;} public bool SignInEvent {get;set;}
      public bool Orundum {get;set;} public bool Mining {get;set;} public bool FreeGacha {get;set;} }
@@ -92,6 +107,7 @@ namespace MaaWpfGui.Configuration.Factory {
  }
  public class Config {
     public List<BaseTask> TaskQueue {get;}=[new StartUpTask(),new AwardTask()];
+    public Config() { if (Connection.Mode("mock-depot")) TaskQueue.Add(new DepotMaintainTask()); }
     public MockActions PostActions{get;set;}=MockActions.None;
     public Config Gui=>this; public Config StartUpSettings=>this; public Config RuntimeSettings=>this; public Connection ConnectSettings {get;}=new();
     public string ClientType {get;set;}="Official";public string PreRunScript=>"";public string PostRunScript=>"";
@@ -237,7 +253,7 @@ namespace MaaWpfGui.Helper {
         if (TaskItemViewModels[1].IsEnable!=task.IsEnable) throw new Exception("Stale checkbox");
     }
     public static bool IsTaskEnable(BaseTask task)=>task.IsEnable==true;
-    public List<Row> TaskItemViewModels {get;}=[new(),new()];
+    public List<Row> TaskItemViewModels {get;}=ConfigFactory.CurrentConfig.TaskQueue.Select(_=>new Row()).ToList();
     public List<object> LogItemViewModels {get;}=[];
     public object PostActionSetting=>new {Shutdown=false,Hibernate=false,Sleep=false,ExitArknights=false,ExitSelf=false,
         ExitEmulator=false,ExitPCClient=false,LockScreen=false,BackToAndroidHome=false};

@@ -44,7 +44,7 @@ internal static partial class Gui
             bool pc=Get(connect,"Config").ToString()=="PC";
             var tasks=Items(cfg).Select((item,index)=>{
                 string kind=Kind(item);
-                var settings=Fields.GetValueOrDefault(kind,[]).Append("IsEnable").ToDictionary(k=>k,k=>Optional(item,k));
+                var settings=TaskSnapshot(item);
                 return new { type=kind,enabled=Enabled(item),settings,index };
             }).ToArray();
             return new { name,snapshot=new { platform="windows",pid=Environment.ProcessId,profile=name,client,queue_selection=1,

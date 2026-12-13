@@ -24,7 +24,13 @@ python -B tools/check_licenses.py --export-sample AA-reuse.zip
 dotnet run --project tests/standalone -c Release
 ```
 
-`--json` 包含每个路径及对应表达式，包括许可文件本身。`--list-cc0` 只列能整体选择 CC0 的文件。列表说明许可范围，单个文件仍可能依赖项目中的其他代码。示例 ZIP 只导出三份独立源码、测试项目、说明与许可，拒绝覆盖已有文件。解压到新目录后可直接执行上面的 `dotnet run`。另可用 [REUSE 工具](https://reuse.software/)运行 `reuse lint`。在无 Git 的源码压缩包中，先执行许可检查再生成产物。
+`--json` 包含每个路径及对应表达式，包括许可文件本身。`--list-cc0` 只列能整体选择 CC0 的文件。列表说明许可范围，单个文件仍可能依赖项目中的其他代码。示例 ZIP 只导出经过独立编译验证的源码、测试项目、说明与许可，拒绝覆盖已有文件。解压到新目录后可直接执行上面的 `dotnet run`。另可用 [REUSE 工具](https://reuse.software/)运行 `reuse lint`。在无 Git 的源码压缩包中，先执行许可检查再生成产物。
+
+### 新功能怎样提供独立源码
+
+本项目有权自行授权的新实现、文档、样例和测试默认选用 `CC0-1.0`。新增文件时先查贡献和引用来源，再按完整路径写入 `REUSE.toml`。已授出的许可继续有效。涉及上游内部实现或任务数据的部分保留原许可。给通用逻辑传入普通值或快照，避免在可复用文件里引入 MAA 程序集、游戏资源或用户数据。
+
+确认可以独立编译后，在 `tests/standalone/Standalone.csproj` 和 `tools/check_licenses.py` 的 `SAMPLE` 中列出文件，添加合成数据测试和使用示例。将导出的 ZIP 解压到干净目录再次运行测试。请在 [ROADMAP.md](ROADMAP.md) 记录本轮问题、修复前后的验收、复用入口及剩余限制。合并发行物继续按[许可说明](maa-arknights-assistant/references/licensing.md)处理。
 
 ## 核对发行物
 
@@ -47,6 +53,7 @@ python -B -m unittest discover -s tests -v
 dotnet run --project tests/native-accounts -c Release
 dotnet run --project tests/native-diagnostics -c Release
 dotnet run --project tests/windows/install-native -c Release
+python -B tests/windows/check_plan.py (Get-Command dotnet).Source
 python -B tests/windows/check_cli_flow.py (Get-Command dotnet).Source
 python -B tests/windows/check_hosted_flow.py (Get-Command dotnet).Source
 ```
