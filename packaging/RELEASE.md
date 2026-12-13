@@ -12,7 +12,7 @@
 
 ## 离线源码示例
 
-从 preview.10 起，两个架构的安装包也可单独运行 `examples --export`。发布前从运行平台匹配的候选安装包导出 `AA-CC0-sample-<短提交号>.zip`，核对解压后的文件与对应提交的 `tools/check_licenses.py --export-sample` 结果相同，并运行 [独立测试](../tests/standalone/README.md)。如附上这份便于复用的小包，将其加入校验清单，保留完整版源码 ZIP。
+从 preview.10 起，两个架构的安装包也可单独运行 `examples --export`。发布前从运行平台匹配的候选安装包导出 `AA-CC0-sample-<短提交号>.zip`。用对应提交的 `tools/check_licenses.py --export-sample` 独立导出第二份 ZIP。两份文件的 SHA-256 应一致，候选安装包的 `examples --verify 文件名.zip --json` 应返回 `EXAMPLES_VERIFIED`。核对后运行[独立测试](../tests/standalone/README.md)。如附上这份便于复用的小包，将其加入校验清单，保留完整版源码 ZIP。
 
 ## 一行安装脚本
 

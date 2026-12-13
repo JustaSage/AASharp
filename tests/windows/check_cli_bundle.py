@@ -70,6 +70,17 @@ def check(executable):
         assert sample.read_bytes() == original
         assert not json.loads(run("examples","--export","wrong.txt","--json",code=1))["ok"]
         assert not json.loads(run("--json","examples","--export","missing/other.zip",code=1))["ok"]
+        checked = json.loads(run("examples","--verify",str(sample),"--json"))
+        assert checked["code"] == "EXAMPLES_VERIFIED" and checked["sha256"] == receipt["sha256"]
+        assert b"Exact match" in run("examples","--verify",str(sample))
+        assert not json.loads(run("examples","--verify","--json",code=1))["ok"]
+        assert json.loads(run("examples","--verify","missing.zip","--json",code=1))["code"] == "EXAMPLES_UNREADABLE"
+        changed = home / "different.zip"
+        mid = len(original)//2
+        for data in (b"",original[:mid],original+b"x",original[:mid]+bytes([original[mid]^1])+original[mid+1:]):
+            changed.write_bytes(data)
+            assert json.loads(run("examples","--verify",str(changed),"--json",code=1))["code"] == "EXAMPLES_DIFFER"
+            assert changed.read_bytes() == data
         assert list(work.iterdir()) == [exe]
         repo = Path(__file__).resolve().parents[2]
         project = repo / "tests/standalone/Standalone.csproj"
@@ -82,7 +93,15 @@ def check(executable):
             assert sorted(archive.namelist()) == sorted(expected)
             for name in expected:
                 path = repo / ("tests/standalone/Export.toml" if name == "REUSE.toml" else name)
-                assert archive.read(name) == path.read_bytes(), name
+                assert archive.read(name) == path.read_bytes().replace(b"\r\n",b"\n"), name
+        # The CLI itself is still tested with only System32 on PATH. The
+        # independent build-side exporter runs separately in this test process.
+        if sys.version_info >= (3,11):
+            exported = home / "source.zip"
+            subprocess.run([sys.executable,"-B",str(repo/"tools/check_licenses.py"),"--export-sample",str(exported)],
+                           check=True,cwd=repo,timeout=30)
+            assert exported.read_bytes() == original
+            assert json.loads(run("examples","--verify",str(exported),"--json"))["code"] == "EXAMPLES_VERIFIED"
         another = json.loads(run("examples","--export","--json"))
         assert another["sha256"] == receipt["sha256"] and Path(another["path"]).parent == work
         assert not (home / "mailbox").exists() or info.get("fixture")

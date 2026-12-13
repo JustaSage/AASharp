@@ -206,6 +206,14 @@
 - **复用**　[状态摘要](maa-arknights-assistant/cli/RunReport.cs)、[终端显示](maa-arknights-assistant/cli/Human.cs)及测试按 CC0 提供。独立示例中的 [RunProgress](maa-arknights-assistant/cli/RunProgress.cs) 可用于其他分步任务。读取宿主活动的适配代码遵循 AGPL。
 - **下一步**　继续以不同宿主收到的实际回执检验离线、切换和意外中断的处理。
 
+### 第 26 轮 · 用同一个校验值复核 CC0 示例
+
+- **问题**　同一提交的两份示例解压后全部相同，ZIP 却有 32 个字节不同。文件属性、换行与压缩实现都会影响结果。
+- **改进**　[Windows 单文件程序和开发工具](BUILDING.md)统一使用固定元数据、LF 和无压缩存储。`aa# examples --verify 文件名.zip` 逐字节比对，不解压、不改动输入。文件更大，但能直接复核同版本的发布校验值。
+- **验证**　[许可测试](tests/test_licenses.py)比较 LF 和 CRLF 检出副本。[单文件测试](tests/windows/check_cli_bundle.py)比对两条导出路径，验证空包、截断、尾部追加、单字节变化和不存在的文件。独立示例增加 `--check-clocks`，可复跑 5,000 个本地日的逐分钟定时测试。
+- **复用**　[SourceZip.cs](maa-arknights-assistant/cli/SourceZip.cs) 是第 10 个可独立复用的 CC0 模块，不依赖桌面桥接。示例包保留三份双授权源码及许可文本。合并发行物仍按 AGPL 提供。
+- **下一步**　继续用不同的真实安装与宿主反馈核对无需开发工具的部署和升级路径。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

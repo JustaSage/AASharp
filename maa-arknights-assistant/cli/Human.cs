@@ -24,6 +24,8 @@ internal static partial class Cli
           aa# status          Check connection and progress
           aa# status --brief  Show activity and confirmed counts
           aa# examples        List reusable C# examples and export a CC0 ZIP
+          aa# examples --verify FILE.zip
+                              Compare with this build without extracting files
           aa# start           Run the current MAA task list
           aa# stop            Stop the current run
           aa# stop --run ID   Cancel only the specified AA# run

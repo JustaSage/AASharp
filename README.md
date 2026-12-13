@@ -110,10 +110,13 @@ AA 取自 MaaArknightsAssistant，`#` 的灵感来自 LeagueSharp（L#）。AA# 
 
 ## 许可与复用
 
-**开发版 preview.10** 内置 9 个独立 C# 模块，包括跨日时间核对、定时冲突推演、资源检查、一次性预览和中断回执核对。用 `aa# examples` 看清单，用 `aa# examples --export` 将源码、测试和许可保存到当前目录。也可以指定新文件名。
+**开发版 preview.10** 内置 10 个独立 C# 模块，包括跨日时间核对、定时冲突推演、资源检查、中断接续与源码打包。用 `aa# examples` 看清单，用 `aa# examples --export` 将源码、测试和许可保存到当前目录。也可以指定新文件名。
+
+已有示例包时，可以和本机 AA# 内嵌的示例逐字节比对。核对无需 SDK，不解压也不执行文件。不同版本或重新打包的 ZIP 可能不同。此操作只核对内容，不能证明下载来源。
 
 ```powershell
 aa# examples --export .\AA-examples.zip
+aa# examples --verify .\AA-examples.zip
 ```
 
 导出无需联网或安装开发工具，不会启动 MAA 或读取玩家数据。解压后按[示例说明](tests/standalone/README.md)运行。仍在使用 preview.9 时，可从本仓库 `main` 分支使用[源码导出工具](BUILDING.md)取得示例。

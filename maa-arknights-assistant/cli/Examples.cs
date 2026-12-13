@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: CC0-1.0
-using System.IO.Compression;
 using System.Security.Cryptography;
 
 namespace AASharp;
@@ -14,6 +13,7 @@ internal static partial class Cli
         ("cli/DailyTimeline.cs","Forecast daily schedules across midnight and clock changes"),
         ("cli/RunProgress.cs","Check which batch operations finished"),
         ("cli/RunTimeline.cs","Date ordered receipts across midnight and clock changes"),
+        ("cli/SourceZip.cs","Package UTF-8 sources and compare archives without extracting them"),
         ("cli/ReviewWindow.cs","Expire and consume reviewed requests across clients"),
         ("bridge/windows/RemainingReview.cs","Confirm a reviewed batch only once"),
         ("bridge/windows/ResourceWatch.cs","Wait for an idle window to update resources"),
@@ -30,19 +30,15 @@ internal static partial class Cli
         foreach ((string file,_) in Examples)
             entries.Add("maa-arknights-assistant/"+file);
 
-        using var output=new MemoryStream();
-        using (var archive=new ZipArchive(output,ZipArchiveMode.Create,true))
+        var files=new Dictionary<string,byte[]>(StringComparer.Ordinal);
+        foreach (string path in entries)
         {
-            foreach (string path in entries)
-            {
-                using var source=Resource("examples/"+path);
-                var entry=archive.CreateEntry(path,CompressionLevel.Optimal);
-                entry.LastWriteTime=new DateTimeOffset(1980,1,1,0,0,0,TimeSpan.Zero);
-                using var file=entry.Open();
-                source.CopyTo(file);
-            }
+            using var source=Resource("examples/"+path);
+            using var file=new MemoryStream();
+            source.CopyTo(file);
+            files.Add(path,file.ToArray());
         }
-        return output.ToArray();
+        return SourceZip.Create(files);
     }
 
     static Obj ExampleCommand(string[] args)
@@ -55,11 +51,13 @@ internal static partial class Cli
             }).ToArray());
             result["message"]=$"{Examples.Length} reusable C# examples (CC0-1.0)\n"+
                 string.Join("\n",Examples.Select(x=>"  "+Path.GetFileName(x.File).PadRight(22)+x.Description))+
-                "\n\nSave locally with aa# examples --export [file.zip]. No extra tools needed to export.";
+                "\n\nSave locally with aa# examples --export [file.zip]. No extra tools needed to export."+
+                "\nCompare with this build using aa# examples --verify file.zip.";
             return result;
         }
-        if (args is not (["--export"] or ["--export",_]))
-            return Problem("INVALID_ARGUMENT","Use aa# examples --export [file.zip].","examples");
+        bool verify=args is ["--verify",_];
+        if (!verify && args is not (["--export"] or ["--export",_]))
+            return Problem("INVALID_ARGUMENT","Use aa# examples --export [file.zip] or aa# examples --verify file.zip.","examples");
         string revision=BuildVersion.Split('+').Last();
         string suffix=Regex.IsMatch(revision,@"\A[0-9a-f]{40}\z") ? "-"+revision[..7] : "";
         string target=args.Length==2 ? args[1] : "AA-CC0-sample"+suffix+".zip";
@@ -71,6 +69,17 @@ internal static partial class Cli
             if (!path.EndsWith(".zip",StringComparison.OrdinalIgnoreCase) || Path.GetFileName(path).Length<=4 ||
                 !IsRegularLocal(path) || parent==null || !Directory.Exists(parent))
                 return Problem("INVALID_ARGUMENT","Choose a .zip file in an existing local folder.","examples");
+            if (verify)
+            {
+                byte[] expected=ExampleArchive();
+                using var candidate=File.OpenRead(path);
+                if (!SourceZip.Matches(candidate,expected))
+                    return Problem("EXAMPLES_DIFFER","This ZIP differs from the examples in this build. Check the version. Nothing was extracted.","examples","check_version");
+                result["code"]="EXAMPLES_VERIFIED";
+                result["sha256"]=Convert.ToHexStringLower(SHA256.HashData(expected));
+                result["message"]=$"Exact match for all {Examples.Length} CC0 examples in this build. Nothing was extracted.";
+                return result;
+            }
             if (File.Exists(path) || Directory.Exists(path))
                 return Problem("FILE_EXISTS","That file already exists. Choose another name.","examples");
             byte[] content=ExampleArchive();
@@ -90,6 +99,7 @@ internal static partial class Cli
         }
         catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException or NotSupportedException)
         {
+            if (verify) return Problem("EXAMPLES_UNREADABLE","Could not read the ZIP. Check the file and permissions.","examples");
             return Problem("EXPORT_FAILED","Could not save the ZIP. Check the local folder, filename and permissions.","examples");
         }
         finally

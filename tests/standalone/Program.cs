@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: CC0-1.0
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
 using System.Linq;
+using System.Text;
 using System.Text.Json.Nodes;
 using AASharp;
 
@@ -9,6 +13,30 @@ static void Check(bool ok)
 {
     if (!ok) throw new InvalidOperationException("Standalone source check failed.");
 }
+
+// Stable archives for source text. Comparison never opens the candidate as a ZIP.
+var bundle=SourceZip.Create(new Dictionary<string,byte[]> {
+    ["doc/指南.md"]="你好\r\n"u8.ToArray(), ["first.txt"]="one\r\ntwo"u8.ToArray() });
+var same=SourceZip.Create(new Dictionary<string,byte[]> {
+    ["first.txt"]="one\ntwo"u8.ToArray(), ["doc/指南.md"]="你好\n"u8.ToArray() });
+Check(bundle.SequenceEqual(same) && SourceZip.Matches(new MemoryStream(same),bundle));
+Check(!SourceZip.Matches(new MemoryStream(same[..^1]),bundle));
+Check(!SourceZip.Matches(new MemoryStream([..same,0]),bundle));
+using (var checkZip=new ZipArchive(new MemoryStream(bundle)))
+{
+    Check(checkZip.Entries.Count==2 && checkZip.Entries[0].FullName=="doc/指南.md");
+    using var text=new StreamReader(checkZip.Entries[0].Open(),Encoding.UTF8);
+    Check(text.ReadToEnd()=="你好\n");
+}
+foreach (string bad in new[]{"../x","/x","x\\y","x/./y","a:b","two//files","name."})
+{
+    try { SourceZip.Create(new Dictionary<string,byte[]> { [bad]=[] }); Check(false); }
+    catch (ArgumentException) { }
+}
+try { SourceZip.Create(new Dictionary<string,byte[]> { ["a.txt"]=[],["A.txt"]=[] }); Check(false); }
+catch (ArgumentException) { }
+try { SourceZip.Create(new Dictionary<string,byte[]> { ["bad.txt"]=[0xff] }); Check(false); }
+catch (DecoderFallbackException) { }
 
 Check(AccountNames.Validate([" １２３****４５６７ "], "Official").Single()=="123****4567");
 Check(AccountNames.Selectors(["alpha***@example.org","beta***@example.org"],"txwy")
@@ -223,6 +251,7 @@ var winners=Enumerable.Range(0,32).AsParallel().Count(_=>previews.Take(second)!=
 Check(winners==1 && previews.Read(second)==null && previews.Read(third)=="same input");
 previews.Clear();
 Check(previews.Take(third)==null);
+if (args.Contains("--check-clocks")) ClockCheck.Run();
 Console.WriteLine("CC0 sources work without MAA, game data, Windows UI, network access or bridge binaries.");
 
 sealed class PreviewClock : TimeProvider
@@ -231,4 +260,71 @@ sealed class PreviewClock : TimeProvider
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
     public override long GetTimestamp() => ticks;
     public void Step(int minutes) => ticks+=TimeSpan.FromMinutes(minutes).Ticks;
+}
+
+// Optional deterministic stress test. No system clock or device is consulted.
+static class ClockCheck
+{
+    public static void Run()
+    {
+        var rng=new Random(317944);
+        var clock=new DateTime(1,1,1,2,0,0);
+        var daylight=TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(new(2026,1,1),new(2026,12,31),TimeSpan.FromHours(1),
+            TimeZoneInfo.TransitionTime.CreateFixedDateRule(clock,3,8),
+            TimeZoneInfo.TransitionTime.CreateFixedDateRule(clock,11,1));
+        var zone=TimeZoneInfo.CreateCustomTimeZone("Local",TimeSpan.FromHours(-5),"Local","Standard","Daylight",[daylight]);
+        int total=0,starts=0,collisions=0,shifts=0,gaps=0;
+        for(int test=0;test<5000;test++) {
+            var day=(test%4) switch { 0=>new DateTime(2026,3,7),1=>new DateTime(2026,11,1),2=>new DateTime(2026,12,31),_=>new DateTime(2026,3,8) };
+            var now=day.AddMinutes(rng.Next(1440));
+            if(zone.IsInvalidTime(now)) now=now.AddHours(1);
+            int lag=rng.Next(6) switch { 0=>rng.Next(1,281),1=>0,_=>-1 };
+            int advance=test%5==0?rng.Next(1,150):2;
+            // Draw clusters of starts to make priority ties common.
+            int shared=rng.Next(1440);
+            var rows=Enumerable.Range(1,1+rng.Next(8)).Select(i=> {
+                int m=rng.Next(5) switch { 0=>rng.Next(1440),1=>shared,2=>(shared+advance)%1440,3=>rng.Next(10),_=>rng.Next(6) };
+                int role=rng.Next(5);
+                string? to=role<3?new[]{"a","b","c"}[role]:null;
+                return new DailyTimeline.Slot(i,TimeOnly.FromDateTime(now.AddMinutes(m)),to,rng.Next(8)>0,role==4,rng.Next(3)>0);
+            }).ToArray();
+            var delta=rows.Select(r=>((r.Start.Hour-now.Hour)*60+r.Start.Minute-now.Minute+1440)%1440).ToArray();
+            var forecast=DailyTimeline.Project(rows.Reverse(),now,"a",advance,now.AddMinutes(lag),zone,out var first).OrderBy(x=>x.Slot.Number).ToArray();
+            string current="a";
+            (int,DateTime,bool)? expected=null;
+            // Compare the sorted projection against a minute-by-minute simulation.
+            // A change takes effect only after checking all starts for this minute.
+            for(int tick=0;tick<1440;tick++) {
+                var at=now.AddMinutes(tick);
+                bool skip=tick<=lag || zone.IsInvalidTime(at);
+                int hit=-1;
+                bool shift=false;
+                for(int i=0;i<rows.Length;i++) {
+                    var s=rows[i];
+                    bool launch=tick==delta[i];
+                    bool prep=(s.ProbeOnly || (s.Target!=null && s.Target!=current)) &&
+                        tick+advance==delta[i]+(tick+advance>=1440 && s.Repeats?1440:0);
+                    if(launch) {
+                        total++;
+                        if(skip)gaps++;
+                        if(forecast[i].StartAt!=at||forecast[i].ActiveAtStart!=current ||
+                            DailyTimeline.CanMatch(forecast[i].StartClock)==skip ||
+                            forecast[i].StartPreemptedBy!=(!skip && hit>=0?hit+1:(int?)null))
+                            throw new Exception($"start: test {test} tick {tick} row {i} hit {hit} at {at}");
+                    }
+                    if(!skip && (launch||prep)) {
+                        if(hit>=0) {collisions++;continue;}
+                        hit=i;shift=prep;
+                    }
+                }
+                if(hit<0 || (shift && rows[hit].ProbeOnly)) continue;
+                expected??=(hit+1,at,shift);
+                if(!shift) starts++;
+                else if(rows[hit].Available) {shifts++;current=rows[hit].Target!;}
+            }
+            if(expected.HasValue!=first.HasValue || (first is {} action && expected!=(action.Slot.Number,action.At,action.Prepare)))
+                throw new Exception($"first action: {test}");
+        }
+        Console.WriteLine($"5,000 local days, {total} slots, {starts} starts, {shifts} changes, {collisions} collisions, {gaps} suppressed starts, all matched.");
+    }
 }

@@ -1,7 +1,7 @@
 version = 1
 
 [[annotations]]
-path = ["maa-arknights-assistant/bridge/windows/RemainingReview.cs", "maa-arknights-assistant/cli/DailyTimeline.cs", "maa-arknights-assistant/cli/QueueReview.cs", "maa-arknights-assistant/cli/ReviewWindow.cs", "maa-arknights-assistant/cli/RunProgress.cs", "maa-arknights-assistant/cli/RunTimeline.cs", "tests/standalone/Program.cs", "tests/standalone/README.md", "tests/standalone/Standalone.csproj"]
+path = ["maa-arknights-assistant/bridge/windows/RemainingReview.cs", "maa-arknights-assistant/cli/DailyTimeline.cs", "maa-arknights-assistant/cli/QueueReview.cs", "maa-arknights-assistant/cli/ReviewWindow.cs", "maa-arknights-assistant/cli/RunProgress.cs", "maa-arknights-assistant/cli/RunTimeline.cs", "maa-arknights-assistant/cli/SourceZip.cs", "tests/standalone/Program.cs", "tests/standalone/README.md", "tests/standalone/Standalone.csproj"]
 SPDX-FileCopyrightText = "AA# contributors"
 SPDX-License-Identifier = "CC0-1.0"
 

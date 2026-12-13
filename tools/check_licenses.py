@@ -13,7 +13,7 @@ import re
 import subprocess
 import sys
 import tomllib
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,6 +53,7 @@ SAMPLE = {
     APP + "cli/DailyTimeline.cs",
     APP + "cli/RunProgress.cs",
     APP + "cli/RunTimeline.cs",
+    APP + "cli/SourceZip.cs",
     APP + "cli/ReviewWindow.cs",
     APP + "bridge/windows/RemainingReview.cs",
     APP + "cli/AccountsNames.cs", APP + "bridge/windows/ResourceWatch.cs",
@@ -154,7 +155,13 @@ def export_sample(destination, root=ROOT):
     with ZipFile(destination, "x") as z:
         for name in sorted(names | {"REUSE.toml"}):
             content = metadata if name == "REUSE.toml" else (root / name).read_bytes()
-            z.writestr(ZipInfo(name), content, compress_type=ZIP_DEFLATED)
+            # Match the Windows CLI's SourceZip.Create including the creator OS,
+            # DOS archive attribute and fixed timestamp. Only text is exported.
+            info = ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.create_system = 0
+            info.external_attr = 0x20
+            z.writestr(info, content.decode("utf-8").replace("\r\n", "\n").encode("utf-8"),
+                       compress_type=ZIP_STORED)
 
 
 def main():

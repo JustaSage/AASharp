@@ -32,7 +32,9 @@ dotnet run --project tests/standalone -c Release
 
 确认可以独立编译后，在 `tests/standalone/Standalone.csproj`、`tests/standalone/Export.toml` 和 `tools/check_licenses.py` 的 `SAMPLE` 中列出文件，添加合成数据测试和使用示例。同步更新 `cli/AASharp.csproj` 的 `examples/` 资源和 `cli/Examples.cs` 的模块清单。主仓许可检查会比对示例元数据，发行检查会核对嵌入内容和独立项目的源文件。
 
-使用开发版 preview.10 的 `aa# examples --export .\AA-examples.zip` 也可离线导出。`tests/windows/check_cli_bundle.py` 在没有 SDK 和游戏环境的临时目录核对单文件程序生成的 ZIP。分别将 CLI 与 Python 导出的 ZIP 解压到两个新目录运行示例。两种压缩实现的 ZIP 校验值可能不同，解压后对应文件的字节应当一致。
+使用开发版 preview.10 的 `aa# examples --export .\AA-examples.zip` 也可离线导出。相同源码的 Windows 版 CLI 与开发工具应生成逐字节相同的 ZIP。文件使用固定时间、相同的 DOS 属性和无压缩存储，UTF-8 源文件的 CRLF 统一为 LF。`tests/windows/check_cli_bundle.py` 以独立进程检查两条导出路径，单文件程序运行时无需 Python、SDK 或游戏环境。
+
+运行 `aa# examples --verify .\AA-examples.zip --json` 核对给定的示例包，成功时返回 `EXAMPLES_VERIFIED` 和 SHA-256。`EXAMPLES_DIFFER` 表示内容与当前构建不完全相同，`EXAMPLES_UNREADABLE` 表示无法读取。不会解压文件，也不会写入目标。需要复测定时推演时，从已核对并解压的示例根目录运行 `dotnet run --project tests/standalone -c Release -- --check-clocks`。
 
 请在 [ROADMAP.md](ROADMAP.md) 记录本轮问题、修复前后的验收、复用入口及剩余限制。合并发行物继续按[许可说明](maa-arknights-assistant/references/licensing.md)处理。
 

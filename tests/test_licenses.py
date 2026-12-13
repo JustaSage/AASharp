@@ -88,12 +88,34 @@ class LicenseTests(unittest.TestCase):
             with zipfile.ZipFile(path) as sample:
                 included = audit.SAMPLE | {"LICENSE", "LICENSES/CC0-1.0.txt", "LICENSES/AGPL-3.0-only.txt"}
                 self.assertCountEqual(sample.namelist(), included | {"REUSE.toml"})
-                self.assertEqual(sample.read("REUSE.toml"), (ROOT / "tests/standalone/Export.toml").read_bytes())
+                self.assertEqual(sample.namelist(), sorted(sample.namelist()))
+                for entry in sample.infolist():
+                    self.assertEqual(entry.date_time, (1980,1,1,0,0,0))
+                    self.assertEqual(entry.create_system, 0)
+                    self.assertEqual(entry.external_attr, 0x20)
+                    self.assertEqual(entry.compress_type, zipfile.ZIP_STORED)
+                self.assertEqual(sample.read("REUSE.toml"), (ROOT / "tests/standalone/Export.toml").read_bytes().replace(b"\r\n",b"\n"))
                 for name in included:
-                    self.assertEqual(sample.read(name), (ROOT / name).read_bytes())
+                    self.assertEqual(sample.read(name), (ROOT / name).read_bytes().replace(b"\r\n",b"\n"))
                 entries = audit.inventory(sample.read("REUSE.toml").decode())
                 self.assertEqual(entries, {n: self.entries[n] for n in audit.SAMPLE})
                 self.assertTrue(set(entries) <= audit.cc0_paths(entries))
+
+    def test_text_exports_match_across_checkout_line_endings(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            repo = base / "checkout"
+            audit.export_sample(base / "original.zip")
+            mutable = audit.SAMPLE | {"tests/standalone/Export.toml"}
+            for name in self.entries | audit.META:
+                target = repo / name
+                target.parent.mkdir(exist_ok=True, parents=True)
+                data = (ROOT / name).read_bytes()
+                if name in mutable:
+                    data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+                target.write_bytes(data)
+            audit.export_sample(base / "checkout.zip", repo)
+            self.assertEqual((base / "original.zip").read_bytes(), (base / "checkout.zip").read_bytes())
 
 
 if __name__ == "__main__":
