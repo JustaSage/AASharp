@@ -2,6 +2,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
+import errno
 import os
 from pathlib import Path
 import subprocess
@@ -207,6 +208,60 @@ with patch('maa_runtime_entry.prepare_cli',side_effect=PermissionError('private 
                 with self.assertRaises(TimeoutError):
                     agent.dispatch("stop",{})
                 self.assertTrue(agent.stop_path(job).exists())
+
+    def test_windows_workflow_read_does_not_repeat_gui_request(self):
+        for code in (None,32,33):
+            busy=PermissionError(errno.EACCES,"in use")
+            if code is not None:
+                busy.winerror=code
+            with self.subTest(code=code), patch.object(sys,"platform","win32"), \
+                 patch.object(agent,"connected",return_value={"idle":False}) as gui, \
+                 patch.object(agent,"rpc") as send, patch.object(agent.time,"sleep") as wait, \
+                 patch.object(Path,"read_text",autospec=True,side_effect=[busy,'{"state":"task"}']) as read:
+                self.assertEqual(agent.dispatch("status",{})["workflow"],{"state":"task"})
+                gui.assert_called_once()
+                send.assert_not_called()
+                self.assertEqual([c.args[0] for c in read.call_args_list],[agent.JOB,agent.JOB])
+                wait.assert_called_once()
+
+    def test_windows_workflow_busy_or_removed_cannot_mean_idle(self):
+        busy=PermissionError(errno.EACCES,"in use")
+        for faults,attempts in (([busy]*5,5),([busy,FileNotFoundError()],2)):
+            with self.subTest(attempts=attempts), patch.object(sys,"platform","win32"), \
+                 patch.object(Path,"read_text",side_effect=faults) as read, patch.object(agent.time,"sleep") as wait:
+                with self.assertRaises(PermissionError) as caught:
+                    agent.active()
+                self.assertIs(caught.exception,busy)
+                self.assertEqual(read.call_count,attempts)
+                self.assertEqual([c.args[0] for c in wait.call_args_list],[.01,.02,.04,.08][:attempts-1])
+
+    def test_windows_workflow_other_errors_do_not_retry(self):
+        denied=PermissionError(errno.EACCES,"denied")
+        denied.winerror=5
+        cases=[("win32",denied,PermissionError),("win32",PermissionError("policy"),PermissionError),
+               ("other",PermissionError(errno.EACCES,"denied"),PermissionError),
+               ("win32","{",json.JSONDecodeError),("win32","null",ValueError),
+               ("win32","{}",ValueError),("win32",'{"state":"future"}',ValueError)]
+        for platform,fault,expected in cases:
+            with self.subTest(fault=fault), patch.object(sys,"platform",platform), \
+                 patch.object(Path,"read_text",side_effect=[fault]) as read, patch.object(agent.time,"sleep") as wait:
+                with self.assertRaises(expected):
+                    agent.current()
+                read.assert_called_once()
+                wait.assert_not_called()
+        with patch.object(Path,"read_text",side_effect=FileNotFoundError):
+            self.assertEqual(agent.current(),{"state":"idle"})
+
+    @unittest.skipUnless(sys.platform=="win32","requires Windows byte-range locking")
+    def test_windows_workflow_recovers_after_real_lock_released(self):
+        import msvcrt
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/"workflow.json"
+            agent.atomic(path,{"state":"switch"})
+            with path.open("r+b") as held, patch.object(agent.time,"sleep",side_effect=lambda _:held.close()) as wait:
+                msvcrt.locking(held.fileno(),msvcrt.LK_NBLCK,1)
+                self.assertEqual(agent.read_workflow(path),{"state":"switch"})
+                wait.assert_called_once_with(.01)
 
     def test_atomic_replace_retries_only_windows_contention(self):
         with tempfile.TemporaryDirectory() as d:

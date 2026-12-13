@@ -27,6 +27,7 @@ if __name__=="__main__":
 
 import argparse
 import contextlib
+import errno
 import hashlib
 import os
 from pathlib import Path
@@ -494,8 +495,33 @@ def present(s):
     return out
 
 
+def read_workflow(path):
+    """Reopen only the same local snapshot, never replay a GUI request."""
+    missing=object()
+    blocked=None
+    for delay in (.01,.02,.04,.08,None):
+        try:
+            job=read(path,missing)
+        except PermissionError as error:
+            # Path.read_text can report a Windows sharing violation as plain EACCES.
+            code=getattr(error,"winerror",None)
+            busy=code in (32,33) or (code is None and error.errno==errno.EACCES)
+            if sys.platform!="win32" or not busy or delay is None:
+                raise
+            blocked=error
+            time.sleep(delay)
+            continue
+        if job is missing:
+            if blocked is not None:
+                raise blocked
+            return {"state":"idle"}
+        require(isinstance(job,dict) and job.get("state") in ACTIVE+("idle","completed","failed","stopped","needs_attention"),
+                "工作流记录无效或来自不兼容的版本")
+        return job
+
+
 def current():
-    return read(JOB,{"state":"idle"})
+    return read_workflow(JOB)
 
 
 def stop_path(job):

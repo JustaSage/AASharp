@@ -126,6 +126,14 @@
 - **复用**　[ReviewedPlan.cs](maa-arknights-assistant/cli/ReviewedPlan.cs) 的检查逻辑和增补的测试按 CC0 提供或可选 CC0。直接绑定 MAA 内部事件的 [MaaGuiAdapter.cs](maa-arknights-assistant/bridge/windows/MaaGuiAdapter.cs) 按原有 AGPL-3.0-only 分发。
 - **下一步**　结合实际使用反馈检查已完成任务的摘要，继续区分能验证的完成情况与未知消耗。
 
+### 第 16 轮 · 任务记录短暂被占用时仍能查看进度
+
+- **问题**　一次名单变化回归测试在查询状态时遇到 `workflow.json` 拒绝访问。用独占句柄和字节锁都能复现相同错误，无法据此确定当时持锁的是哪个进程。
+- **改进**　C# 客户端、宿主和旧版 Python 观察器遇到 Windows 共享或锁冲突时，只重新读取这份记录。四次等待合计 150 毫秒，不重复向 MAA 发命令。首次查询没有文件仍表示尚无记录。持续占用、争用后文件消失、记录损坏或状态无法识别都返回错误。
+- **验证**　[原生测试](tests/native-diagnostics/Program.cs)使用真实独占句柄，[兼容脚本测试](tests/test_tools.py)使用 Windows 字节锁。两边都覆盖释放后恢复、重读次数和异常退出。[观察器](tests/test_maa_monitor.py)验证复读仅限原工作目录，未连接 GUI。明确的 Win32 拒绝访问不会触发重读。
+- **复用**　[Bridge.cs](maa-arknights-assistant/cli/Bridge.cs) 中的 `ReadWorkflow`、[maa_agent.py](maa-arknights-assistant/scripts/maa_agent.py) 中的 `read_workflow` 和本轮测试均适用 CC0-1.0。合并应用仍按 AGPL-3.0-only 分发。
+- **下一步**　继续检查执行后的摘要能否区分已完成、待核对和未开始的账号。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

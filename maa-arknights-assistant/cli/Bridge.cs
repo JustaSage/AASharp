@@ -144,7 +144,34 @@ internal static partial class Cli
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return null; }
     }
-    static Obj Current() => Read(Job) ?? new Obj { ["state"]="idle" };
+    static Obj Current() => ReadWorkflow(Thread.Sleep);
+    static Obj ReadWorkflow(Action<int> wait)
+    {
+        // Retry only this file on a sharing or byte-range lock conflict. A
+        // disappearing record after contention is not evidence of an idle GUI.
+        IOException? blocked=null;
+        for (int attempt=0;;attempt++)
+        {
+            Obj? job;
+            try { job=Read(Job); }
+            catch (IOException ex) when ((ex.HResult & 0xffff) is 32 or 33 && attempt<4)
+            {
+                blocked=ex;
+                wait(10<<attempt);
+                continue;
+            }
+            if (job!=null)
+            {
+                var state=Str(job,"state");
+                Require(ActiveStates.Contains(state) || state is "idle" or "completed" or "failed" or "stopped" or "needs_attention",
+                    "工作流记录无效或来自不兼容的版本");
+                return job;
+            }
+            if (blocked!=null) throw new IOException("任务记录已变化，请重新查看任务状态。",blocked);
+            return new Obj { ["state"]="idle" };
+        }
+    }
+
     static bool Active() => ActiveStates.Contains(Str(Current(),"state"));
     static string StopPath(Obj job)
     {

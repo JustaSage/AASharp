@@ -23,6 +23,49 @@ internal static partial class Cli
             if (!ok) throw new InvalidOperationException(msg);
         }
         Assert(Dir == root, "isolation");
+        Assert(Str(Current(),"state")=="idle", "no workflow yet");
+        Atomic(Job,new Obj { ["state"]="queued" });
+        var waits = new List<int>();
+        FileStream Hold() => File.Open(Job,FileMode.Open,FileAccess.Read,FileShare.None);
+        using (var held=Hold())
+        {
+            var snapshot=ReadWorkflow(delay => { waits.Add(delay); held.Dispose(); });
+            Assert(Str(snapshot,"state")=="queued" && waits.SequenceEqual([10]),"read once unlocked");
+        }
+        waits.Clear();
+        using (Hold())
+        {
+            try { ReadWorkflow(waits.Add); throw new InvalidOperationException("busy workflow looked idle"); }
+            catch (IOException e) when ((e.HResult & 0xffff)==32) { }
+            Assert(waits.SequenceEqual([10,20,40,80]),"bounded read attempts");
+        }
+        using (var held=Hold())
+        {
+            try
+            {
+                ReadWorkflow(_ => { held.Dispose(); File.Delete(Job); });
+                throw new InvalidOperationException("lost workflow looked idle");
+            }
+            catch (IOException e) when (e.InnerException is IOException) { }
+        }
+        File.WriteAllText(Job,"{");
+        try
+        {
+            ReadWorkflow(_ => throw new InvalidOperationException("retry on malformed receipt"));
+            throw new InvalidOperationException("corrupt workflow looked idle");
+        }
+        catch (System.Text.Json.JsonException) { }
+        foreach (var invalid in new[] { "{}", """{"state":"future"}""" })
+        {
+            File.WriteAllText(Job,invalid);
+            waits.Clear();
+            bool rejected=false;
+            try { ReadWorkflow(waits.Add); }
+            catch (InvalidOperationException) { rejected=true; }
+            Assert(rejected && waits.Count==0,"unknown state without retries");
+        }
+        File.Delete(Job);
+        Console.WriteLine("Workflow read after release, persistent lock, deletion and corrupt record OK");
         var now = DateTime.Now;
         string stamp = now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
         var debug = Directory.CreateDirectory(Path.Combine(root, "debug")).FullName;

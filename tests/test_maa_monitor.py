@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"maa-arknights-assistant/scripts"))
 import maa_agent as a
@@ -73,6 +73,19 @@ class MonitorTests(unittest.TestCase):
         m.observe(self.snap,job)
         terminal_event(m.store,dict(job,state="failed",failed_receipt=job["receipt"]))
         self.assertEqual([e["task"] for e in m.read(0,0,job["id"])["events"]],["Fight","Recruit"])
+
+    def test_observer_rechecks_only_its_own_locked_record(self):
+        m=self.make()
+        busy=PermissionError("busy")
+        busy.winerror=32
+        job=dict(self.job,state="needs_attention")
+        with patch.object(sys,"platform","win32"), patch.object(a.time,"sleep") as wait, \
+             patch.object(a,"read",side_effect=[busy,job]) as read:
+            m.tick()
+        self.assertEqual([c.args[0] for c in read.call_args_list],[self.root/"workflow.json"]*2)
+        wait.assert_called_once()
+        self.rpc.assert_not_called()
+        self.assertEqual(m.read(0,0,job["id"])["events"][0]["kind"],"needs_attention")
 
     def test_unclaimed_job_failure_survives_host_restart_without_raw_errors(self):
         a.atomic(self.root/"workflow.json",dict(self.job,state="needs_attention",error="private string"))

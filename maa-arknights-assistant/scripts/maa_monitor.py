@@ -124,7 +124,7 @@ class Monitor:
 
     def tick(self):
         import maa_agent as agent
-        job = agent.read(self.root/"workflow.json", {}) or {}
+        job = agent.read_workflow(self.root/"workflow.json")
         if job.get("state") in ("failed", "needs_attention") and self.last_terminal != job.get("id"):
             terminal_event(self.store, job)
             self.last_terminal = job.get("id")
