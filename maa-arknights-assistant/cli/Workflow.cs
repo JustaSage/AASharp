@@ -52,15 +52,17 @@ internal static partial class Cli
         return new Obj { ["ok"] = true, ["state"] = active || !Flag(gui, "idle") ? "stopping" : "idle" };
     }
 
-    private static Obj Submit(Obj p)
+    private static Obj Submit(Obj p,ReviewWindow<ReviewedPlan>? local=null)
     {
         using var lease = Lock();
+        var window=local ?? Reviews;
+        if (window==PageReviews && !ProtectedRequest(p)) return ExpiredPlan();
         var last=Current();
         string planId=Str(p,"plan_id");
         ReviewedPlan? stamp=null;
         if (p.ContainsKey("plan_id"))
         {
-            if (MatchReview(last,p,planId,out stamp) is Obj problem) return problem;
+            if (MatchReview(last,p,planId,window,out stamp) is Obj problem) return problem;
             p=p.DeepClone().AsObject();
             p.Remove("plan_id");
         }
@@ -68,7 +70,7 @@ internal static partial class Cli
         var gui = Connected(launch:stamp==null,skipAutoRun:true);
         if (stamp!=null && p.ContainsKey("expected_accounts") &&
             RosterPin(p["expected_accounts"],Str(gui,"client"))!=stamp.Roster)
-            return ChangedPlan(planId);
+            return ChangedPlan(planId,window);
         Dictionary<string,Obj>? inventory=null;
         string? previous=null;
         if (p.ContainsKey("remaining_from"))
@@ -88,11 +90,11 @@ internal static partial class Cli
         }
         catch (InvalidOperationException) when (stamp!=null)
         {
-            return ChangedPlan(planId);
+            return ChangedPlan(planId,window);
         }
         if (stamp!=null)
         {
-            if (PlanTarget(gui,preview,pins)!=stamp.Target) return ChangedPlan(planId);
+            if (PlanTarget(gui,preview,pins)!=stamp.Target) return ChangedPlan(planId,window);
             if (stamp.Expected>0) preview["expected_count"]=stamp.Expected;
         }
         if (preview["missing_allow"] is Arr {Count:>0} missing)
@@ -124,7 +126,7 @@ internal static partial class Cli
         {
             if (stamp.Roster!="") job["roster_pin"]=stamp.Roster;
             job["plan_submission"]=SubmissionMark(planId);
-            if (!AllowMcp || !ReferenceEquals(Reviews.Take(planId),stamp)) return ExpiredPlan();
+            if ((window==Reviews && !AllowMcp) || !ReferenceEquals(window.Take(planId),stamp)) return ExpiredPlan();
         }
         else if (p.ContainsKey("expected_accounts"))
             job["roster_pin"] = RosterPin(p["expected_accounts"], Str(gui, "client"));

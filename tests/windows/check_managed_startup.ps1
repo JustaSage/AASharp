@@ -216,6 +216,20 @@ function Assert-FixturePreview([int] $ProcessId) {
             $preview.start_request.PSObject.Properties.Name -contains 'allow') {
             throw 'The hosted preview did not preserve the selected scope and inventory policy.'
         }
+        $confirm=Find-FixtureControl $ProcessId ConfirmProtected
+        $start=Find-FixtureControl $ProcessId StartProtected
+        if ($start.Current.IsEnabled -or $confirm.GetCurrentPattern($toggle).Current.ToggleState -ne 'Off') {
+            throw 'Protected run was not gated by a separate confirmation.'
+        }
+        # Only toggle confirmation. Never invoke the run control on a real MAA.
+        foreach ($expected in $true,$false) {
+            $confirm.GetCurrentPattern($toggle).Toggle()
+            $deadline=[DateTime]::UtcNow.AddSeconds(4)
+            while ($start.Current.IsEnabled -ne $expected -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+            if ($start.Current.IsEnabled -ne $expected) { throw 'The protected action did not follow its confirmation.' }
+        }
+        if (Test-Path -LiteralPath (Join-Path $TestDir 'workflow.json')) { throw 'Confirmation alone submitted a job.' }
+        'Protected action confirmed and cancelled without starting MAA tasks.'
     } elseif ($preview.PSObject.Properties.Name -contains 'start_request') {
         throw 'A blocked preview must not produce a submission.'
     }

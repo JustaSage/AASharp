@@ -61,6 +61,8 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 
 开发版 preview.10 可从「AA# → 运行预览」或 `aa# plan --profiles` 检查所有官方配置。加上 `--protect` 比较保护仓库后的任务变化。助手用 `maa_plan` 获取同一份[逐项预览](maa-arknights-assistant/references/tasks.md#运行预览)。预览不扫描账号、不保存设置，也不会启动任务。在「MAA 定时执行」点[未来 24 小时](maa-arknights-assistant/references/manual/06-schedule.md#未来-24-小时)，可核对各时段的队列、消耗和配置冲突。
 
+想直接跑一轮又不想改长期设置，可以在「AA# → 运行预览」选择当前账号或全部已登录账号，勾选[保护仓库](maa-arknights-assistant/references/tasks.md#保护仓库)。核对范围、任务和理智消耗后，从预览下方确认运行。**MAA 主页与定时任务仍用原设置。**
+
 开发版助手[按确认过的计划启动](maa-arknights-assistant/references/tasks.md#按确认过的计划启动)。例如预览写着最多 1 次，开始前有人改成了 30 次，AA# 会停下来请你重新确认。助手重复发送同一份请求也不会再排一次队。
 
 ## 任务进度与停止

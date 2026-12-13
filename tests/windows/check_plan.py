@@ -21,7 +21,7 @@ class PlanBox(Mailbox):
 
     def snapshot(self, name):
         gui = super().snapshot(name)
-        wake, award, fight = (r["settings"] for r in gui["tasks"])
+        wake, award, fight = (r["settings"] for r in gui["tasks"][:3])
         fight.update(Series=2, StoneCount=3, MedicineCount=1)
         if self.mode in ("review-one", "review-thirty"):
             gui["tasks"][2]["enabled"] = True
@@ -44,7 +44,7 @@ class PlanBox(Mailbox):
                 award["FreeGacha"] = True
         if self.mode == "busy":
             gui["idle"] = False
-        if self.mode in ("depot", "depot-off", "old", "protected", "only-depot", "expiring"):
+        if self.mode in ("depot", "depot-off", "old", "protect", "protected", "only-depot", "expiring"):
             settings = dict(IsEnable=True, UseStone=True, UseMedicine=True, UseExpiringMedicine=False,
                             PlanList=[dict(UseStone=True, StoneCount=3, UseMedicine=True, MedicineCount=2)])
             if self.mode == "old":
@@ -382,6 +382,72 @@ class PlanBox(Mailbox):
                 host.stdin.flush()
                 host.wait(timeout=8)
 
+    def protected_page(self):
+        self.requests.clear()
+        self.mode,self.profile="review-one","默认"
+        old=(self.root/"workflow.json").read_bytes()
+        with subprocess.Popen([self.exe,"--test-protected-page"],cwd=self.root,encoding="utf-8",
+                              stdin=subprocess.PIPE,stdout=subprocess.PIPE) as host:
+            try:
+                def page(op,args):
+                    host.stdin.write(json.dumps(dict(op=op,input=args))+"\n")
+                    host.stdin.flush()
+                    line=host.stdout.readline()
+                    if self.error: raise self.error
+                    assert line,("No fixture response",op,host.poll())
+                    return json.loads(line)
+
+                def complete(selected):
+                    queued=page("submit",selected)
+                    assert queued["state"]=="queued",queued
+                    for _ in range(350):
+                        if self.error: raise self.error
+                        job=json.loads((self.root/"workflow.json").read_bytes())
+                        if job["state"] in ("failed","completed","needs_attention"): break
+                        time.sleep(.1)
+                    assert job["state"]=="completed" and queued["id"]==job["id"],job
+                    assert page("submit",selected)["code"]=="PLAN_SUBMITTED"
+                    return [r for r in self.requests if r["action"]=="start"]
+
+                for request in (dict(scope="current"),dict(scope="profiles",preserve_inventory=True),
+                                dict(ROTATE,preserve_inventory=True)):
+                    assert page("preview",request)["selection"] is None
+                current=dict(scope="current",preserve_inventory=True)
+                self.mode="busy"
+                assert page("preview",current)["selection"] is None
+                self.mode="review-one"
+                selected=page("preview",current)["selection"]
+                assert selected==dict(current,plan_id=selected["plan_id"])
+                assert page("wrong_channel",selected)["code"]=="PLAN_EXPIRED"
+                self.mode="review-thirty"
+                assert page("submit",selected)["code"]=="PLAN_CHANGED"
+                assert not self.requests and old==(self.root/"workflow.json").read_bytes()
+                self.mode="review-one"
+                selected=page("preview",current)["selection"]
+                assert not page("submit",dict(selected,allow=["stone"]))["ok"]
+                assert not page("submit",selected)["ok"]
+                assert not self.requests
+                daily,=complete(page("preview",current)["selection"])
+                assert daily["mode"]=="daily" and daily["queue"][-1]["settings"]["TimesLimit"]==1
+                assert daily["overrides"]["Fight.UseStone"] is False
+                self.requests.clear()
+                self.mode="protect"
+                both=dict(scope="all",preserve_inventory=True)
+                selected=page("preview",both)["selection"]
+                assert selected==dict(both,plan_id=selected["plan_id"]) and not self.requests
+                actions=complete(selected)
+                assert [r["mode"] for r in actions]==["switch","remaining"]*2
+                assert [r["action"] for r in self.requests].count("sync")==1
+                for run in actions[1::2]:
+                    assert {t["type"] for t in run["queue"]}=={"Fight","Recruit","Mall","Award"}
+                    assert all(run["overrides"][k] is False for k in (
+                        "Fight.UseMedicine","Fight.UseExpiringMedicine","Fight.UseStone","Award.FreeGacha",
+                        "Mall.Shopping","Recruit.UseExpedited","Recruit.Level3Choose"))
+                print("Local protected confirmation rejected stale and cross-client requests and ran each mock queue once.")
+            finally:
+                host.stdin.close()
+                host.wait(timeout=10)
+
 
 def check(dotnet):
     project = Path(__file__).resolve().parent / "cli-flow" / "AAFlowFixture.csproj"
@@ -401,6 +467,7 @@ def check(dotnet):
             box.protected_cases()
             box.remaining_cases()
             box.reviewed_runs()
+            box.protected_page()
             assert not box.error
         finally:
             box.quit.set()

@@ -7,8 +7,9 @@ internal static partial class Cli
     static string pageMessage="";
     static string previewRun="";
     static RemainingReview? reviewedTail;
+    static Obj? reviewedProtected;
     static int previewGeneration;
-    static bool startingTail;
+    static bool startingReviewed;
     static bool inspecting;
 
     static async Task UpdatePage()
@@ -22,7 +23,7 @@ internal static partial class Cli
                     WatchResources();
                     BindAnnouncements();
                     bool shown=Property(hostPage!,"IsVisible") is true;
-                    if (!shown && reviewedTail!=null) PageUnloaded(hostPage!,EventArgs.Empty);
+                    if (!shown && (reviewedTail!=null || reviewedProtected!=null)) PageUnloaded(hostPage!,EventArgs.Empty);
                     return shown;
                 });
                 if (visible)
@@ -90,8 +91,14 @@ internal static partial class Cli
         previewRun=Flag(report,"can_preview_remaining") && !nativeBusy ? Str(job,"id") : "";
         if (reviewedTail!=null && (reviewedTail.Source!=previewRun || SettingUp || inspecting))
         {
-            ClearRemaining();
+            ClearPreviewActions();
             SetElement("PreviewTime","Text","现场已变化，请重新预览。");
+        }
+        if (reviewedProtected!=null && (active || nativeBusy || SettingUp || inspecting ||
+            PageReviews.Read(Str(reviewedProtected,"plan_id"))?.LastRun!=Str(job,"id")))
+        {
+            ClearPreviewActions();
+            SetElement("PreviewTime","Text","预览已过期或当前任务已变化，请重新预览。");
         }
         SetVisibility(Element("PreviewRemaining"),previewRun!="");
         RenderTimers();
@@ -114,10 +121,15 @@ internal static partial class Cli
         if (visibility.ToString()!=desired) SetProperty(element,"Visibility",Enum.Parse(visibility.GetType(),desired));
     }
 
-    static void ClearRemaining()
+    static void ClearPreviewActions()
     {
         reviewedTail?.Cancel();
         reviewedTail=null;
+        if (reviewedProtected!=null) PageReviews.Take(Str(reviewedProtected,"plan_id"));
+        reviewedProtected=null;
+        SetElement("ConfirmProtected","IsChecked",false);
+        SetElement("StartProtected","IsEnabled",false);
+        SetVisibility(Element("ProtectedActions"),false);
         SetElement("ConfirmRemaining","IsChecked",false);
         SetElement("StartRemaining","IsEnabled",false);
         SetVisibility(Element("RemainingActions"),false);
@@ -129,13 +141,50 @@ internal static partial class Cli
     {
         if (!ReferenceEquals(sender,hostPage)) return;
         previewGeneration++;
-        ClearRemaining();
+        ClearPreviewActions();
         SetVisibility(Element("PreviewBody"),false);
     }
 
     static void ConfirmRemainingChanged(object sender) =>
         SetElement("StartRemaining","IsEnabled",reviewedTail?.Source==previewRun &&
-            Property(sender,"IsChecked") is true && !startingTail && !SettingUp && !inspecting);
+            Property(sender,"IsChecked") is true && !startingReviewed && !SettingUp && !inspecting);
+
+    static void BindPreviewChoices()
+    {
+        void Bind(string name,string kind,EventHandler handler)
+        {
+            var control=Element(name);
+            var change=control.GetType().GetEvent(kind)!;
+            change.AddEventHandler(control,Delegate.CreateDelegate(change.EventHandlerType!,handler.Method));
+        }
+        Bind("PreviewScope","SelectionChanged",PreviewChoiceChanged);
+        foreach (var kind in new[]{"Checked","Unchecked"})
+        {
+            Bind("PreviewProtected",kind,PreviewChoiceChanged);
+            Bind("ConfirmProtected",kind,ConfirmProtectedChanged);
+        }
+    }
+
+    static void PreviewChoiceChanged(object? sender,EventArgs _)
+    {
+        if (startingReviewed || reviewedTail!=null) return;
+        previewGeneration++;
+        ClearPreviewActions();
+        SetVisibility(Element("PreviewBody"),false);
+        SetElement("PreviewResult","Text","");
+    }
+
+    static string SelectedScope() => Property(Element("PreviewScope"),"SelectedIndex") switch {
+        0=>"current", 1=>"all", 2=>"profiles", _=>""
+    };
+
+    static bool CanStartProtected() => reviewedProtected!=null && !startingReviewed && !SettingUp && !inspecting &&
+        Property(Element("ConfirmProtected"),"IsChecked") is true &&
+        Property(Element("PreviewProtected"),"IsChecked") is true &&
+        SelectedScope()==Str(reviewedProtected,"scope") && PageReviews.Read(Str(reviewedProtected,"plan_id"))!=null;
+
+    static void ConfirmProtectedChanged(object? sender,EventArgs _) =>
+        SetElement("StartProtected","IsEnabled",CanStartProtected());
 
     static void EnablePreview(bool enabled)
     {
@@ -143,23 +192,26 @@ internal static partial class Cli
             SetElement(control,"IsEnabled",enabled);
     }
 
-    static async Task StartReviewedTail()
+    static async Task StartReviewed(bool protect)
     {
-        if (startingTail || reviewedTail==null) return;
-        var selected=reviewedTail.Take(previewRun,Property(Element("ConfirmRemaining"),"IsChecked") is true);
-        ClearRemaining();
+        if (startingReviewed || (protect ? reviewedProtected==null : reviewedTail==null)) return;
+        var selected=protect ? (CanStartProtected() ? reviewedProtected : null) :
+            reviewedTail!.Take(previewRun,Property(Element("ConfirmRemaining"),"IsChecked") is true);
+        if (protect && selected!=null) reviewedProtected=null;
+        ClearPreviewActions();
         if (selected==null || SettingUp || inspecting || Gui.HasNativeTask || Property(hostPage!,"IsVisible") is not true)
         {
-            SetElement("PreviewTime","Text","当前无法继续，请重新预览。");
+            if (protect && selected!=null) PageReviews.Take(Str(selected,"plan_id"));
+            SetElement("PreviewTime","Text","当前无法开始，请重新预览。");
             return;
         }
-        startingTail=true;
+        startingReviewed=true;
         EnablePreview(false);
         try
         {
-            SetElement("PreviewTime","Text","正在复核配置和上次回执…");
+            SetElement("PreviewTime","Text",protect?"正在复核本次保护设置和任务…":"正在复核配置和上次回执…");
             // Always enter the same locked, single-submission path as MCP.
-            var result=await Task.Run(()=>Invoke("start",selected));
+            var result=await Task.Run(()=>protect ? SubmitProtected(selected) : Invoke("start",selected));
             if (Flag(result,"ok"))
             {
                 SetVisibility(Element("PreviewBody"),false);
@@ -167,21 +219,21 @@ internal static partial class Cli
             }
             else
             {
-                string message=Str(result,"message",Str(result,"error","未确认提交结果，请先核对当前任务。"));
+                string message=Str(result,"code")=="PLAN_EXPIRED" ? "预览已失效，请先核对当前任务。" :
+                    Str(result,"message",Str(result,"error","未确认提交结果，请先核对当前任务。"));
                 SetElement("PreviewTime","Text",message);
             }
         }
-        finally { startingTail=false; EnablePreview(true); }
+        finally { startingReviewed=false; EnablePreview(true); }
     }
 
     static async Task ShowPlanPreview(string? remainingFrom=null)
     {
-        if (startingTail) return;
+        if (startingReviewed) return;
         int generation=++previewGeneration;
-        ClearRemaining();
-        var scope=Property(Element("PreviewScope"),"SelectedIndex") switch {
-            0=>"current", 1=>"all", 2=>"profiles", _=>throw new InvalidOperationException("未选择预览范围")
-        };
+        ClearPreviewActions();
+        var scope=SelectedScope();
+        Require(scope!="","未选择预览范围");
         var request=new Obj { ["scope"]=scope };
         if (Property(Element("PreviewProtected"),"IsChecked") is true) request["preserve_inventory"]=true;
         if (remainingFrom!=null) request=new Obj { ["remaining_from"]=remainingFrom };
@@ -192,12 +244,30 @@ internal static partial class Cli
             SetElement("PreviewTime","Text","正在读取 MAA 队列…");
             SetElement("PreviewResult","Text","");
             // The bridge needs a free dispatcher to read the current snapshots.
-            var result=await Task.Run(()=>Invoke("plan",request));
-            if (generation!=previewGeneration) return;
+            bool local=remainingFrom==null && scope!="profiles" && Flag(request,"preserve_inventory");
+            var result=await Task.Run(()=>{
+                try { return local ? PreviewOnHost(request,PageReviews) : Invoke("plan",request); }
+                catch (Exception ex) { return Failure(ex); }
+            });
+            if (generation!=previewGeneration)
+            {
+                if (local) PageReviews.Take(Str(result["start_request"],"plan_id"));
+                return;
+            }
             string text=result["review"] is Obj ? ReviewText(result,true) :
                 Str(result,"message",Str(result,"error","本次无法读取任务，请在 MAA 中检查配置。"));
             SetElement("PreviewResult","Text",text);
             SetElement("PreviewTime","Text",DateTime.Now.ToString("HH:mm:ss")+"  ·  更改选项或任务后请重新预览");
+            if (local && !SettingUp && !inspecting && !Gui.HasNativeTask &&
+                Property(hostPage!,"IsVisible") is true && ProtectedSelection(result) is {} choice)
+            {
+                reviewedProtected=choice;
+                SetElement("ProtectedNote","Text",scope=="all"
+                    ? "将核对并同步全部已登录账号，逐号执行。每个账号都可能消耗现有理智。"
+                    : "仅在当前游戏账号上执行，可能消耗现有理智。本次保护设置不会写入 MAA。");
+                SetElement("StartProtected","Content",scope=="all"?"运行全部已登录账号":"运行当前账号");
+                SetVisibility(Element("ProtectedActions"),true);
+            }
             if (remainingFrom!=null && result["review"] is Obj review)
             {
                 SetVisibility(Element("PreviewOptions"),false);
@@ -264,14 +334,17 @@ internal static partial class Cli
                     ConfirmRemainingChanged(sender);
                     break;
                 case "StartRemaining":
-                    await StartReviewedTail();
+                    await StartReviewed(false);
+                    break;
+                case "StartProtected":
+                    await StartReviewed(true);
                     break;
                 case "TimerDetails":
                     await ToggleTimerDetails();
                     break;
                 case "DismissPreview":
                     previewGeneration++;
-                    ClearRemaining();
+                    ClearPreviewActions();
                     SetVisibility(Element("PreviewBody"),false);
                     SetElement("PreviewResult","Text","");
                     break;

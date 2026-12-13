@@ -57,7 +57,7 @@ internal static partial class Cli
         return (next,null);
     }
 
-    static Obj PreviewRemaining(Obj gui,Obj input,string? before)
+    static Obj PreviewRemaining(Obj gui,Obj input,ReviewContext? before)
     {
         var (request,error)=RemainingProfiles(gui,input,true,out var configs);
         if (error!=null) return error;

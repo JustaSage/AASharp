@@ -44,6 +44,16 @@ foreach ($name in $details) { (Get-PageControl $name).Visibility='Visible' }
 (Get-PageControl PreviewResult).Text = "仅预览 · 1 份配置`n保护仓库已开启。`n夜班 B · 唤醒、领奖"
 (Get-PageControl TimerResult).Text = "未来 24 小时`n23:55 · 夜班 B`n00:05 · 默认"
 foreach ($width in 720,872,1152) { Assert-Layout $width ($normal + $details) }
+if ((Get-PageControl ProtectedActions).Visibility -ne 'Collapsed' -or
+    (Get-PageControl ConfirmProtected).IsChecked -or (Get-PageControl StartProtected).IsEnabled -or
+    (Get-PageControl StartProtected).IsDefault) { throw 'Unexpected protected action at rest.' }
+(Get-PageControl ProtectedActions).Visibility = 'Visible'
+(Get-PageControl ProtectedNote).Text = '将核对并同步全部已登录账号，逐号执行。每个账号都可能消耗现有理智。'
+(Get-PageControl StartProtected).Content = '运行全部已登录账号'
+foreach ($width in 720,872,1152) {
+    Assert-Layout $width ($normal + @('PreviewResult','ProtectedNote','ConfirmProtected','StartProtected'))
+}
+(Get-PageControl ProtectedActions).Visibility = 'Collapsed'
 if ((Get-PageControl RemainingActions).Visibility -ne 'Collapsed' -or
     (Get-PageControl ConfirmRemaining).IsChecked -or (Get-PageControl StartRemaining).IsEnabled -or
     (Get-PageControl StartRemaining).IsDefault) { throw 'Start must be disabled without an explicit confirmation.' }
@@ -94,6 +104,32 @@ if ($FixtureBridge) {
         if ($button.IsEnabled -or $confirm.IsChecked -or (Get-PageControl PreviewBody).Visibility -ne 'Collapsed' -or
             (Get-PageControl PreviewOptions).Visibility -ne 'Visible' -or $null -ne $pending.Take('test',$true)) {
             throw 'A reviewed action survived navigation.'
+        }
+        $cli.GetMethod('BindPreviewChoices',$flags).Invoke($null,@())
+        $cache = $cli.GetField('PageReviews',$flags).GetValue($null)
+        $stampType = $cli.GetNestedType('ReviewedPlan',[Reflection.BindingFlags]::NonPublic)
+        $stamp = [Activator]::CreateInstance($stampType,[object[]]@('','choice','snapshot','',0))
+        $scope = Get-PageControl PreviewScope
+        $protect = Get-PageControl PreviewProtected
+        $confirm = Get-PageControl ConfirmProtected
+        $button = Get-PageControl StartProtected
+        foreach ($change in 'scope','protection','leave') {
+            $scope.SelectedIndex = 0
+            $protect.IsChecked = $true
+            $ticket = $cache.Add($stamp)
+            $request = [Text.Json.Nodes.JsonNode]::Parse('{"scope":"current","preserve_inventory":true,"plan_id":"' + $ticket + '"}')
+            $cli.GetField('reviewedProtected',$flags).SetValue($null,$request)
+            (Get-PageControl PreviewBody).Visibility='Visible'
+            (Get-PageControl ProtectedActions).Visibility='Visible'
+            foreach ($choice in $true,$false,$true) {
+                $confirm.IsChecked = $choice
+                if ($button.IsEnabled -ne $choice) { throw 'Protected confirmation and button disagree.' }
+            }
+            if ($change -eq 'scope') { $scope.SelectedIndex = 1 }
+            if ($change -eq 'protection') { $protect.IsChecked = $false }
+            if ($change -eq 'leave') { $view.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.FrameworkElement]::UnloadedEvent)) }
+            if ($button.IsEnabled -or $confirm.IsChecked -or $cache.Read($ticket) -or
+                (Get-PageControl PreviewBody).Visibility -ne 'Collapsed') { throw "Stale confirmation after $change." }
         }
         if ($isolated.GetFileSystemInfos().Count) { throw 'Layout test should not write state.' }
         'Confirmation followed the checkbox. Unloading the page invalidated the review. No tasks submitted.'

@@ -48,7 +48,7 @@
               <ComboBoxItem Content="所有官方配置"/>
             </ComboBox>
             <CheckBox x:Name="PreviewProtected" Content="保护仓库" Margin="16,0,16,0" VerticalAlignment="Center"
-                      ToolTip="仅预览本轮保护效果，仍可消耗现有理智。不会更改配置。"/>
+                      ToolTip="仅本次生效。预览后可确认运行当前账号或全部已登录账号，仍可能消耗现有理智。"/>
             <Button x:Name="Preview" Content="查看预览" MinWidth="104" Height="32"/>
           </WrapPanel>
           <StackPanel Margin="0,0,12,0">
@@ -64,6 +64,16 @@
               <TextBlock x:Name="PreviewTime" FontSize="12" Opacity=".74" VerticalAlignment="Center" TextWrapping="Wrap"/>
             </DockPanel>
             <TextBlock x:Name="PreviewResult" Margin="0,6,0,0" TextWrapping="Wrap" LineHeight="23"/>
+            <StackPanel x:Name="ProtectedActions" Visibility="Collapsed" Margin="0,10,0,0">
+              <Border Height="1" Background="#348096AD" Margin="0,0,0,10"/>
+              <TextBlock x:Name="ProtectedNote" TextWrapping="Wrap"/>
+              <WrapPanel Margin="0,8,0,0">
+                <CheckBox x:Name="ConfirmProtected" VerticalAlignment="Center" Margin="0,0,16,0"
+                          Content="我已核对账号范围、任务和消耗" IsChecked="False"/>
+                <Button x:Name="StartProtected" MinWidth="152" Height="32" IsEnabled="False"
+                        Content="按预览运行" IsDefault="False"/>
+              </WrapPanel>
+            </StackPanel>
             <StackPanel x:Name="RemainingActions" Visibility="Collapsed" Margin="0,10,0,0">
               <Border Height="1" Background="#348096AD" Margin="0,0,0,10"/>
               <TextBlock Text="将按上方顺序切换账号并执行任务，可能消耗现有理智。" TextWrapping="Wrap"/>

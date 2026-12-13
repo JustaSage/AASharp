@@ -73,7 +73,7 @@ python -B tests/windows/check_hosted_flow.py (Get-Command dotnet).Source
 
 `check_bootstrap_eof.py` 让短时 PowerShell 客户端先退出，分别检查输出流关闭和延迟命令的完成情况。测试只使用本地模拟程序。在 PowerShell 7 上分别验证默认路径和旧运行时的兼容路径，Windows PowerShell 5.1 仍需单独验收。
 
-`check_host_page.ps1` 可独立检查 WPF 控件在不同宽度下的布局。给它加上 `-FixtureBridge <测试版 MaaGuiBridge.dll>` 会校验勾选、取消和离开页面时撤销确认。用 `-p:AASharpFixture=true` 和单独的 `--artifacts-path` 构建该测试版，详见 [Windows 测试流程](tests/check.yml.example)。它不需要网络，也不启动 MAA。
+`check_host_page.ps1` 可独立检查 WPF 控件在不同宽度下的布局。给它加上 `-FixtureBridge <测试版 MaaGuiBridge.dll>` 会校验勾选、取消、变更范围和离开页面时撤销确认。`check_plan.py` 用模拟账号检查受保护的页面请求与 MCP 预览分离、过期提交拒绝、双号各执行一次。真实 MAA 只测试按钮状态，绝不点击运行。用 `-p:AASharpFixture=true` 和单独的 `--artifacts-path` 构建该测试版，详见 [Windows 测试流程](tests/check.yml.example)。它不需要网络，也不启动 MAA。
 
 在可交互的 Windows 桌面，用 PowerShell 7 运行 `./tests/windows/check_managed_startup.ps1 -FixtureExe <测试版路径> -MaaZip <官方完整包路径>`，验证直接启动、唤醒参数、公告隐藏与恢复、运行预览及定时明细。测试使用一条 MCP 连接跨宿主重启查询，需要联网读取 MAA 公告。它使用新的临时安装目录，结束后显示目录位置，便于查看日志。
 

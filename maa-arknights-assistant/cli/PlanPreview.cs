@@ -4,7 +4,7 @@ namespace AASharp;
 internal static partial class Cli
 {
     // Display-only data stays outside the canonical plan hash and job file.
-    static Obj PreviewPlan(Obj gui,Obj input,string? before=null)
+    static Obj PreviewPlan(Obj gui,Obj input,ReviewContext? before=null)
     {
         if (input.ContainsKey("remaining_from")) return PreviewRemaining(gui,input,before);
         if (Str(input,"scope")=="profiles")

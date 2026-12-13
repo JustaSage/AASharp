@@ -3,6 +3,30 @@ namespace AASharp;
 
 internal static partial class Cli
 {
+    internal static int TestProtectedPage()
+    {
+        DesktopOwner=true;
+        AllowMcp=false;
+        while (Console.ReadLine() is string line)
+        {
+            var message=JsonNode.Parse(line)!.AsObject();
+            var input=message["input"]!.AsObject();
+            Obj result;
+            switch (Str(message,"op"))
+            {
+                case "preview":
+                    var plan=PreviewOnHost(input,PageReviews);
+                    result=new Obj { ["selection"]=ProtectedSelection(plan) };
+                    break;
+                case "submit": result=SubmitProtected(input); break;
+                case "wrong_channel": result=Submit(input); break;
+                default: return 2;
+            }
+            Console.WriteLine(Json(result));
+        }
+        return 0;
+    }
+
     internal static int TestDesktop()
     {
         using var lifetime = new CancellationTokenSource();
@@ -30,6 +54,7 @@ internal static class Fixture
         var root = Environment.GetEnvironmentVariable("MAA_BRIDGE_DIR");
         if (string.IsNullOrEmpty(root) || !File.Exists(Path.Combine(root, "fixture-only"))) return 2;
         if (args is ["--test-desktop"]) return Cli.TestDesktop();
+        if (args is ["--test-protected-page"]) return Cli.TestProtectedPage();
         if (args is ["--test-host"]) return Cli.TestHost();
         if (args is ["--test-emulators"]) return Cli.EmulatorCases();
         if (args is ["--test-schedule"]) return Cli.ScheduleCases();
