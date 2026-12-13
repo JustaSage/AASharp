@@ -9,9 +9,10 @@ internal static partial class Cli
 {
     enum MaaStep { Connecting, Downloading, Copying, Verifying, Extracting, Installing, Saved }
 
-    sealed record MaaProgress(MaaStep Step,long Bytes,long Total,long Reused,bool Cached)
+    sealed record MaaProgress(MaaStep Step,long Bytes,long Total,long Reused,bool Cached,int Files=0,int FileCount=0)
     {
         public int Percent=>(int)(100*Bytes/Total);
+        public int StagePercent=>FileCount>0 ? (int)(100L*Files/FileCount) : Percent;
         public bool CanPause=>Cached && Step is MaaStep.Connecting or MaaStep.Downloading;
         public static string Size(long bytes)=>bytes<1024 ? $"{bytes} B" : bytes<1024*1024
             ? FormattableString.Invariant($"{bytes/1024.0:0.#} KiB")
@@ -24,24 +25,37 @@ internal static partial class Cli
             MaaStep.Copying=>zh ? "正在读取并核对本地 MAA 安装包" : "Checking the local MAA package",
             MaaStep.Verifying=>zh ? "正在校验 MAA 安装包" : "Verifying the MAA package",
             MaaStep.Extracting=>zh ? "正在解压 MAA" : "Extracting MAA",
+            MaaStep.Installing when FileCount>0=>zh ? "正在核对 MAA 文件" : "Checking extracted MAA files",
             MaaStep.Installing=>zh ? "正在完成安装" : "Finishing setup",
             _=>zh ? "MAA 下载已保存" : "MAA download saved"
         };
 
-        public string Detail(bool zh)=>Amount+(Reused==0 || Step==MaaStep.Saved ? "" :
+        public string Detail(bool zh)=>FileCount>0 ? $"{Files} / {FileCount} "+(zh ? "个文件" : "files") :
+            Amount+(Reused==0 || Step==MaaStep.Saved ? "" :
             zh ? $"，沿用已下载的 {Size(Reused)}" : $" · {Size(Reused)} reused");
 
         public string Summary(bool zh)
         {
             string title=Heading(zh);
+            if (FileCount>0) return $"{title} · {StagePercent}% · {Detail(zh)}";
             if (Step is MaaStep.Extracting or MaaStep.Installing or MaaStep.Verifying) return title;
             return $"{title} · {Percent}% · {Detail(zh)}";
         }
 
-        public Obj Payload()=>new() {
-            ["phase"]=Step.ToString().ToLowerInvariant(),["bytes"]=Bytes,["total_bytes"]=Total,
-            ["percent"]=Percent,["reused_bytes"]=Reused,["can_resume"]=Step==MaaStep.Saved
-        };
+        public Obj Payload()
+        {
+            var data=new Obj {
+                ["phase"]=Step.ToString().ToLowerInvariant(),["bytes"]=Bytes,["total_bytes"]=Total,
+                ["percent"]=Percent,["reused_bytes"]=Reused,["can_resume"]=Step==MaaStep.Saved
+            };
+            if (FileCount>0)
+            {
+                data["files_done"]=Files;
+                data["total_files"]=FileCount;
+                data["file_percent"]=StagePercent;
+            }
+            return data;
+        }
 
         public static MaaProgress? Saved(string dest)
         {
@@ -61,14 +75,15 @@ internal static partial class Cli
     // Nothing in this channel authorizes a write, resume, launch or ready state.
     sealed class MaaTransferView : IDisposable
     {
-        const int Length=64;
+        const int PayloadSize=40;
+        const int Length=PayloadSize+32;
         readonly MemoryMappedFile map;
         readonly MemoryMappedViewAccessor view;
         readonly byte[] frame=new byte[Length];
         long next;
         MaaStep? last;
 
-        static string Name(string root)=>@"Local\AASharp.MAA.1."+Convert.ToHexString(SHA256.HashData(
+        static string Name(string root)=>@"Local\AASharp.MAA.2."+Convert.ToHexString(SHA256.HashData(
             Encoding.UTF8.GetBytes(Path.GetFullPath(root).ToUpperInvariant()+"|"+MaaAsset(WindowsArch).Hash)));
 
         public static MaaTransferView? Start(string root)
@@ -89,7 +104,8 @@ internal static partial class Cli
         public void Publish(MaaProgress item)
         {
             long now=Environment.TickCount64;
-            if (item.Step==last && now<next && item.Bytes!=item.Total) return;
+            bool end=item.FileCount>0 ? item.Files==item.FileCount : item.Bytes==item.Total;
+            if (item.Step==last && now<next && !end) return;
             next=now+200;
             last=item.Step;
             BinaryPrimitives.WriteInt32LittleEndian(frame,(int)item.Step);
@@ -97,9 +113,11 @@ internal static partial class Cli
             BinaryPrimitives.WriteInt64LittleEndian(frame.AsSpan(8),item.Bytes);
             BinaryPrimitives.WriteInt64LittleEndian(frame.AsSpan(16),item.Total);
             BinaryPrimitives.WriteInt64LittleEndian(frame.AsSpan(24),item.Reused);
+            BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(32),item.Files);
+            BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(36),item.FileCount);
             // A racing reader can discard a torn frame. This checksum is not
             // an authentication mechanism and conveys no installation result.
-            SHA256.HashData(frame.AsSpan(0,32),frame.AsSpan(32));
+            SHA256.HashData(frame.AsSpan(0,PayloadSize),frame.AsSpan(PayloadSize));
             view.WriteArray(0,frame,0,Length);
         }
 
@@ -115,18 +133,21 @@ internal static partial class Cli
                 for (int attempt=0;attempt<3;attempt++)
                 {
                     if (view.ReadArray(0,frame,0,Length)!=Length ||
-                        !SHA256.HashData(frame.AsSpan(0,32)).AsSpan().SequenceEqual(frame.AsSpan(32))) continue;
+                        !SHA256.HashData(frame.AsSpan(0,PayloadSize)).AsSpan().SequenceEqual(frame.AsSpan(PayloadSize))) continue;
                     var step=(MaaStep)BinaryPrimitives.ReadInt32LittleEndian(frame);
                     int cache=BinaryPrimitives.ReadInt32LittleEndian(frame.AsSpan(4));
                     long bytes=BinaryPrimitives.ReadInt64LittleEndian(frame.AsSpan(8));
                     long total=BinaryPrimitives.ReadInt64LittleEndian(frame.AsSpan(16));
                     long reused=BinaryPrimitives.ReadInt64LittleEndian(frame.AsSpan(24));
+                    int files=BinaryPrimitives.ReadInt32LittleEndian(frame.AsSpan(32));
+                    int count=BinaryPrimitives.ReadInt32LittleEndian(frame.AsSpan(36));
                     if (cache is not (0 or 1) || total!=MaaAsset(WindowsArch).Size ||
                         bytes<0 || bytes>total || reused<0 || reused>bytes || (cache==0 && reused!=0) ||
+                        files<0 || files>count || (count>0 && step is not (MaaStep.Extracting or MaaStep.Installing)) ||
                         !Enum.IsDefined(step) || step==MaaStep.Saved || (step==MaaStep.Copying && cache!=0) ||
                         (step is MaaStep.Verifying or MaaStep.Extracting or MaaStep.Installing && bytes!=total))
                         return null;
-                    return new(step,bytes,total,reused,cache!=0);
+                    return new(step,bytes,total,reused,cache!=0,files,count);
                 }
             }
             catch (IOException) { /* The installer may already have exited. */ }

@@ -204,8 +204,11 @@ internal static partial class Cli
             var denied=DesktopReadiness(PermissionDenied("status"));
             Require(Str(denied["readiness"],"code")=="PERMISSION_DENIED" && denied["readiness"]!["transfer"]==null,
                 "transfer hid denial");
-            progress.Publish(new(MaaStep.Extracting,asset.Size,asset.Size,0,false));
+            var extracting=new MaaProgress(MaaStep.Extracting,asset.Size,asset.Size,0,false,765,1000);
+            progress.Publish(extracting);
+            Expect(extracting,BootstrapStatus(Offline()));
             Require(Str(BootstrapStatus(Offline())["transfer"],"phase")=="extracting","local archive state");
+            Require(Int(extracting.Payload(),"file_percent")==76 && extracting.Percent==100,"file and package progress");
             using var copy=MaaCache.Acquire(root,asset);
             Require(copy!=null,"temporary cache");
             copy.Write(new byte[65536]);

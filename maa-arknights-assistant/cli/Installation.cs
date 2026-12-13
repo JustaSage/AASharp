@@ -151,7 +151,8 @@ internal static partial class Cli
                 "4a4ad28e682169f46473d745894d3b2e03c8a750a604610c7dc3ee704166adc0" or // a9db74e
                 "511f0980e4357f30dd90b5cc88a2f066ab70ad02371eabb38ba6092cb44f5056" or // d201f1d
                 "7bf5801a0c1dd32282d2d65fea61e8c8d1ccb679f8166c59148a69939e78c8c7" or
-                "609c49dd7bef6d5fa93c24ef167c41d520db2bbf659521a6a0fb655963608787" => "official_previous", // through e48794a
+                "609c49dd7bef6d5fa93c24ef167c41d520db2bbf659521a6a0fb655963608787" or // through e48794a
+                "a64bb84ea18fac6463afd84d992b4de53d9e4c1b57ccbdca5e1cfa89d2ca3d08" => "official_previous", // through 5598c87
                 _ => "conflict"
             };
         }

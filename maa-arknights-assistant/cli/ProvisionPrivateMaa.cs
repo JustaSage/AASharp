@@ -15,7 +15,7 @@ internal static partial class Cli
 
     // Run only on freshly extracted files from the exact length- and SHA-pinned ZIP.
     // Inventory names come from the archive, never from a scan of the user's directory.
-    static void RecordPrivateMaa(string folder,string destination,IEnumerable<string> names)
+    static void RecordPrivateMaa(string folder,string destination,IEnumerable<string> names,Action<int>? checkedFile=null)
     {
         Require(IsRegularLocal(folder) && IsRegularLocal(destination) && CompleteMaa(folder),"MAA 暂存目录不完整");
         var files=new Obj();
@@ -24,6 +24,7 @@ internal static partial class Cli
             string path=Path.Combine(folder,name);
             Require(SafePrivateName(name) && IsRegularLocal(path),"MAA 清单包含无效路径");
             files.Add(name,BinaryHash(path));
+            checkedFile?.Invoke(files.Count);
         }
         Require(RequiredMaaFiles.All(files.ContainsKey),"MAA 清单不完整");
         var core=new Obj();

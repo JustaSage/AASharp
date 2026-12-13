@@ -84,15 +84,25 @@ internal static partial class Cli
         Reject<InvalidDataException>(()=>CopyVerified(new MemoryStream(bytes),Stream.Null,bytes.Length,"bad"));
         using var source=new MemoryStream();
         using(var zip = new ZipArchive(source,ZipArchiveMode.Create,true))
+        {
+            zip.CreateEntry("empty/");
             foreach(var name in RequiredMaaFiles) { using var file=zip.CreateEntry(name).Open(); file.Write(bytes); }
+        }
         string folder=Path.Combine(home,"maa");
-        UnpackMaa(source,folder);
+        var observed=new List<int>();
+        var files=UnpackMaa(source,folder,(done,total)=>{
+            Require(total==RequiredMaaFiles.Length);
+            observed.Add(done);
+        });
+        Require(observed.SequenceEqual(Enumerable.Range(0,files.Length+1)) && Directory.Exists(Path.Combine(folder,"empty")));
         Require(CompleteMaa(folder));
+        Reject<IOException>(()=>UnpackMaa(source,folder));
+        Require(File.ReadAllBytes(Path.Combine(folder,"MAA.exe")).SequenceEqual(bytes));
         source.Position=0;
         using(var zip=new ZipArchive(source,ZipArchiveMode.Update,true))
             zip.CreateEntry("../escaping");
         Reject<InvalidDataException>(()=>UnpackMaa(source,Path.Combine(home,"bad")));
-        Require(!File.Exists(Path.Combine(home,"escaping")));
+        Require(!File.Exists(Path.Combine(home,"escaping")) && !Path.Exists(Path.Combine(home,"bad")));
         Require(MaaAsset("arm64").Size == 290900107 && MaaAsset("x64").Size==295536298);
     }
 

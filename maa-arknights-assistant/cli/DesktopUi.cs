@@ -266,10 +266,11 @@ internal static partial class Cli
         {
             if (pause.IsCancellationRequested || finished) return;
             title.Text=state.Heading(setupChinese);
-            bool measure=state.Step is MaaStep.Connecting or MaaStep.Downloading or MaaStep.Copying;
+            bool measure=state.FileCount>0 || state.Step is MaaStep.Connecting or MaaStep.Downloading or MaaStep.Copying;
             bar.Style=measure ? F.ProgressBarStyle.Continuous : F.ProgressBarStyle.Marquee;
-            bar.Value=measure ? state.Percent : 0;
-            percent.Text=measure ? $"{state.Percent}%" : "";
+            bar.Value=measure ? state.StagePercent : 0;
+            percent.Text=measure ? $"{state.StagePercent}%" : "";
+            bar.AccessibleName=title.Text;
             pauseButton.Enabled=state.CanPause;
             if (!measure) detail.Text=setupChinese ? "安装完成后会自动打开 MAA。" : "MAA will open when setup finishes.";
             else detail.Text=state.Detail(setupChinese);

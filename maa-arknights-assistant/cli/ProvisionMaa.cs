@@ -63,7 +63,7 @@ internal static partial class Cli
         return file.Exists && file.Length > 0 && IsRegularLocal(file.FullName);
     });
 
-    static string[] UnpackMaa(Stream archive, string folder)
+    static string[] UnpackMaa(Stream archive, string folder,Action<int,int>? report=null)
     {
         archive.Position = 0;
         using var zip = new ZipArchive(archive, ZipArchiveMode.Read, leaveOpen:true);
@@ -73,15 +73,32 @@ internal static partial class Cli
         if (new DriveInfo(Path.GetPathRoot(folder)!).AvailableFreeSpace - 64 * 1024 * 1024 < expanded)
             throw new IOException("安装 MAA 的磁盘可用空间不足");
         var files=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string root=Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder))+Path.DirectorySeparatorChar;
+        var outputs=new List<(ZipArchiveEntry Entry,string Path,bool Directory)>();
         foreach (var entry in zip.Entries)
         {
             string name = entry.FullName.Replace('\\','/');
             bool directory=name.EndsWith('/');
             if (!SafePrivateName(directory ? name[..^1] : name) || (!directory && !files.Add(name)) ||
+                (directory && entry.Length!=0) ||
                 ((entry.ExternalAttributes >> 16) & 0xf000) == 0xa000 || (entry.ExternalAttributes & 0x400)!=0)
                 throw new InvalidDataException("安装包包含不安全的路径");
+            string path=Path.GetFullPath(Path.Combine(root,name));
+            if (!path.StartsWith(root,StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("安装包不在暂存目录中");
+            outputs.Add((entry,path,directory));
         }
-        zip.ExtractToDirectory(folder, overwriteFiles:false);
+        // Preflight every destination before the first write. Count completed
+        // files only, without disclosing paths or directory entries to clients.
+        int done=0;
+        report?.Invoke(0,files.Count);
+        foreach (var (entry,path,directory) in outputs)
+        {
+            Directory.CreateDirectory(directory ? path : Path.GetDirectoryName(path)!);
+            if (directory) continue;
+            entry.ExtractToFile(path,overwrite:false);
+            report?.Invoke(++done,files.Count);
+        }
         if (!CompleteMaa(folder)) throw new InvalidDataException("MAA 安装包缺少完整组件");
         return files.ToArray();
     }
@@ -154,9 +171,9 @@ internal static partial class Cli
                 long reused=0;
                 bool cached=false;
                 using var progress=MaaTransferView.Start(root);
-                void Show(MaaStep step,long bytes)
+                void Show(MaaStep step,long bytes,int files=0,int fileCount=0)
                 {
-                    var item=new MaaProgress(step,bytes,asset.Size,reused,cached);
+                    var item=new MaaProgress(step,bytes,asset.Size,reused,cached,files,fileCount);
                     progress?.Publish(item);
                     report?.Invoke(item);
                 }
@@ -192,13 +209,13 @@ internal static partial class Cli
                         },pause);
                         pause.ThrowIfCancellationRequested();
                     }
-                    Show(MaaStep.Extracting,asset.Size);
-                    var files=UnpackMaa(copy,folder);
-                    Show(MaaStep.Installing,asset.Size);
+                    var files=UnpackMaa(copy,folder,(done,count)=>Show(MaaStep.Extracting,asset.Size,done,count));
+                    Show(MaaStep.Installing,asset.Size,0,files.Length);
                     var info=FileVersionInfo.GetVersionInfo(Path.Combine(folder,"MAA.exe"));
                     if (info.ProductName!="MAA" || "v"+(info.ProductVersion??"").Split('+')[0].TrimStart('v')!=SupportedMaa)
                         throw new InvalidDataException("MAA 版本与官方校验包不符");
-                    RecordPrivateMaa(folder,dest,files);
+                    RecordPrivateMaa(folder,dest,files,done=>Show(MaaStep.Installing,asset.Size,done,files.Length));
+                    Show(MaaStep.Installing,asset.Size);
                 }
                 // Never import settings or adopt a directory which appeared during extraction.
                 using var gate=FileLock(Path.Combine(root,"install.lock"));

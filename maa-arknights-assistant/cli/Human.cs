@@ -303,6 +303,9 @@ internal static partial class Cli
                 total is >0 and <=long.MaxValue/100 && bytes>=0 && bytes<=total && reused>=0 && reused<=bytes)
             {
                 var item=new MaaProgress(step,bytes,total,reused,false);
+                int done=Int(data,"files_done",-1), count=Int(data,"total_files");
+                if (step is MaaStep.Extracting or MaaStep.Installing && count>0 && done>=0 && done<=count)
+                    item=item with {Files=done,FileCount=count};
                 string next=step==MaaStep.Saved
                     ? (Str(receipt,"code") is "MAA_DOWNLOAD_FAILED" or "MAA_DOWNLOAD_TIMEOUT"
                         ? "Check your connection and open AA# to continue." : "Open AA# to continue setup.")

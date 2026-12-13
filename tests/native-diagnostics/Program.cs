@@ -65,6 +65,12 @@ internal static partial class Cli
                     Require(!button.Enabled && !cancellation.IsCancellationRequested && percent.Text=="" &&
                         bar.Style==System.Windows.Forms.ProgressBarStyle.Marquee,"no pause during extraction");
                 }
+                foreach (var step in new[]{MaaStep.Extracting,MaaStep.Installing})
+                {
+                    form.Display(state with {Step=step,Bytes=state.Total,Files=250,FileCount=1000});
+                    Require(!button.Enabled && bar.Value==25 && percent.Text=="25%" && detail.Text.Contains("250 / 1000")
+                        && !detail.Text.Contains("MiB"),"stage progress");
+                }
                 form.Display(state with {Cached=false,Reused=0});
                 form.RequestPause();
                 Require(!button.Enabled && !cancellation.IsCancellationRequested && !detail.Text.Contains("50 MiB"),"no saved copy");

@@ -135,6 +135,20 @@ internal static partial class Cli
         Console.WriteLine("Private MAA cache: two interruptions, ranges, denial, foreign files, hard links and replacement passed.");
     }
 
+    static void CheckFileCounts(List<MaaProgress> updates)
+    {
+        int total=0;
+        foreach (var step in new[]{MaaStep.Extracting,MaaStep.Installing})
+        {
+            var rows=updates.Where(x=>x.Step==step && x.FileCount>0).ToArray();
+            if (total==0) total=rows[0].FileCount;
+            Require(total>0 && rows[0].StagePercent==0 && rows[^1].StagePercent==100 &&
+                rows.All(x=>x.FileCount==total && x.Percent==100 && !x.CanPause) &&
+                rows.Select(x=>x.Files).SequenceEqual(Enumerable.Range(0,total+1)));
+        }
+        Console.WriteLine($"Extracted and verified exactly {total} files; both counters went from 0 to 100 percent.");
+    }
+
     static Obj CheckLocalArchive(string root,string dest,string archive,(long Size,string Hash) asset)
     {
         Directory.CreateDirectory(root);
@@ -146,7 +160,8 @@ internal static partial class Cli
         using var network=new HttpClient(new Replies(_=>throw new Exception("unexpected HTTP for local ZIP")));
         var updates=new List<MaaProgress>();
         var result=ProvisionPrivateMaa(dest,true,archive,network,state=>{
-            if (updates.Count==0 || updates[^1].Step!=state.Step || state.Bytes==state.Total)
+            if (updates.Count==0 || updates[^1].Step!=state.Step ||
+                (state.Bytes==state.Total && state.Files==state.FileCount))
                 Require(MaaTransferView.Read(root)==state,"offline status");
             updates.Add(state);
         });
@@ -156,6 +171,7 @@ internal static partial class Cli
             updates.Select(x=>x.Bytes).SequenceEqual(updates.Select(x=>x.Bytes).Order()));
         Require(!Directory.EnumerateFiles(root,"*.part").Any() && MaaCache.SavedBytes(root,asset)==null);
         Require(BinaryHash(archive)==asset.Hash,"local ZIP changed");
+        CheckFileCounts(updates);
         Console.WriteLine("Offline ZIP verified independently, original file kept, prior download cache removed.");
         return result;
     }
@@ -201,7 +217,8 @@ internal static partial class Cli
         client.DefaultRequestHeaders.UserAgent.ParseAdd("AASharp/0.3");
         var updates=new List<MaaProgress>();
         var result=ProvisionPrivateMaa(dest,true,null,client,state=>{
-            if (state.Step!=MaaStep.Downloading || state.Bytes==state.Total)
+            if (updates.Count==0 || updates[^1].Step!=state.Step ||
+                (state.Bytes==state.Total && state.Files==state.FileCount))
                 Require(MaaTransferView.Read(root)==state,"official archive progress");
             updates.Add(state);
         });
@@ -210,6 +227,7 @@ internal static partial class Cli
         Require(updates.All(x=>x.Reused==asset.Size-TailProbe.Count && x.Total==asset.Size && x.Cached)
             && updates[0].Percent==99 && updates[^1].Percent==100 && !updates[^1].CanPause);
         Require(MaaProgress.Saved(dest)==null);
+        CheckFileCounts(updates);
         Require(Flag(result,"ok") && probe.Requests==1,result.ToJsonString());
         Require(!Directory.EnumerateFiles(root,".maa-*").Any(),"cache remained after installation");
         Console.WriteLine($"Resumed {asset.Size-TailProbe.Count} stored bytes with one {TailProbe.Count}-byte HTTPS response.");

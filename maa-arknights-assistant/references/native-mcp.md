@@ -128,6 +128,7 @@ Windows preview.10 的 `maa_desktop_status` 可附带 `guide_health`。AA# 每�
 | --- | --- |
 | `phase` | `connecting` 连接下载源，`downloading` 下载，`copying` 读取并校验离线 ZIP，`verifying` 校验下载包，`extracting` 解压，`installing` 完成安装，`saved` 已保存 |
 | `bytes`、`total_bytes`、`percent` | 安装包的字节数与向下取整百分比。100% 只说明包的字节数已齐。接收完整响应时可能从零开始。 |
+| `files_done`、`total_files`、`file_percent` | 仅逐个解压或核对文件时返回。这时展示此阶段的文件进度。解压和核对分别从 0 开始，目录不计入总数。 |
 | `reused_bytes` | 本次下载沿用的前缀长度。已暂停且未继续时为零。 |
 | `can_resume` | 仅 `saved` 为真。用户要求继续时，用 `maa_setup {"resume":true}` 并带回已明确选择的实例与客户端。用户也可以直接打开 AA# 继续。 |
 

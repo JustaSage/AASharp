@@ -358,6 +358,14 @@
 - **复用**　[选择与校验流程](maa-arknights-assistant/cli/ProvisionMaa.cs)、双语控件和测试按 CC0 提供，依赖 AA# 项目与 Windows 桌面。官方 ZIP 和合并程序保留各自的许可。
 - **下一步**　核对慢速下载和耗时解压时是否能明确看出进度。
 
+### 第 45 轮 · 下载到 100% 后，显示解压和核对进度
+
+- **问题**　官方 x64 包下载完后，解压和逐个核对文件还要数十秒。进度停在 100% 容易被误认为已经装好。
+- **改进**　[安装器](maa-arknights-assistant/cli/ProvisionMaa.cs)在首次写入前预检全包路径，按实际完成的文件数报告解压进度。[登记流程](maa-arknights-assistant/cli/ProvisionPrivateMaa.cs)另行报告已核对文件数。窗口、终端和 MCP 都显示当前阶段，不传送文件名。
+- **验证**　[官方包验收](tests/windows/install-native/TransferChecks.cs)逐次检查两个阶段从 0 到 10,311 的每个计数，跳过 68 个目录。另测保留空目录、拒绝覆盖、路径异常时不落盘。[跨进程测试](tests/windows/cli-flow/BootstrapCases.cs)核对下载 100% 和解压 76% 的区分。
+- **复用**　上述流程和测试按 CC0 提供。单个文件解压使用 [.NET ExtractToFile](https://learn.microsoft.com/en-us/dotnet/api/system.io.compression.zipfileextensions.extracttofile?view=net-10.0)，运行需要 Windows 和 AA# 安装逻辑。合并发行物沿用 AGPL。
+- **下一步**　把固定的下载总时限改为识别真正没有进展的连接。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。
