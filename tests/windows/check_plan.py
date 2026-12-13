@@ -194,6 +194,7 @@ class PlanBox(Mailbox):
         assert "aa# plan --remaining" in self.command("status")
         prior = {"remaining_from":stopped["id"]}
         result = self.preview(prior)
+        assert self.clickable(result, stopped["id"]) is None  # Requires a fresh resource approval.
         assert "Only unstarted profiles" in self.command("plan","--remaining")
         assert self.preview({"remaining_from":"latest"})["remaining_request"] == result["remaining_request"]
         assert result["missing_allow"] == ["stone"] and len(result["runs"]) == 1
@@ -247,7 +248,14 @@ class PlanBox(Mailbox):
         plan = self.preview({"remaining_from":clean["id"]})
         assert plan["remaining_request"]["preserve_inventory"] and not plan["missing_allow"]
         assert plan["review"]["items"][0]["tasks"] == ["StartUp","Award","Mall"]
+        assert self.clickable(plan,clean["id"]) == plan["remaining_request"]
+        assert self.clickable(plan,stopped["id"]) is None
         print("Confirmed profile prefix, fresh approval, stale/partial rejection and protected tail passed.")
+
+    def clickable(self, plan, source):
+        proc = subprocess.run([str(self.exe), "--test-review", source], input=json.dumps(plan),
+                              capture_output=True, cwd=self.root, encoding="utf-8", timeout=15, check=True)
+        return json.loads(proc.stdout)
 
     def mcp_cases(self):
         self.mode = "depot"

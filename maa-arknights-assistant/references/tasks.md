@@ -107,6 +107,10 @@ Windows AA# preview.10 起，先看 AA# 页的「当前任务」、`aa# status` 
 
 例如主号完成，小号尚未开始时，可点击「预览剩余配置」或运行 `aa# plan --remaining`，不会切换账号。若小号只完成切号，或运行中断且回执不全，AA# 会要求先核对结果。全部队列完成后即使还原原配置失败，也不会建议重跑。
 
+**直接操作 AA#**　点「预览剩余配置」，看清任务顺序、消耗和保护仓库状态。这一页沿用上次的临时设置。勾选「我已核对剩余配置、任务和消耗」，再点「继续」。收起预览、离开页面或任务变化时确认失效。缺少资源授权时不显示继续按钮。如果需要改变计划，先重新规划。
+
+**通过助手继续**
+
 1. 仅当 `workflow.progress.can_preview_remaining=true` 时，向 `maa_plan` 单独传 `{"remaining_from":"<workflow.id>"}`。读取 `review.items`、`missing_allow` 和 `remaining_request`。
 2. 确认玩家要继续，核对每份配置和消耗。向 `maa_start` 原样传入 `remaining_request`，仅在本次明确授权时另外传 `allow`。保护仓库和临时设置须与上次一致。仅传旧工作流 ID 无法启动。
 3. 本次提交有新的 `id`，`continued_from` 记录前一轮 ID。重复使用旧 ID 会被拒绝。开始前会再次核对整批配置、目标设备、切号标识、任务及参数。

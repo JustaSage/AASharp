@@ -62,7 +62,9 @@ python -B tests/windows/check_hosted_flow.py (Get-Command dotnet).Source
 
 在隔离目录测试 GUI 时先用 `-p:AASharpFixture=true` 发布测试程序和桥接。测试程序只用于验证，用 `--bundle-info` 检查 `fixture`，切勿分发。对真实发布包运行 `tests/windows/check_cli_bundle.py`。可选的[持续集成示例](tests/check.yml.example)仅使用 Windows 运行器。真实 MAA 完整包测试可运行 `dotnet run --project tests/windows/install-native -c Release -- --official-maa <完整包绝对路径>`。
 
-在可交互的 Windows 桌面，用 PowerShell 7 运行 `./tests/windows/check_managed_startup.ps1 -FixtureExe <测试版路径> -MaaZip <官方完整包路径>`，验证直接启动、唤醒参数、公告隐藏与恢复、运行预览及定时明细。测试使用一条 MCP 连接跨宿主重启查询，需要联网读取 MAA 公告。它使用新的临时安装目录，结束后显示目录位置，便于查看日志。`check_host_page.ps1` 可独立检查 WPF 控件在不同宽度下的布局，无需网络或运行 MAA。
+`check_host_page.ps1` 可独立检查 WPF 控件在不同宽度下的布局。给它加上 `-FixtureBridge <测试版 MaaGuiBridge.dll>` 会校验勾选、取消和离开页面时撤销确认。用 `-p:AASharpFixture=true` 和单独的 `--artifacts-path` 构建该测试版，详见 [Windows 测试流程](tests/check.yml.example)。它不需要网络，也不启动 MAA。
+
+在可交互的 Windows 桌面，用 PowerShell 7 运行 `./tests/windows/check_managed_startup.ps1 -FixtureExe <测试版路径> -MaaZip <官方完整包路径>`，验证直接启动、唤醒参数、公告隐藏与恢复、运行预览及定时明细。测试使用一条 MCP 连接跨宿主重启查询，需要联网读取 MAA 公告。它使用新的临时安装目录，结束后显示目录位置，便于查看日志。
 
 选择资源版本早于当前线上版本的 MAA 官方完整包，加上 `-CheckResourceUpdate` 可做联网回归。测试会核对 MAA 只检查和下载一次、加载后的时间与磁盘一致、重启不重复下载。最后只在测试目录切换到 Mirror 酱，验证没有 CDK 时不创建启动警告，且原生的程序和资源检查各执行一次。启动条件、空闲判断、凭据状态变化和重试间隔可用 `dotnet run --project tests/native-diagnostics -c Release` 离线测试。
 

@@ -60,7 +60,10 @@ internal static class GuideChecks {
             var target=Activator.CreateInstance(gui.GetNestedType("GuideTarget",BindingFlags.NonPublic),
                 ["test","Official","127.0.0.1:12345","adb.exe",""]);
             Set("reviewTarget",target);
-            Set("SetupStatus",new JsonObject {["code"]="MAA_AGREEMENT_REQUIRED"});
+            cli.GetProperty("SetupStatus",flags).SetValue(null,new JsonObject {["code"]="MAA_AGREEMENT_REQUIRED"});
+            var status=(JsonObject)cli.GetMethod("DesktopStatus",flags).Invoke(null,null);
+            Check(status["setup_changed_at"].GetValue<long>()>0 &&
+                status["setup"]["code"].GetValue<string>()=="MAA_AGREEMENT_REQUIRED");
             Set("AllowMcp",true);
         }
         settings.GuideUserAgreementOpened=false;

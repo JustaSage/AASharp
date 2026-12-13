@@ -6,6 +6,9 @@ internal static partial class Cli
 {
     static string pageMessage="";
     static string previewRun="";
+    static RemainingReview? reviewedTail;
+    static int previewGeneration;
+    static bool startingTail;
     static bool inspecting;
 
     static async Task UpdatePage()
@@ -18,7 +21,9 @@ internal static partial class Cli
                 bool visible=(bool)await StartupHook.OnUi(()=>{
                     WatchResources();
                     BindAnnouncements();
-                    return Property(hostPage!,"IsVisible") is true;
+                    bool shown=Property(hostPage!,"IsVisible") is true;
+                    if (!shown && reviewedTail!=null) PageUnloaded(hostPage!,EventArgs.Empty);
+                    return shown;
                 });
                 if (visible)
                 {
@@ -83,6 +88,11 @@ internal static partial class Cli
         SetElement("RunDetails","Text",detail);
         SetVisibility(Element("RunDetails"),detail!="");
         previewRun=Flag(report,"can_preview_remaining") && !nativeBusy ? Str(job,"id") : "";
+        if (reviewedTail!=null && (reviewedTail.Source!=previewRun || SettingUp || inspecting))
+        {
+            ClearRemaining();
+            SetElement("PreviewTime","Text","现场已变化，请重新预览。");
+        }
         SetVisibility(Element("PreviewRemaining"),previewRun!="");
         RenderTimers();
         SetElement("Stop","IsEnabled",active && state!="stopping");
@@ -104,20 +114,78 @@ internal static partial class Cli
         if (visibility.ToString()!=desired) SetProperty(element,"Visibility",Enum.Parse(visibility.GetType(),desired));
     }
 
+    static void ClearRemaining()
+    {
+        reviewedTail?.Cancel();
+        reviewedTail=null;
+        SetElement("ConfirmRemaining","IsChecked",false);
+        SetElement("StartRemaining","IsEnabled",false);
+        SetVisibility(Element("RemainingActions"),false);
+        SetVisibility(Element("PreviewOptions"),true);
+        SetElement("PreviewHint","Text","查看任务与消耗，不切号、不执行。");
+    }
+
+    static void PageUnloaded(object sender,EventArgs _)
+    {
+        if (!ReferenceEquals(sender,hostPage)) return;
+        previewGeneration++;
+        ClearRemaining();
+        SetVisibility(Element("PreviewBody"),false);
+    }
+
+    static void ConfirmRemainingChanged(object sender) =>
+        SetElement("StartRemaining","IsEnabled",reviewedTail?.Source==previewRun &&
+            Property(sender,"IsChecked") is true && !startingTail && !SettingUp && !inspecting);
+
+    static void EnablePreview(bool enabled)
+    {
+        foreach (string control in new[]{"Preview","PreviewRemaining","PreviewScope","PreviewProtected","DismissPreview"})
+            SetElement(control,"IsEnabled",enabled);
+    }
+
+    static async Task StartReviewedTail()
+    {
+        if (startingTail || reviewedTail==null) return;
+        var selected=reviewedTail.Take(previewRun,Property(Element("ConfirmRemaining"),"IsChecked") is true);
+        ClearRemaining();
+        if (selected==null || SettingUp || inspecting || Gui.HasNativeTask || Property(hostPage!,"IsVisible") is not true)
+        {
+            SetElement("PreviewTime","Text","当前无法继续，请重新预览。");
+            return;
+        }
+        startingTail=true;
+        EnablePreview(false);
+        try
+        {
+            SetElement("PreviewTime","Text","正在复核配置和上次回执…");
+            // Always enter the same locked, single-submission path as MCP.
+            var result=await Task.Run(()=>Invoke("start",selected));
+            if (Flag(result,"ok"))
+            {
+                SetVisibility(Element("PreviewBody"),false);
+                SetElement("PreviewResult","Text","");
+            }
+            else
+            {
+                string message=Str(result,"message",Str(result,"error","未确认提交结果，请先核对当前任务。"));
+                SetElement("PreviewTime","Text",message);
+            }
+        }
+        finally { startingTail=false; EnablePreview(true); }
+    }
+
     static async Task ShowPlanPreview(string? remainingFrom=null)
     {
+        if (startingTail) return;
+        int generation=++previewGeneration;
+        ClearRemaining();
         var scope=Property(Element("PreviewScope"),"SelectedIndex") switch {
             0=>"current", 1=>"all", 2=>"profiles", _=>throw new InvalidOperationException("未选择预览范围")
         };
         var request=new Obj { ["scope"]=scope };
         if (Property(Element("PreviewProtected"),"IsChecked") is true) request["preserve_inventory"]=true;
         if (remainingFrom!=null) request=new Obj { ["remaining_from"]=remainingFrom };
-        void Enable(bool enabled)
-        {
-            foreach (string control in new[]{"Preview","PreviewRemaining","PreviewScope","PreviewProtected","DismissPreview"})
-                SetElement(control,"IsEnabled",enabled);
-        }
-        Enable(false);
+        EnablePreview(false);
         try
         {
             SetVisibility(Element("PreviewBody"),true);
@@ -125,12 +193,31 @@ internal static partial class Cli
             SetElement("PreviewResult","Text","");
             // The bridge needs a free dispatcher to read the current snapshots.
             var result=await Task.Run(()=>Invoke("plan",request));
+            if (generation!=previewGeneration) return;
             string text=result["review"] is Obj ? ReviewText(result,true) :
-                Str(result,"error","本次无法读取任务，请在 MAA 中检查配置。");
+                Str(result,"message",Str(result,"error","本次无法读取任务，请在 MAA 中检查配置。"));
             SetElement("PreviewResult","Text",text);
             SetElement("PreviewTime","Text",DateTime.Now.ToString("HH:mm:ss")+"  ·  更改选项或任务后请重新预览");
+            if (remainingFrom!=null && result["review"] is Obj review)
+            {
+                SetVisibility(Element("PreviewOptions"),false);
+                SetElement("PreviewHint","Text",Flag(review,"preserve_inventory")
+                    ? "沿用上次任务设置，已开启保护仓库。" : "沿用上次任务设置，未开启保护仓库。");
+                bool identified=review["items"] is Arr rows && rows.All(row=>IsPrintable(Str(row,"profile")));
+                if (identified && remainingFrom==previewRun && !SettingUp && !inspecting && !Gui.HasNativeTask &&
+                    Property(hostPage!,"IsVisible") is true && RemainingReview.FromPlan(result,remainingFrom) is {} pending)
+                {
+                    reviewedTail=pending;
+                    SetElement("StartRemaining","Content",$"继续 {pending.Count} 份配置");
+                    SetVisibility(Element("RemainingActions"),true);
+                }
+                else if (!identified)
+                    SetElement("PreviewTime","Text","有配置名无法完整显示，请先在 MAA 核对。");
+                else if (Str(review,"state")=="needs_approval")
+                    SetElement("PreviewTime","Text","需要重新授权资源，请通过助手逐项核对。未执行任务。");
+            }
         }
-        finally { Enable(true); }
+        finally { EnablePreview(true); }
     }
 
     static async Task ToggleTimerDetails()
@@ -173,10 +260,18 @@ internal static partial class Cli
                 case "PreviewRemaining":
                     if (previewRun!="") await ShowPlanPreview(previewRun);
                     break;
+                case "ConfirmRemaining":
+                    ConfirmRemainingChanged(sender);
+                    break;
+                case "StartRemaining":
+                    await StartReviewedTail();
+                    break;
                 case "TimerDetails":
                     await ToggleTimerDetails();
                     break;
                 case "DismissPreview":
+                    previewGeneration++;
+                    ClearRemaining();
                     SetVisibility(Element("PreviewBody"),false);
                     SetElement("PreviewResult","Text","");
                     break;
@@ -206,7 +301,10 @@ internal static partial class Cli
                 case "Verify":
                     inspecting=true;
                     RenderPage(Current());
+                    Obj? before;
+                    lock(OperationGate) before=SetupStatus;
                     var result=await Task.Run(()=>Provision("verify",new(),connectForCheck:true));
+                    RecordVerification(before,result);
                     pageMessage=Flag(result,"ok")?"已确认游戏主界面，截图和连接正常。":Str(result,"message","请检查游戏连接。");
                     break;
                 case "Setup":

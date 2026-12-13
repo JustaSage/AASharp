@@ -9,7 +9,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,14 +19,18 @@ jobs:
       - name: Check installer timeouts and uncertain receipts without installing
         shell: pwsh
         run: ./tests/windows/check_bootstrap_process.ps1
-      - name: Measure the collapsed and expanded AA# tab without running MAA
-        shell: pwsh
-        run: pwsh -STA -NoProfile -File ./tests/windows/check_host_page.ps1
-      - name: Run Python tests including the simulated GUI and ADB workflows
-        run: python -B -m unittest discover -s tests -v
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Measure the collapsed and expanded AA# tab without running MAA
+        shell: pwsh
+        run: |
+          dotnet build maa-arknights-assistant/bridge/windows -c Release -p:AASharpFixture=true --artifacts-path "$env:RUNNER_TEMP/aa-page"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dll = Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/aa-page/bin" -Filter MaaGuiBridge.dll -Recurse
+          pwsh -STA -NoProfile -File ./tests/windows/check_host_page.ps1 -FixtureBridge $dll.FullName
+      - name: Run Python tests including the simulated GUI and ADB workflows
+        run: python -B -m unittest discover -s tests -v
       - name: Check the isolated example and the embedded components
         shell: pwsh
         run: |
@@ -48,6 +52,12 @@ jobs:
         run: python -B tests/windows/check_profiles.py dotnet tests/windows/gui/bin/Release/net10.0/MAA.dll
       - name: Verify plan previews and inventory protection through the native CLI and MCP
         run: python -B tests/windows/check_plan.py (Get-Command dotnet).Source
+      - name: Verify setup receipts, schedule, and worker recovery after a profile handoff
+        shell: pwsh
+        run: |
+          python -B tests/windows/check_cli_flow.py (Get-Command dotnet).Source --single-file
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tests/windows/check_hosted_flow.py (Get-Command dotnet).Source
       - name: Check official WPF startup in a disposable directory
         if: github.event_name == 'workflow_dispatch'
         shell: pwsh

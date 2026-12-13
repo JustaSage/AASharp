@@ -34,6 +34,13 @@ internal static class Fixture
         if (args is ["--test-emulators"]) return Cli.EmulatorCases();
         if (args is ["--test-schedule"]) return Cli.ScheduleCases();
         if (args is ["--test-bootstrap"]) return Cli.BootstrapCases();
+        if (args is ["--test-review",var previous])
+        {
+            var plan=JsonNode.Parse(Console.ReadLine()!)!.AsObject();
+            var review=RemainingReview.FromPlan(plan,previous);
+            Console.WriteLine(review?.Take(previous,true)?.ToJsonString() ?? "null");
+            return 0;
+        }
         if (Path.GetFileName(Environment.ProcessPath) != "adb.exe") return Cli.Main(args);
         // The mock device is already connected. Only the exact read-only queries
         // needed by the list scan are supported. No command is forwarded.

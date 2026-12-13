@@ -41,6 +41,7 @@ SPDX-License-Identifier = "CC0-1.0"
 # Original command, automation and MCP sources
 [[annotations]]
 path = [
+  "maa-arknights-assistant/bridge/windows/RemainingReview.cs",
   "maa-arknights-assistant/cli/AASharp.csproj",
   "maa-arknights-assistant/cli/Bootstrap.cs",
   "maa-arknights-assistant/cli/Bridge.cs",

@@ -98,4 +98,35 @@ Check(RunProgress.Assess(batch,[1],[new(1,"load","a",false),prefix[1]],2,"b",fal
 Check(RunProgress.Assess(batch,[1],prefix,1,"b",true,false,false)==null);
 Check(RunProgress.Assess([["load"]],[1],[prefix[0]],1,"a",false,false,true)
     is {AtBoundary:false,Completed:1,FirstUnstarted:2});
+// A reviewed plan is a one-use copy. A late click cannot submit a different batch.
+var readyTail=JsonNode.Parse("""
+    {"ok":true,"scope":"profiles","hazards":[],"missing_allow":[],
+     "remaining_request":{"scope":"profiles","profiles":["B"],"remaining_from":"run","preserve_inventory":true},
+     "review":{"state":"ready","busy":false,"preserve_inventory":true,
+       "items":[{"state":"ready","profile":"B","tasks":["StartUp","Award"],"issues":[],"uses":[],"hazards":[],"missing_allow":[]}]}}
+    """)!.AsObject();
+var confirmation=RemainingReview.FromPlan(readyTail,"run")!;
+Check(confirmation.Count==1 && confirmation.Take("run",false)==null && confirmation.Take("run",true)==null);
+confirmation=RemainingReview.FromPlan(readyTail,"run")!;
+Check(confirmation.Take("another",true)==null && confirmation.Take("run",true)==null);
+confirmation=RemainingReview.FromPlan(readyTail,"run")!;
+confirmation.Cancel();
+Check(confirmation.Take("run",true)==null && RemainingReview.FromPlan(readyTail,"other")==null);
+foreach (Action<JsonObject> change in new Action<JsonObject>[] {
+    x=>x["ok"]=false, x=>x["scope"]="all", x=>x["review"]!["busy"]=true,
+    x=>x["review"]!["state"]="blocked", x=>x["review"]!["preserve_inventory"]=false,
+    x=>x["review"]!["items"]![0]!["profile"]="A", x=>x["review"]!["items"]![0]!["state"]="needs_approval",
+    x=>x["review"]!["items"]![0]!["tasks"]=new JsonArray(), x=>x["review"]!["items"]![0]!["issues"]=null,
+    x=>x["review"]!["items"]![0]!["uses"]=new JsonArray("stone"), x=>x["hazards"]=new JsonArray("Shutdown"),
+    x=>x["missing_allow"]=new JsonArray("medicine"), x=>x["remaining_request"]!["allow"]=new JsonArray("medicine"),
+    x=>x["remaining_request"]!["profiles"]=new JsonArray("B","B") })
+{
+    var copy=readyTail.DeepClone().AsObject();
+    change(copy);
+    Check(RemainingReview.FromPlan(copy,"run")==null);
+}
+confirmation=RemainingReview.FromPlan(readyTail,"run")!;
+readyTail["remaining_request"]!["profiles"]![0]="A";
+var clicks=Enumerable.Range(0,12).AsParallel().Select(_=>confirmation.Take("run",true)).Where(n=>n!=null).ToArray();
+Check(clicks.Length==1 && clicks[0]!["profiles"]![0]!.GetValue<string>()=="B");
 Console.WriteLine("CC0 sources work without MAA, game data, Windows UI, network access or bridge binaries.");

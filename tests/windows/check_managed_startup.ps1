@@ -209,6 +209,10 @@ function Assert-FixturePreview([int] $ProcessId) {
         $preview.missing_allow.Count -ne 0 -or (Test-Path -LiteralPath (Join-Path $TestDir 'workflow.json'))) {
         throw 'Preview should remain read-only and require no resources.'
     }
+    foreach ($id in 'ConfirmRemaining','StartRemaining') {
+        $control=Find-FixtureControl $ProcessId $id 0
+        if ($control -and !$control.Current.IsOffscreen) { throw "Ordinary preview exposed $id." }
+    }
     (Find-FixtureControl $ProcessId DismissPreview).GetCurrentPattern($invoke).Invoke()
     $protected.GetCurrentPattern($toggle).Toggle()
     $day=Find-FixtureControl $ProcessId TimerDetails
