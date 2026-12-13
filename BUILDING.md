@@ -26,6 +26,12 @@ dotnet run --project tests/standalone -c Release
 
 `--json` 包含每个路径及对应表达式，包括许可文件本身。`--list-cc0` 只列能整体选择 CC0 的文件。列表说明许可范围，单个文件仍可能依赖项目中的其他代码。示例 ZIP 只导出经过独立编译验证的源码、测试项目、说明与许可，拒绝覆盖已有文件。解压到新目录后可直接执行上面的 `dotnet run`。另可用 [REUSE 工具](https://reuse.software/)运行 `reuse lint`。在无 Git 的源码压缩包中，先执行许可检查再生成产物。
 
+### 测试依赖安装中断
+
+`dotnet run --project tests/windows/install-native -c Release` 在临时目录中模拟两次中断、错误响应和缓存被替换。独立示例也包含纯内存的 HTTP 测试。二者默认都不访问下载源。
+
+可选的 `dotnet run --project tests/windows/install-native -c Release -- --resume-official-maa <当前架构官方完整包的绝对路径>` 需要联网。它先核对本机已有 ZIP，将除末尾 64 KiB 外的内容复制到临时缓存，再向固定的官方地址请求末段，按整包 SHA-256 验证、解压、检查登记和卸载。它不会启动游戏或使用真实安装目录。此测试要求下载源支持该范围请求。
+
 ### 新功能怎样提供独立源码
 
 本项目有权自行授权的新实现、文档、样例和测试默认选用 `CC0-1.0`。新增文件时先查贡献和引用来源，再按完整路径写入 `REUSE.toml`。已授出的许可继续有效。涉及上游内部实现或任务数据的部分保留原许可。给通用逻辑传入普通值或快照，避免在可复用文件里引入 MAA 程序集、游戏资源或用户数据。

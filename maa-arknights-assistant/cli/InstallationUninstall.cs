@@ -131,9 +131,11 @@ internal static partial class Cli
                     try { using var handle=File.Open(path,FileMode.Open,FileAccess.ReadWrite,FileShare.None); }
                     catch (IOException) { return InstallFailure("BINARY_BUSY","AA# 仍在使用，请关闭活动客户端"); }
                 }
-                if (File.Exists(Path.Combine(root,".maa-install.claim")))
+                using var claim=ClaimPrivateMaa(root);
+                if (claim==null)
                     return InstallFailure("MAA_INSTALL_BUSY","AA# 正在准备 MAA，请稍后再卸载");
                 if (!RemovePrivateMaa(root,Str(active["previous"],"bridge_sha256"))) preserved.Add("private_maa");
+                if (!MaaCache.Remove(root)) preserved.Add("maa_download");
                 if (hive != null)
                 {
                     if (Flag(active,"legacy_command") && File.Exists(LegacyCommand))

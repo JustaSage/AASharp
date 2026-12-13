@@ -384,7 +384,7 @@ internal static partial class Cli
     }
 
     // Opt-in: read only an official ZIP, never run the extracted application.
-    static void CheckOfficialArchive(string home,string archive)
+    static void CheckOfficialArchive(string home,string archive,bool resume=false)
     {
         string root=Path.Combine(home,"official","AASharp"),dest=Path.Combine(root,"MAA");
         Require(IsRegularLocal(archive) && File.Exists(archive),"Expected an absolute local ZIP path");
@@ -392,7 +392,7 @@ internal static partial class Cli
         Require(new FileInfo(archive).Length==asset.Size && BinaryHash(archive)==asset.Hash,"Wrong archive digest");
         Console.WriteLine($"Verified {WindowsArch} ZIP: {asset.Size} bytes, SHA-256 {asset.Hash}");
         var elapsed=Stopwatch.StartNew();
-        var result=ProvisionPrivateMaa(dest,true,archive);
+        var result=resume ? ResumeOfficialArchive(root,dest,archive,asset) : ProvisionPrivateMaa(dest,true,archive);
         Require(Flag(result,"ok") && Str(result,"state")=="installed",result.ToJsonString());
         string exe=Path.Combine(dest,"MAA.exe");
         var info=FileVersionInfo.GetVersionInfo(exe);
@@ -556,7 +556,9 @@ internal static partial class Cli
         {
             string home=stage.FullName;
             if (args is ["--official-maa",var zip]) { CheckOfficialArchive(home,zip); return 0; }
+            if (args is ["--resume-official-maa",var sample]) { CheckOfficialArchive(home,sample,true); return 0; }
             if (args.Length!=0) return 2;
+            CheckMaaTransfers(home);
             string root=Path.Combine(home,"user","AASharp");
             string state=Path.Combine(home,"appdata","AASharp","state");
             Directory.CreateDirectory(state);
@@ -606,7 +608,18 @@ internal static partial class Cli
             Busy=true;
             Require(Str(manager.Uninstall(new Obj()),"code")=="BUSY");
             Busy=false;
+            string partial;
+            using (var file=MaaCache.Acquire(root,MaaAsset(WindowsArch)))
+            {
+                Require(file!=null);
+                partial=file.Name;
+                file.WriteByte(1);
+            }
+            using (var claim=ClaimPrivateMaa(root))
+                Require(claim!=null && Str(manager.Uninstall(new Obj()),"code")=="MAA_INSTALL_BUSY");
+            Require(File.Exists(partial));
             Require(Str(manager.Uninstall(new Obj()),"state")=="uninstalled");
+            Require(!File.Exists(partial) && !Directory.EnumerateFiles(root,".maa-*").Any());
             Require(!File.Exists(installed) && !File.Exists(pointer) && File.Exists(unrelated) && File.Exists(skill));
             var savedState=Directory.EnumerateDirectories(Path.Combine(root,"backups"),"state-*").Single();
             Require(!Directory.Exists(state) && File.ReadAllText(Path.Combine(savedState,"setup-v1.json"))=="old binding");

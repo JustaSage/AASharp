@@ -4,6 +4,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -79,6 +83,132 @@ static void CheckLatestSnapshot()
     Check(view.Finish(next!,out more) && more==null);
 }
 CheckLatestSnapshot();
+
+static async Task CheckTransfer()
+{
+    // An archive can be resumed only after the caller has pinned its size and digest.
+    byte[] bytes=Encoding.UTF8.GetBytes("one immutable release");
+    string pin=Convert.ToHexString(SHA256.HashData(bytes));
+    var source=new Uri("https://download.invalid/archive.zip");
+    using var scratch=new MemoryStream();
+    var events=new List<VerifiedTransfer.Update>();
+    var ranges=new List<long>();
+    var replies=new Queue<HttpResponseMessage>();
+    using var client=new HttpClient(new OfflineReplies(request=>{
+        Check(request.Method==HttpMethod.Get && request.RequestUri==source);
+        var range=request.Headers.Range?.Ranges.Single();
+        Check(range==null || range.To==bytes.Length-1);
+        ranges.Add(range?.From ?? 0);
+        return replies.Dequeue();
+    }));
+    void Answer(byte[] data,int? from=null,int? size=null,HttpStatusCode? status=null)
+    {
+        var content=new ByteArrayContent(data);
+        if (from is {} start)
+            content.Headers.ContentRange=new ContentRangeHeaderValue(start,start+data.Length-1,size ?? bytes.Length);
+        replies.Enqueue(new(status ?? (from==null ? HttpStatusCode.OK : HttpStatusCode.PartialContent)){Content=content});
+    }
+    Task Get(Action<VerifiedTransfer.Update>? observe=null,CancellationToken token=default)=>
+        VerifiedTransfer.FetchAsync(client,source,scratch,bytes.Length,pin,observe ?? events.Add,token);
+    static async Task Fails<T>(Task attempt) where T:Exception
+    {
+        try { await attempt; } catch(T) { return; }
+        throw new InvalidOperationException($"Expected {typeof(T).Name}.");
+    }
+    void Reset(byte[] prefix)
+    {
+        scratch.SetLength(0);
+        scratch.Write(prefix);
+        ranges.Clear();
+        events.Clear();
+    }
+    Answer(bytes[..4]);
+    replies.Peek().Content.Headers.ContentLength=bytes.Length;
+    await Fails<EndOfStreamException>(Get());
+    Check(scratch.ToArray().SequenceEqual(bytes[..4]) && events.All(x=>x.Stage!=VerifiedTransfer.Phase.Verified));
+    Answer(bytes[4..8],4);
+    Answer(bytes[8..],8);
+    await Get();
+    Check(ranges.SequenceEqual(new long[]{0,4,8}) && scratch.Position==0 && scratch.ToArray().SequenceEqual(bytes));
+    Check(events[^1] is {Stage:VerifiedTransfer.Phase.Verified,Reused:4});
+    await Get(); // No HTTP when the complete cached file still matches.
+    Check(ranges.Count==3 && events[^1].Reused==bytes.Length);
+
+    Reset(bytes[..4]);
+    Answer(bytes); // The server ignored Range.
+    await Get();
+    Check(ranges.Single()==4 && events[^1].Reused==0 && scratch.ToArray().SequenceEqual(bytes));
+    Reset(bytes[..9]);
+    Answer(bytes[..3]); // Ignored Range followed by another interruption.
+    replies.Peek().Content.Headers.ContentLength=bytes.Length;
+    await Fails<EndOfStreamException>(Get());
+    Check(scratch.ToArray().SequenceEqual(bytes[..9]));
+    Answer(bytes);
+    await Get();
+    Check(ranges.SequenceEqual(new long[]{9,9}) && events[^1].Reused==0 && scratch.ToArray().SequenceEqual(bytes));
+    Reset(new byte[9]);
+    Answer(bytes[..3]); // The new full response disagrees with the saved bytes.
+    replies.Peek().Content.Headers.ContentLength=bytes.Length;
+    await Fails<EndOfStreamException>(Get());
+    Check(scratch.ToArray().SequenceEqual(bytes[..3]));
+    Reset(bytes[..4]);
+    Answer([],status:HttpStatusCode.RequestedRangeNotSatisfiable);
+    Answer(bytes);
+    await Get();
+    Check(ranges.SequenceEqual(new long[]{4,0}) && events[^1].Reused==0);
+
+    foreach (var tampered in new[]{bytes[..4],bytes.ToArray()})
+    {
+        tampered[0]^=1;
+        Reset(tampered);
+        if (tampered.Length<bytes.Length) Answer(bytes[4..],4);
+        Answer(bytes);
+        await Get();
+        Check(scratch.ToArray().SequenceEqual(bytes) && ranges.Count(n=>n==0)==1 && events[^1].Reused==0);
+    }
+    Reset([]);
+    Answer(new byte[bytes.Length]);
+    await Fails<InvalidDataException>(Get());
+    Check(scratch.Length==0 && ranges.Count==1);
+
+    Reset(bytes[..4]);
+    Answer(bytes[3..],3);
+    await Fails<InvalidDataException>(Get());
+    Answer(bytes[4..],4,bytes.Length+1);
+    await Fails<InvalidDataException>(Get());
+    Answer(bytes[4..],4);
+    replies.Peek().Content.Headers.ContentEncoding.Add("gzip");
+    await Fails<InvalidDataException>(Get());
+    Answer(bytes[..3]);
+    await Fails<InvalidDataException>(Get());
+    Answer([],status:HttpStatusCode.Forbidden);
+    await Fails<HttpRequestException>(Get());
+    Check(scratch.ToArray().SequenceEqual(bytes[..4]) && ranges.Count==5 && ranges.All(n=>n==4));
+    Answer(bytes[4..],4);
+    Check(replies.Peek().Content.Headers.TryAddWithoutValidation("Content-Range","bytes 3-4/5"));
+    await Fails<InvalidDataException>(Get());
+    Answer(bytes[4..],4);
+    replies.Peek().Content.Headers.ContentRange=new ContentRangeHeaderValue(4,5,bytes.Length);
+    replies.Peek().Content.Headers.ContentLength=null;
+    await Fails<InvalidDataException>(Get());
+    Check(scratch.ToArray().SequenceEqual(bytes[..4]));
+    using var beforeConnect=new CancellationTokenSource();
+    int count=ranges.Count;
+    await Fails<OperationCanceledException>(Get(_=>beforeConnect.Cancel(),beforeConnect.Token));
+    Check(ranges.Count==count);
+    using var cancel=new CancellationTokenSource();
+    Answer(bytes[4..9],4);
+    await Fails<OperationCanceledException>(Get(p=>{
+        if (p.Stage==VerifiedTransfer.Phase.Downloading) cancel.Cancel();
+    },cancel.Token));
+    Check(scratch.ToArray().SequenceEqual(bytes[..9]));
+    Answer(bytes[9..],9);
+    replies.Peek().Content.Headers.ContentLength=null;
+    await Get();
+    Check(ranges[^1]==9 && events[^1].Reused==9 && replies.Count==0);
+    Console.WriteLine("Resumable downloads: interruption, cancellation, ranges, ignored Range, cached file and digest checks passed.");
+}
+await CheckTransfer();
 
 // Two in-memory streams exercise the complete exchange, without launching a server.
 static async Task CheckRpc()
@@ -448,6 +578,17 @@ previews.Clear();
 Check(previews.Take(third)==null);
 if (args.Contains("--check-clocks")) ClockCheck.Run();
 Console.WriteLine("CC0 sources work without MAA, game data, Windows UI, network access or bridge binaries.");
+
+sealed class OfflineReplies(Func<HttpRequestMessage,HttpResponseMessage> reply) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var result=reply(request);
+        result.RequestMessage=request;
+        return Task.FromResult(result);
+    }
+}
 
 sealed class PreviewClock : TimeProvider
 {

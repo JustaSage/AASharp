@@ -326,6 +326,14 @@
 - **复用**　`file_lock` 及上述测试按 CC0 提供，适用于 Windows 上使用同一文件和同一字节范围协调的进程。
 - **下一步**　让旧客户端并发场景继续参与回归。真实助手安装、双号日常与设备睡眠唤醒仍需分别验收。
 
+### 第 41 轮 · 下载 MAA 中断后保留进度
+
+- **问题**　首次安装的 MAA 完整包接近 300 MB。原来一次网络中断就会丢失已经下载的部分。
+- **改进**　[安装流程](maa-arknights-assistant/cli/ProvisionMaa.cs)只接续与固定版本和架构匹配的[本机缓存](maa-arknights-assistant/cli/InstallationDownload.cs)，解压前重新核对整包。拒绝错位响应，兼容忽略范围请求的下载源。保留无关文件，安装与卸载不会并发处理同一个包。
+- **验证**　[独立测试](tests/standalone/Program.cs)涵盖中断、取消、损坏、分段与完整响应切换。[Windows 测试](tests/windows/install-native/TransferChecks.cs)涵盖连续中断、硬链接、替换和权限失败。用已核验的官方 x64 ZIP 预置前 295,470,762 字节，从官方源补齐最后 65,536 字节，整包验证、解压、登记、卸载通过。
+- **复用**　[VerifiedTransfer.cs](maa-arknights-assistant/cli/VerifiedTransfer.cs) 是第 15 个可独立提取的 CC0 模块，只需 .NET 基础库，调用方负责选择临时文件和可信摘要。见[示例](tests/standalone/README.md)。合并发行物沿用 AGPL。
+- **下一步**　在安装窗口显示真实进度，让从中途接手的助手也能核对当前步骤。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

@@ -99,7 +99,18 @@ internal static partial class Cli
         catch (IOException e) when ((e.HResult&0xffff) is 32 or 80 or 183) { return null; }
     }
 
-    static Obj ProvisionPrivateMaa(string dest,bool install,string? archive)
+    static void DownloadMaa(Stream copy,string arch,(long Size,string Hash) asset,HttpClient? transport)
+    {
+        var source=new Uri($"{MaaReleaseRoot}/{SupportedMaa}/MAA-{SupportedMaa}-win-{arch}.zip");
+        using var owned=transport==null ? new HttpClient(new HttpClientHandler {UseCookies=false})
+            {Timeout=TimeSpan.FromSeconds(60)} : null;
+        owned?.DefaultRequestHeaders.UserAgent.ParseAdd("AASharp/0.3");
+        using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(10));
+        VerifiedTransfer.FetchAsync(transport ?? owned!,source,copy,asset.Size,asset.Hash,
+            cancellationToken:timeout.Token).GetAwaiter().GetResult();
+    }
+
+    static Obj ProvisionPrivateMaa(string dest,bool install,string? archive,HttpClient? transport=null)
     {
         try
         {
@@ -128,26 +139,25 @@ internal static partial class Cli
             if (claim==null) return InstallFailure("MAA_INSTALL_BUSY","AA# 安装的 MAA 已有安装请求，未重复下载");
             string pointer=Path.Combine(root,"current.json");
             string? prior=File.Exists(pointer) ? BinaryHash(pointer) : null;
-            if (new DriveInfo(Path.GetPathRoot(dest)!).AvailableFreeSpace < asset.Size)
-                return InstallFailure("INSUFFICIENT_SPACE", "下载 MAA 的磁盘空间不足");
-
             var stage = Directory.CreateDirectory(Path.Combine(root,".maa-stage-" + Guid.NewGuid().ToString("N")));
             try
             {
                 string folder = Path.Combine(stage.FullName,"app");
-                using (var copy = new FileStream(Path.Combine(stage.FullName,"release.zip"),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None))
+                bool local=!string.IsNullOrWhiteSpace(archive);
+                // A foreign or unrecognized cache stays untouched. In that case
+                // keep the previous one-shot staging behavior for this download.
+                using (var copy = (local ? null : MaaCache.Acquire(root,asset)) ??
+                    new FileStream(Path.Combine(stage.FullName,"release.zip"),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None))
                 {
-                    if (!string.IsNullOrWhiteSpace(archive))
+                    if (new DriveInfo(Path.GetPathRoot(dest)!).AvailableFreeSpace < asset.Size-copy.Length)
+                        return InstallFailure("INSUFFICIENT_SPACE", "下载 MAA 的磁盘空间不足");
+                    if (local)
                     {
-                        Require(IsRegularLocal(archive), "需要本地 MAA 官方完整 ZIP 的绝对路径");
-                        using var input = File.OpenRead(archive);
+                        Require(IsRegularLocal(archive!), "需要本地 MAA 官方完整 ZIP 的绝对路径");
+                        using var input = File.OpenRead(archive!);
                         CopyVerified(input,copy,asset.Size,asset.Hash);
                     }
-                    else
-                    {
-                        var url = new Uri($"{MaaReleaseRoot}/{SupportedMaa}/MAA-{SupportedMaa}-win-{arch}.zip");
-                        DownloadVerified(url,copy,asset.Size,asset.Hash);
-                    }
+                    else DownloadMaa(copy,arch,asset,transport);
                     var files=UnpackMaa(copy,folder);
                     var info=FileVersionInfo.GetVersionInfo(Path.Combine(folder,"MAA.exe"));
                     if (info.ProductName!="MAA" || "v"+(info.ProductVersion??"").Split('+')[0].TrimStart('v')!=SupportedMaa)
@@ -173,7 +183,11 @@ internal static partial class Cli
                     { Thread.Sleep(150 << attempt); }
                 }
                 var result = InspectPrivateMaa(dest);
-                if (Flag(result,"registered")) result["state"]="installed";
+                if (Flag(result,"registered"))
+                {
+                    result["state"]="installed";
+                    MaaCache.Remove(root);
+                }
                 return result;
             }
             finally
@@ -183,7 +197,8 @@ internal static partial class Cli
             }
         }
         catch (Exception e) when (AccessDenied(e)) { return PermissionDenied("maa"); }
-        catch (HttpRequestException) { return InstallFailure("MAA_DOWNLOAD_FAILED", "无法获取官方 MAA 完整包，可提供经核验的本地 ZIP"); }
+        catch (Exception ex) when (ex is HttpRequestException or HttpIOException or EndOfStreamException)
+        { return InstallFailure("MAA_DOWNLOAD_FAILED", "未能下载完整的 MAA。请检查网络后继续，或使用官方完整 ZIP。"); }
         catch (OperationCanceledException) { return InstallFailure("MAA_DOWNLOAD_TIMEOUT", "官方 MAA 下载超时"); }
         catch (InvalidDataException e) { return InstallFailure("MAA_INVALID_PACKAGE", e.Message); }
         catch (Exception e) when (e is IOException or ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)

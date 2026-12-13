@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: CC0-1.0
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Security.Cryptography;
@@ -8,6 +9,18 @@ namespace AASharp;
 
 internal static partial class Cli
 {
+    [StructLayout(LayoutKind.Sequential)]
+    struct FileHandleInfo
+    {
+        public uint Attributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME Created, Accessed, Written;
+        public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileHandleInfo info);
+
     static Obj UninstallAssistant(Obj p) => Distribution.Uninstall(p);
     static int FinishUninstall(string token) => Distribution.Finish(token);
 

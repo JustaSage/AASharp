@@ -19,6 +19,12 @@
 
 支持 MCP 的助手可直接查询 `maa_desktop_status` 的[安装进度](native-mcp.md#查看安装进度)。普通用户在终端使用 `aa# desktop-status`。关闭 MAA 后请从开始菜单重新打开 AA#，不必因没有活动窗口而重装。
 
+## 依赖下载中断
+
+开发版 preview.10 在安装 MAA 时保留本次下载的部分内容。网络恢复后继续安装即可。有完整缓存时先在本机校验。同一次安装中，如果部分文件拼接后校验失败，会从头重新下载一次。只有官方固定版本、架构、长度及 SHA-256 全部匹配时才可安装。
+
+[下载源可以忽略范围请求](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.2)。AA# 会将完整响应从头处理，只有[起点和总长相符的分段响应](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.4)才会接在已有内容后面。旧版本、来源不明或被替换的缓存不会用于续传。安装成功和标准卸载时只清理可核对归属的缓存。此功能只用于 MAA 依赖，离线 ZIP 与 AA# 自身升级仍单独校验。
+
 ## Windows 桌面版
 
 Windows AA# 使用独立的官方 MAA 安装。按[Windows 安装指南](../../INSTALL.md)核对本次版本，从开始菜单启动 **AA#**，再按[原生 MCP 接入说明](native-mcp.md)连接宿主。运行安装包、CLI 和 MCP 都不需要 Python，也无需手工构建或更换 DLL。

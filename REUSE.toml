@@ -61,6 +61,7 @@ path = [
   "maa-arknights-assistant/cli/HealthMarker.cs",
   "maa-arknights-assistant/cli/Human.cs",
   "maa-arknights-assistant/cli/Installation.cs",
+  "maa-arknights-assistant/cli/InstallationDownload.cs",
   "maa-arknights-assistant/cli/InstallationGuides.cs",
   "maa-arknights-assistant/cli/InstallationLegacy.cs",
   "maa-arknights-assistant/cli/InstallationStartup.cs",
@@ -95,6 +96,7 @@ path = [
   "maa-arknights-assistant/cli/RunTimeline.cs",
   "maa-arknights-assistant/cli/SelectionOrder.cs",
   "maa-arknights-assistant/cli/SourceZip.cs",
+  "maa-arknights-assistant/cli/VerifiedTransfer.cs",
   "maa-arknights-assistant/cli/Schedule.cs",
   "maa-arknights-assistant/cli/ScheduleHistory.cs",
   "maa-arknights-assistant/cli/SchedulePreview.cs",
@@ -234,6 +236,7 @@ path = [
   "tests/windows/cli-flow/EmulatorCases.cs",
   "tests/windows/gui/HostedQueue.cs",
   "tests/windows/install-native/Fixture.cs",
+  "tests/windows/install-native/TransferChecks.cs",
   "tests/windows/mumu-keepalive.md",
 ]
 precedence = "aggregate"

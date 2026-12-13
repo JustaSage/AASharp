@@ -1,6 +1,5 @@
+// SPDX-License-Identifier: CC0-1.0
 using System.Security.Cryptography;
-using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
 
 namespace AASharp;
 
@@ -21,18 +20,6 @@ internal static partial class Cli
         new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
     // Match an open file rather than a path so rotation cannot replay an old log.
-    [StructLayout(LayoutKind.Sequential)]
-    struct LogFileInfo
-    {
-        public uint Attributes;
-        public System.Runtime.InteropServices.ComTypes.FILETIME Created, Accessed, Written;
-        public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
-    }
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    static extern bool GetFileInformationByHandle(SafeFileHandle handle, out LogFileInfo info);
-
     static string LogFileId(FileStream stream)
     {
         if (!GetFileInformationByHandle(stream.SafeFileHandle, out var info))
