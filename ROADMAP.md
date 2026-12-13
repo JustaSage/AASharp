@@ -446,6 +446,14 @@
 - **复用**　[ServiceDay.CompletedAcrossReset](maa-arknights-assistant/cli/ServiceDay.cs) 可按 CC0 独立使用。游戏和定时记录的解释保留在 AA# 里，合并发行物沿用 AGPL。
 - **下一步**　复核面板、终端和 MCP 对相同回执的显示，检查发版前试用包与独立源码的一致性。
 
+### 第 56 轮 · 输错参考服时直接说明可选项
+
+- **问题**　用隔离的单文件终端输入 `aa# status --game-day official`，旧校验会报连接故障。实际只是客户端名称的大小写与 MAA 内部代码不一致。
+- **改进**　终端参数接受六种客户端名的大小写变化。拼错时直接列出用法与可选项，不连接 MAA 或改选当前配置。`aa# status --game-day --help` 打开查询帮助。MCP 保留严格枚举，离线未指定时返回 `clients` 与 `choose_client`。
+- **验证**　[终端测试](tests/windows/check_plan.py)核对六种大小写输入和错误拼写，空回执时没有额外请求。另用独立时区计算对照六个客户端的 CLI 与 MCP，跨刷新计数和起止边界一致。[MCP 测试](tests/windows/check_cli_mcp.py)验证大小写错误仍被拒绝。
+- **复用**　[GameClock.cs](maa-arknights-assistant/cli/GameClock.cs) 的客户端表和命令行解析采用 CC0，依赖 AA# 的请求结构。单文件程序仍按 AGPL 分发。
+- **下一步**　复查离线查询已有回执时等待宿主响应的开销，保留在线核对能力。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

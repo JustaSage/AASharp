@@ -38,6 +38,7 @@ def check(executable):
         assert json.loads(run("--json","--help"))["actions"]==json.loads(run("catalog","--json"))["actions"]
         text=run("help","status")
         assert text==run("status","--help")==run("--text","status","-h")
+        assert text==run("status","--game-day","--help")
         assert all(b"aa# status "+opt in text for opt in (b"--brief",b"--recent",b"--today",b"--game-day"))
         assert b"04:00" in text and b"YoStarEN" in text
         assert b"aa# schedule --recent" in text and b"Options: view" not in text

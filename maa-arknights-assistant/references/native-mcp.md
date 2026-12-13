@@ -105,7 +105,7 @@ Windows preview.10 支持 `maa_status {"view":"brief"}`。适合回答「两个�
 
 按 `confirmed_at`、`profile`（如有）和 `completed_tasks`（如有）说明[今日回执](tasks.md#今天跑过哪些任务)。`limited=true` 表示存在缺失、异常或超出保留上限。`check_latest=true` 时先核对最近一轮。这里的 `ok=true` 仅表示查询成功，不代表已连上 MAA、所有账号都执行过或可以自动接续。查原生定时另用 `maa_schedule {"view":"recent"}`。
 
-问「从游戏刷新到现在」时，调用 [`maa_status {"view":"game_day"}`](tasks.md#游戏刷新后完成了什么)。默认读取当前配置的参考服，`client_source=active_profile`。离线或指定参考服时可用 `{"view":"game_day","client":"Official"}`，此时 `client_source=explicit`。遇到 `GAME_CLOCK_REQUIRED` 时先确认参考服，勿自行猜测。
+问「从游戏刷新到现在」时，调用 [`maa_status {"view":"game_day"}`](tasks.md#游戏刷新后完成了什么)。默认读取当前配置的参考服，`client_source=active_profile`。离线或指定参考服时可用 `{"view":"game_day","client":"Official"}`，此时 `client_source=explicit`。遇到 `GAME_CLOCK_REQUIRED` 时按返回的 `clients` 列表确认参考服，使用规范名称，勿自行猜测。
 
 - 说明 `reference_client`、`server_offset` 和 `game_date`。`since` 是本次刷新，`as_of` 是查询时刻，`next_reset_at` 是下次刷新，三者含各自的本地 UTC 偏移。查询包含从 `since` 到 `as_of` 的已确认回执，两端均计入。参考服只定义时间范围，其他服也可能出现。
 - 游戏日与近 24 小时的计数和来源字段相同。按证据回答，勿自行推断每个账号的游戏内完成状态。

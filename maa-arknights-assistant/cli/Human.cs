@@ -155,7 +155,9 @@ internal static partial class Cli
             "DEPOT_UNVERIFIED" or "NO_PROTECTED_TASKS"=>ReviewIssue(code,false)+".",
             "BUSY"=>"A task is in progress. Run aa# status to check it.",
             "MCP_DISABLED"=>"Enable local MCP control in AA#.",
-            "GAME_CLOCK_REQUIRED"=>"Choose a reference clock. Run aa# status --game-day followed by Official, Bilibili, txwy, YoStarEN, YoStarJP or YoStarKR.",
+            "GAME_CLOCK_REQUIRED"=>"Choose a reference clock. For example, run aa# status --game-day Official.\n"+
+                "Available clients: "+string.Join(", ",GameClock.Clients)+".",
+            "STATUS_USAGE"=>"Choose one status view. Only --game-day takes a client. Run aa# help status.",
             "DESKTOP_REQUIRED"=>"Open AA# from the Start menu.",
             "PLAN_REQUIRED" or "PLAN_ARGUMENTS"=>"Preview the task with maa_plan and use its start_request.",
             "PLAN_CHANGED" when Str(r,"reason")=="game_day_changed"=>"A selected profile changed game days. Check the new receipts with aa# plan --profiles before starting.",

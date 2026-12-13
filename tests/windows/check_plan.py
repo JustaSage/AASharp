@@ -156,6 +156,19 @@ class PlanBox(Mailbox):
         assert review["game_day"]["latest_reset_at"]==review["items"][0]["game_day"]["since"]
         stamp,reset=(datetime.fromisoformat(review["game_day"][key]) for key in ("as_of","next_reset_at"))
         assert review["game_day"]["reset_during_review"]==(reset-stamp<=timedelta(minutes=15))
+        self.reads.clear()
+        for bad in ("Officia1","unknown","--today"):
+            error=self.command("status","--game-day",bad,ok=False)
+            assert "aa# status --game-day Official" in error and "YoStarEN" in error and "connection" not in error
+            assert bad not in error
+        assert self.call("status",{"view":"game_day","client":"no","extra":"ignored"},success=False)["code"]=="STATUS_USAGE"
+        assert self.call("status",{"view":"today","client":"Official"},success=False)["code"]=="STATUS_USAGE"
+        assert not self.reads
+        for typed,canonical in (("official","Official"),("BILIBILI","Bilibili"),("Txwy","txwy"),
+                                ("yostaren","YoStarEN"),("YoStarJp","YoStarJP"),("yostarKR","YoStarKR")):
+            clock=json.loads(self.command("--json","status","--game-day",typed))
+            assert clock["client_source"]=="explicit" and clock["reference_client"]==canonical
+        assert not self.reads
         assert [item["profile"] for item in review["items"]] == PROFILES
         assert review["items"][0]["combat"][0]["uneven_series"]
         assert review["items"][0]["tasks"] == ["StartUp", "Award", "Fight"]

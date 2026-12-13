@@ -57,8 +57,8 @@ internal static partial class Cli
             case "status" when Str(p,"view")=="game_day":
                 return GameDayStatus(p);
             case "status" when p.Count!=0:
-                Require(p.Count==1 && Str(p,"view") is "brief" or "today" or "recent",
-                    "请用 aa# status、aa# status --brief、aa# status --today、aa# status --recent 或 aa# status --game-day");
+                if (p.Count!=1 || Str(p,"view") is not ("brief" or "today" or "recent"))
+                    return Problem("STATUS_USAGE","请用 aa# status --help 查看查询范围，client 仅用于 game_day。");
                 return Str(p,"view")=="brief" ? BriefStatus() : ReceiptView(Current(),DateTimeOffset.UtcNow,
                     TimeZoneInfo.Local,Str(p,"view")=="recent" ? ReceiptPeriod.Recent : ReceiptPeriod.Today);
             case "docs":
@@ -188,6 +188,7 @@ internal static partial class Cli
             if (args is ["--licenses"] && !machine) { PrintLicenses(); return 0; }
             if (args is ["--bundle-info"]) { Console.WriteLine(Json(BundleInfo())); return 0; }
             if (args is ["help" or "-h" or "--help",var topic]) args=[topic,"--help"];
+            if (args is ["status","--game-day","--help" or "-h"]) args=["status","--help"];
             if (args is [var command,"--help" or "-h"])
             {
                 if (command=="examples") return PrintResult("examples",ExampleCommand([]),machine);
@@ -228,7 +229,8 @@ internal static partial class Cli
             if (args is ["status","--today"]) args=["status","{\"view\":\"today\"}"];
             if (args is ["status","--recent"]) args=["status","{\"view\":\"recent\"}"];
             if (args is ["status","--game-day"]) args=["status","{\"view\":\"game_day\"}"];
-            if (args is ["status","--game-day",var client]) args=["status",Json(new Obj { ["view"]="game_day",["client"]=client })];
+            if (args is ["status","--game-day",var client]) args=["status",Json(new Obj {
+                ["view"]="game_day",["client"]=GameClock.ClientArgument(client) })];
             if (args is ["stop","--run",var runId] && RunId(runId)) args=["stop",Json(StopRequest(runId))];
             if (args is ["--launch","--skip-startup-auto-run"]) args=["--launch"];
             if (args is ["--launch"] or ["open"]) return PrintResult("open",OpenMaa(),machine);

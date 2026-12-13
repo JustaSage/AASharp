@@ -202,6 +202,8 @@ def check(exe, root):
         assert not any(k in recent for k in ("activity","workflow","setup","gui"))
         missing = once("call","maa_status",'{"view":"game_day"}')
         assert not missing["ok"] and missing["code"]=="GAME_CLOCK_REQUIRED"
+        assert missing["next_action"]=="choose_client"
+        assert missing["clients"]==tools["maa_status"]["inputSchema"]["properties"]["client"]["enum"]
         game = once("call","maa_status",'{"view":"game_day","client":"YoStarEN"}')
         assert game["ok"] and game["view"]=="game_day" and game["reference_client"]=="YoStarEN"
         assert game["client_source"]=="explicit" and game["server_offset"]=="-07:00"
@@ -236,6 +238,7 @@ def check(exe, root):
                            ("status", {"view":"recent","allow":["stone"]}),
                            ("status", {"view":"brief","allow":["stone"]}),
                            ("status", {"view":"game_day","client":"wrong"}),
+                           ("status", {"view":"game_day","client":"official"}),
                            ("status", {"view":"recent","client":"Official"}),
                            ("status", {"client":"Official"}),
                            ("confirm_agreement", {}), ("confirm_agreement", {"accept":"yes"}),

@@ -7,12 +7,17 @@ internal static partial class Cli
     // source. A clock is a choice of time window, never a receipt identity.
     sealed record GameClock(string Client,ServiceDay Day)
     {
-        internal static int? OffsetHours(string client)=>client switch {
-            "Official" or "Bilibili" or "txwy"=>8,
-            "YoStarJP" or "YoStarKR"=>9,
-            "YoStarEN"=>-7,
-            _=>null
+        static readonly Dictionary<string,int> Offsets=new(StringComparer.Ordinal) {
+            ["Official"]=8, ["Bilibili"]=8, ["txwy"]=8, ["YoStarEN"]=-7, ["YoStarJP"]=9, ["YoStarKR"]=9
         };
+
+        internal static IEnumerable<string> Clients=>Offsets.Keys;
+        internal static int? OffsetHours(string client)=>Offsets.TryGetValue(client,out int hours) ? hours : null;
+
+        // Only the human positional argument tolerates case differences.
+        // The MCP schema and the MAA snapshots use the exact client codes.
+        internal static string ClientArgument(string value)=>Clients.FirstOrDefault(
+            key=>key.Equals(value,StringComparison.OrdinalIgnoreCase))??value;
 
         internal static GameClock? For(string client,DateTimeOffset now)=>
             OffsetHours(client) is int hours ? new(client,ServiceDay.At(now,TimeSpan.FromHours(hours),new TimeOnly(4,0))) : null;
@@ -76,8 +81,11 @@ internal static partial class Cli
 
     static Obj GameDayStatus(Obj request)
     {
-        Options(request,"view","client");
         bool chosen=request.ContainsKey("client");
+        // A reference clock is independent of emulator selection. Never
+        // interpret an invalid explicit choice as permission to use the host.
+        if (request.Count!=(chosen ? 2 : 1) || Str(request,"view")!="game_day")
+            return Problem("STATUS_USAGE","游戏日只接受 view=game_day 和可选的参考服 client。");
         string client=Str(request,"client");
         if (!chosen)
         {
@@ -86,7 +94,12 @@ internal static partial class Cli
         }
         var now=DateTimeOffset.UtcNow;
         if (GameClock.For(client,now) is not {} clock)
-            return Problem("GAME_CLOCK_REQUIRED","请指定用于计算刷新时间的 client，可选 Official、Bilibili、txwy、YoStarEN、YoStarJP 或 YoStarKR。");
+        {
+            var missing=Problem("GAME_CLOCK_REQUIRED","请指定用于计算刷新时间的 client，可选 "+
+                string.Join("、",GameClock.Clients)+"。","status","choose_client");
+            missing["clients"]=AccountStrings(GameClock.Clients);
+            return missing;
+        }
         var result=ReceiptView(Current(),now,TimeZoneInfo.Local,ReceiptPeriod.GameDay,clock);
         result["client_source"]=chosen ? "explicit" : "active_profile";
         return result;
