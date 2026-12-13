@@ -22,6 +22,8 @@
 
 开发版 preview.10 全新安装使用 [MAA v6.23.4](https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/tag/v6.23.4)。安装窗口会显示下载量、百分比和本次续传用到的内容。点 **暂停下载** 可以稍后再打开 AA# [继续安装](maa-arknights-assistant/references/setup.md#依赖下载中断)。手边有窗口所列的官方完整包时，选 **选择本地 ZIP** 即可。
 
+由 AA# 安装的 MAA 已从 6.23.3 自行更新到 6.23.4 时，开发版会[核对新版本](maa-arknights-assistant/references/setup.md#升级与回退)，保留已有配置。
+
 1. 安装器会为已检测到的豆包桌面版添加 AA# 技能，保留自定义说明。支持原生 MCP 的助手也可以从 MAA「设置」右边的「AA#」页复制接入配置，导入后重连。
 2. 让助手准备环境，或自己点击「准备环境」。AA# 连接模拟器并核对截图和触控。处理协议后会完成首次向导，回到「一键长草」。
 3. AA# 会尝试唤醒当前或唯一的已保存账号。不能确定账号时按提示选择。遇到身份验证请在游戏内完成，再继续准备。助手会核对游戏主页，安装期间不刷关。

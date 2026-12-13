@@ -44,8 +44,33 @@ internal static partial class Cli
         },16384);
     }
 
-    static string ValidatePrivateMaa(string folder)
+    const string TaskFile="resource/tasks/tasks.json";
+    sealed record UpgradePins(Obj PreviousCore,Obj PreviousProgram,Obj Program,Obj Resources);
+    static readonly Lazy<UpgradePins> MaaUpgrade=new(()=>
     {
+        using var stream=typeof(Cli).Assembly.GetManifestResourceStream("MaaUpgrade.json")
+            ?? throw new InvalidDataException("缺少 MAA 版本核对表");
+        var table=JsonNode.Parse(stream,documentOptions:new() {AllowDuplicateProperties=false})!.AsObject();
+        var row=table["architectures"]?[WindowsArch];
+        Require(Str(table,"previous")==PreviousMaa && Str(table,"current")==SupportedMaa &&
+            Str(row,"previous_archive")==MaaAsset(WindowsArch,PreviousMaa).Hash &&
+            Str(row,"current_archive")==MaaAsset(WindowsArch).Hash,"MAA 版本核对表与安装包不一致");
+        var pins=new UpgradePins(row!["previous_core"]!.AsObject(),row["previous_program"]!.AsObject(),
+            row["program"]!.AsObject(),table["resources"]!.AsObject());
+        string[] programs=["MAA.exe","MAA.dll","MaaCore.dll","MAA.Updater.exe","MAA.deps.json","MaaUtils.dll","filelist.txt"];
+        static bool Valid(Obj entries)=>entries.All(e=>SafePrivateName(e.Key) &&
+            Regex.IsMatch(Str(entries,e.Key),@"\A[a-f0-9]{64}\z"));
+        Require(new[]{pins.PreviousCore,pins.PreviousProgram,pins.Program,pins.Resources}.All(Valid) &&
+            RequiredMaaFiles.All(pins.PreviousCore.ContainsKey) && pins.Resources.ContainsKey(TaskFile) &&
+            pins.Resources.All(e=>e.Key.StartsWith("resource/",StringComparison.Ordinal)) &&
+            new[]{pins.PreviousProgram,pins.Program}.All(p=>p.Count==programs.Length && programs.All(p.ContainsKey)),
+            "MAA 版本核对表不完整");
+        return pins;
+    });
+
+    static string ValidatePrivateMaa(string folder,out bool upgraded)
+    {
+        upgraded=false;
         string marker=Path.Combine(folder,MaaOwner),manifest=Path.Combine(folder,MaaFiles);
         Require(IsRegularLocal(marker) && File.Exists(marker) && IsRegularLocal(manifest) && File.Exists(manifest)
             && new FileInfo(manifest).Length is >0 and <=MaaManifestLimit,"缺少 AA# 安装的 MAA 归属记录");
@@ -55,10 +80,35 @@ internal static partial class Cli
             string.Equals(Str(owner,"directory"),Path.GetFullPath(folder),StringComparison.OrdinalIgnoreCase) &&
             version is SupportedMaa or PreviousMaa && Str(owner,"arch")==WindowsArch &&
             Str(owner,"archive_sha256")==MaaAsset(WindowsArch,version).Hash && BinaryHash(manifest)==Str(owner,"files_sha256") &&
-            owner["core"] is Obj core && RequiredMaaFiles.All(file=>BinaryHash(Path.Combine(folder,file))==Str(core,file)
-                || (file==RuntimeFile && ReadRuntime(folder,folder,Str(core,file)).Digest.Length!=0)),
+            owner["core"] is Obj,
             "AA# 安装的 MAA 归属记录或必要组件不匹配");
-        return version;
+        var core=owner["core"]!.AsObject();
+        bool Matches(string name,string digest)
+        {
+            string path=Path.Combine(folder,name);
+            return IsRegularLocal(path) && File.Exists(path) && BinaryHash(path)==digest;
+        }
+        if (version==SupportedMaa)
+        {
+            Require(RequiredMaaFiles.All(file=>Matches(file,Str(core,file)) ||
+                (file==RuntimeFile && ReadRuntime(folder,folder,Str(core,file)).Digest.Length!=0)),
+                "AA# 安装的 MAA 必要组件不匹配");
+            return version;
+        }
+
+        // MAA can replace its own program files. Keep the original receipt and
+        // require one coherent official set, including the unchanged .NET loader.
+        var pins=MaaUpgrade.Value;
+        Require(JsonNode.DeepEquals(core,pins.PreviousCore),"原安装记录与官方 MAA 组件不匹配");
+        ReadRuntime(folder,folder,Str(core,RuntimeFile));
+        string executable=BinaryHash(Path.Combine(folder,"MAA.exe"));
+        upgraded=executable==Str(pins.Program,"MAA.exe");
+        var program=upgraded ? pins.Program : pins.PreviousProgram;
+        Require(executable==Str(program,"MAA.exe") &&
+            program.All(kv=>kv.Key=="MAA.exe" || Matches(kv.Key,Str(program,kv.Key))) &&
+            Matches(TaskFile,Str(upgraded ? pins.Resources : core,TaskFile)),
+            "未能核对完整的 MAA 程序版本");
+        return upgraded ? SupportedMaa : PreviousMaa;
     }
 
     static void CheckPrivateTree(string folder,bool configOnly=false)
@@ -83,10 +133,18 @@ internal static partial class Cli
             if (!IsRegularLocal(root) || !Path.GetFileName(root).Equals("AASharp",StringComparison.OrdinalIgnoreCase))
                 return false;
             string folder=Path.Combine(root,"MAA");
-            if (PrivateAppPath(folder)==null) return true;
+            if (PrivateAppPath(folder,out _,out bool upgraded)==null) return true;
             CheckPrivateTree(folder);
             var files=ReadObject(Path.Combine(folder,MaaFiles),MaaManifestLimit);
             Require(files!=null && RequiredMaaFiles.All(files.ContainsKey),"MAA 清单不完整");
+            if (upgraded)
+            {
+                // In memory only. Leave locally changed files in the backup,
+                // including resources downloaded later by MAA itself.
+                var pins=MaaUpgrade.Value;
+                foreach (var (name,value) in pins.Program.Concat(pins.Resources))
+                    files[name]=value!.GetValue<string>();
+            }
             Require(files.All(kv=>SafePrivateName(kv.Key)),"MAA 的包文件名无效");
             // A loaded Windows executable cannot be opened for exclusive writing.
             using (File.Open(Path.Combine(folder,"MAA.exe"),FileMode.Open,FileAccess.ReadWrite,FileShare.None)) { }

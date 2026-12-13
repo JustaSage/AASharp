@@ -60,7 +60,7 @@ internal static partial class Cli
         Require(bridge.Length>0 && manuals>0 && ResourceText("AccountsVision.ps1").Length>0
             && ResourceText("notices/CC0-1.0.txt").Length>0 && ResourceText("notices/MAA-AGPL-3.0.txt").Length>0
             && ResourceText("notices/dotnet-LICENSE.txt").Length>0 && ResourceText("notices/dotnet-WindowsDesktop-LICENSE.txt").Length>0
-            && ResourceText("MaaAccountLayout.json").Length>0
+            && ResourceText("MaaAccountLayout.json").Length>0 && MaaUpgrade.Value.Program.Count>0
             && ResourceText("notices/dotnet-THIRD-PARTY-NOTICES.txt").Length>0 && Docs("账号切换")["hits"] is Arr { Count:>0 },
             "AA# 内嵌资源自检失败");
         return new() { ["ok"]=true, ["version"]=BuildVersion, ["runtime"]="dotnet-single-file", ["fixture"]=FixtureBuild, ["actions"]=Actions.Length,

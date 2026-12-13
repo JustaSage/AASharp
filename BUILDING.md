@@ -98,6 +98,15 @@ python -B tests/windows/check_hosted_flow.py (Get-Command dotnet).Source
 
 开发版 preview.10 的新安装校验 `MAA-v6.23.4-win-x64.zip` 或 `MAA-v6.23.4-win-arm64.zip`。使用 [官方完整包](https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/tag/v6.23.4)。仍识别原先由 AA# 登记且组件匹配的 v6.23.3 安装。
 
+验证 MAA 自行升级时，将 [v6.23.3](https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/tag/v6.23.3) 与 [v6.23.4](https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/tag/v6.23.4) 的 x64 和 ARM64 官方完整 ZIP 放入同一目录。保留下载时的文件名。
+
+```powershell
+python -B tools/check_maa_packages.py D:\Downloads\MAA
+dotnet run --project tests/windows/install-native -c Release -- --maa-upgrade D:\Downloads\MAA
+```
+
+第一条离线核对四个 ZIP 的长度与 SHA-256，逐项比较内容并检查 [MaaUpgrade.json](maa-arknights-assistant/cli/MaaUpgrade.json)。维护者审阅版本变化后可加 `--write` 重新生成表。若上游删除文件、更改启动配置、变动程序清单或不同架构的资源有差异，需要先评估迁移方式。第二条只读取当前架构的两个完整包，临时解压旧版并用新版文件模拟增量更新。它检查原始和 AA# 管理的启动配置、混装、缺件、个人文件与卸载，整个过程不启动 MAA。
+
 当完整包的资源与线上版本一致时，运行上述 WPF 测试并添加 `-CheckCurrentResources`。它核对首次启动和重启各有一次成功的原生检查、没有资源下载、内存和磁盘上的版本均未变动。它也检查未保存 CDK 时的启动提示。此选项与 `-CheckResourceUpdate` 互斥。
 
 选择资源版本早于当前线上版本的 MAA 官方完整包，加上 `-CheckResourceUpdate` 可做联网回归。测试会核对 MAA 只检查和下载一次、加载后的时间与磁盘一致、重启不重复下载。最后只在测试目录切换到 Mirror 酱，验证没有 CDK 时不创建启动警告，且原生的程序和资源检查各执行一次。启动条件、空闲判断、凭据状态变化和重试间隔可用 `dotnet run --project tests/native-diagnostics -c Release` 离线测试。

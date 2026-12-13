@@ -7,14 +7,17 @@ internal static partial class Cli
 
     static string? PrivateAppPath(string folder)=>PrivateAppPath(folder,out _);
 
-    static string? PrivateAppPath(string folder,out string version)
+    static string? PrivateAppPath(string folder,out string version)=>PrivateAppPath(folder,out version,out _);
+
+    static string? PrivateAppPath(string folder,out string version,out bool upgraded)
     {
         version="";
+        upgraded=false;
         Require(IsRegularLocal(folder),"MAA 安装目录不能是链接");
         if (!Path.Exists(folder)) return null;
         Require(Directory.Exists(folder) && CompleteMaa(folder),"MAA 安装目录被占用或组件不全，已保留原文件");
         CheckPrivateTree(folder,configOnly:true);
-        version=ValidatePrivateMaa(folder);
+        version=ValidatePrivateMaa(folder,out upgraded);
         return Path.Combine(folder,"MAA.exe");
     }
 

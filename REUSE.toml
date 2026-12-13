@@ -33,6 +33,8 @@ path = [
   "packaging/Write-ReleaseNotices.ps1",
   "packaging/install.ps1",
   "tools/check_licenses.py",
+  "tools/check_maa_packages.py",
+  "maa-arknights-assistant/cli/MaaUpgrade.json",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "AA# contributors"
@@ -246,6 +248,7 @@ path = [
   "tests/windows/gui/HostedQueue.cs",
   "tests/windows/install-native/Fixture.cs",
   "tests/windows/install-native/TransferChecks.cs",
+  "tests/windows/install-native/UpgradeChecks.cs",
   "tests/windows/mumu-keepalive.md",
 ]
 precedence = "aggregate"

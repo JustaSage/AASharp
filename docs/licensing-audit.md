@@ -14,6 +14,7 @@
 | 内容 | 核对结果 |
 | --- | --- |
 | CLI、MCP、安装、脚本、文档和测试 | 本仓库维护的实现、接口测试、模拟对象、合成数据、配置、手册文字与脚本可选 CC0。产品名、接口名、外部文档链接及版本号用于说明兼容性。外部文件和关联权利没有随这些文字转授。 |
+| MAA 升级核对 | [本地比较工具](../tools/check_maa_packages.py)和[摘要表](../maa-arknights-assistant/cli/MaaUpgrade.json)采用 CC0。表中仅记录两个官方版本的版本号、架构、相对路径和文件摘要。生成方式见[构建说明](../BUILDING.md)。官方程序、资源和许可证原文未收入表内，继续适用各自的条款。 |
 | 账号实现 | 将上游任务数据从 C# 和 Python 分离到 [MaaAccountLayout.json](../maa-arknights-assistant/cli/MaaAccountLayout.json)。Windows OCR、候选行处理、重名拦截、显示名规范化及相应测试可选 CC0。完整账号流程依赖该数据文件和另行安装的 MAA 模板。 |
 | Windows 桥接 | 独立分出了显示文字、WPF 视图、页面操作、向导调度和资源状态机。启动与通信代码也可选 CC0。九个直接操作 MAA 内部结构的完整文件保留 AGPL，逐个原因见[例外表](../maa-arknights-assistant/references/licensing.md#完整文件仍按-agpl-30-only-分发)。这是本项目对具体版本的保守分发选择，不表示所有调用同类接口的独立代码都必须使用相同许可。 |
 | 测试产物 | [独立项目](../tests/standalone/Standalone.csproj)直接编译可选 CC0 的独立源码，关闭默认源文件收集。账号测试和 CLI 流程测试会嵌入受限任务表，模拟编译的输出须按实际组成处理。 |

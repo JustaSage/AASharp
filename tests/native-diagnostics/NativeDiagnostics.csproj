@@ -16,5 +16,6 @@
     <Compile Include="../../maa-arknights-assistant/cli/*.cs" />
     <Compile Include="../../maa-arknights-assistant/bridge/windows/ResourceWatch.cs" Link="ResourceWatch.cs" />
     <EmbeddedResource Include="../../maa-arknights-assistant/cli/Knowledge.json" LogicalName="Knowledge.json" />
+    <EmbeddedResource Include="../../maa-arknights-assistant/cli/MaaUpgrade.json" LogicalName="MaaUpgrade.json" />
   </ItemGroup>
 </Project>

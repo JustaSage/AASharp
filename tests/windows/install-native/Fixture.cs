@@ -165,9 +165,7 @@ internal static partial class Cli
         Require(!Flag(InspectPrivateMaa(dest),"ok"),"version must match the original official package");
         legacy["archive_sha256"]=MaaAsset(WindowsArch,PreviousMaa).Hash;
         Atomic(marker,legacy);
-        var legacyInfo=InspectPrivateMaa(dest);
-        Require(Flag(legacyInfo,"registered") && Str(legacyInfo,"version")==PreviousMaa &&
-            Str(legacyInfo,"sha256")==MaaAsset(WindowsArch,PreviousMaa).Hash,"a recognized old install keeps its own identity");
+        Require(!Flag(InspectPrivateMaa(dest),"ok"),"relabeling a directory is not proof of a previous install");
         legacy["version"]="v6.23.0";
         Atomic(marker,legacy);
         Require(!Flag(InspectPrivateMaa(dest),"ok"),"unverified releases stay untouched");
@@ -580,6 +578,7 @@ internal static partial class Cli
         try
         {
             string home=stage.FullName;
+            if (args is ["--maa-upgrade",var directory]) { CheckOfficialUpgrade(home,directory); return 0; }
             if (args is ["--official-maa",var zip]) { CheckOfficialArchive(home,zip); return 0; }
             if (args is ["--resume-official-maa",var sample]) { CheckOfficialArchive(home,sample,true); return 0; }
             if (args.Length!=0) return 2;

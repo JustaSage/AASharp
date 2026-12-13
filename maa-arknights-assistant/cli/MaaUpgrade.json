@@ -1,0 +1,105 @@
+{
+  "architectures": {
+    "x64": {
+      "previous_archive": "6ca71bc60b54b09a4a6b59246ce71c2ae07bf40cf67f4e8bf78599192ad2643a",
+      "current_archive": "00089f458e63ec3da139e4d651bef0b8492c5315e0d2f6f742fa49a6cef5007f",
+      "previous_core": {
+        "MAA.exe": "fb65b350531a813a329cc1a8e9fc4f331ca7bfa459301d51396de9da3094327d",
+        "MAA.dll": "d701f16efae1f4f81d6883767841525630a866f10e840d76ed64dc6c46787a97",
+        "MaaCore.dll": "58c1e1be1b990d305ad269fe8218c5a7ed651229550bdb58cb494596b02daa08",
+        "MAA.runtimeconfig.json": "b23df37267d92f0119a675b79bf75a234b31186fae61235306f1a632dcadbdd5",
+        "resource/tasks/tasks.json": "4fbecf0d8d40497285eabe7f6d774a6177a0bf4391fda0126f51ae4d20b178e4"
+      },
+      "previous_program": {
+        "MAA.Updater.exe": "3b8bdaaecc0dc21d02222f36755b33ed1ed9413f8c20f3952d811d1a6db85467",
+        "MAA.deps.json": "605570267d8ada461293df43d335f45e3655bb4382d259778da77f8e05778345",
+        "MAA.dll": "d701f16efae1f4f81d6883767841525630a866f10e840d76ed64dc6c46787a97",
+        "MAA.exe": "fb65b350531a813a329cc1a8e9fc4f331ca7bfa459301d51396de9da3094327d",
+        "MaaCore.dll": "58c1e1be1b990d305ad269fe8218c5a7ed651229550bdb58cb494596b02daa08",
+        "MaaUtils.dll": "f3951275d4fd8e3db1e7dd876b9efcedf655eab11cc488d46ab62cb9bc8e6c61",
+        "filelist.txt": "866e774c1d1424b585a289886065b7a67774e6e9888953188c3f4ce81b40effb"
+      },
+      "program": {
+        "MAA.Updater.exe": "e7db276b725409bd9e32d8538fe6199092821e63a943dcc7a353868da5125ab8",
+        "MAA.deps.json": "014eb55d0d3c3423a5c95c4cbde9f4a3d9b8ce6f8f6359bcdca3c5412b12cddf",
+        "MAA.dll": "3bc6a0bf6884c249b63f7a277c383d40903c2793fd27e4a2bdc256761be940fe",
+        "MAA.exe": "b85039cf803368c0517657a95a40e34d4c640c26c8bf2af87546366cc8f6bd14",
+        "MaaCore.dll": "c42da069a3f03b8d1ce274674158212d06b0d8c34691ef4c377c4a313302e076",
+        "MaaUtils.dll": "d50b6db66f6580ff1787435658a30f6406b8d7fd7148183b9b5a7c7701d5826f",
+        "filelist.txt": "d174f712e18bff3b80fa1dd5d1909eada8ae6bc6d65e8fa623fca72a90592d6c"
+      }
+    },
+    "arm64": {
+      "previous_archive": "e9a38e1acaa2ab987bd094f9a10eec242c50f60ea8c742e46701445f583d6310",
+      "current_archive": "ca613aff9f874fca3d5833593bdf9cb4b4759e49d05490da205e066571eee9ae",
+      "previous_core": {
+        "MAA.exe": "e499d5de77d21e86be29fcbea61a3f5956389e044430f4254295c2cda379a831",
+        "MAA.dll": "b98788728e8687967393195f393a4453641c9993bf344a463e9c7aea25a6c476",
+        "MaaCore.dll": "424c7d2f407cb24ef6542cb108dd62b82b2e257ac5b6e6b9b5038121bbc0ca04",
+        "MAA.runtimeconfig.json": "b23df37267d92f0119a675b79bf75a234b31186fae61235306f1a632dcadbdd5",
+        "resource/tasks/tasks.json": "4fbecf0d8d40497285eabe7f6d774a6177a0bf4391fda0126f51ae4d20b178e4"
+      },
+      "previous_program": {
+        "MAA.Updater.exe": "eb62b798ecb83a456e1a5f102fbe9cb44c624016d4ad322bddf2ca628a9d1371",
+        "MAA.deps.json": "40c6157f007d721998b070298c1b3eccb705ab5a1bfcf961055c3dc3c0419357",
+        "MAA.dll": "b98788728e8687967393195f393a4453641c9993bf344a463e9c7aea25a6c476",
+        "MAA.exe": "e499d5de77d21e86be29fcbea61a3f5956389e044430f4254295c2cda379a831",
+        "MaaCore.dll": "424c7d2f407cb24ef6542cb108dd62b82b2e257ac5b6e6b9b5038121bbc0ca04",
+        "MaaUtils.dll": "044dfd88b2cbdd410dd84a94c5ce8e6f0b5290eed9798c20920a021d42093d4b",
+        "filelist.txt": "a39cf6bec8f4d12aa1300607c32e69c8153f266ff3b3065152c5030c00b39ba7"
+      },
+      "program": {
+        "MAA.Updater.exe": "482dddb72f06bea8bb4028824699a2652fa564741694f0dd620ebe10b08e63f2",
+        "MAA.deps.json": "0f5e37491a0291822de3cd16a0d47a278076a47afada5d66f291a97a007abf43",
+        "MAA.dll": "dde5d7e0bd71af412c7e2690e054cb50ef6fcb0ac58455fdec639906f64edfcb",
+        "MAA.exe": "b2456f4b476835538a198124d5ed18cb258e1fba91de515e837ea794910a89c9",
+        "MaaCore.dll": "50c25aee8aa7fdcfbcc833b3cbb59c4b0301cba4dd54fd2ab3465900e9ade39f",
+        "MaaUtils.dll": "99e0ac55bcb721f0af5675cce9b7dc72a1da20f68f55bc518595b46597370544",
+        "filelist.txt": "f057819f00531a0a17917cee2fd0a9da07ad8fd2a1e5ff40b34e4757e9472608"
+      }
+    }
+  },
+  "resources": {
+    "resource/Arknights-Tile-Pos/act56side_ex01#f#-activities-act56side-level_act56side_ex01.json": "d7c33667f6b3ba95b12a59740853bc96a40f452d552d08f9f3a03e0a89370bb7",
+    "resource/Arknights-Tile-Pos/act56side_ex01-activities-act56side-level_act56side_ex01.json": "412c9e49fd24942c6d683e263e7ce36e48cdc207c9fb4dfea51be960d1fa6dcc",
+    "resource/Arknights-Tile-Pos/act56side_ex02#f#-activities-act56side-level_act56side_ex02.json": "b3dd782bb955e84b60caa59df5fa07e47a349199ccc812aca614831f154b0527",
+    "resource/Arknights-Tile-Pos/act56side_ex02-activities-act56side-level_act56side_ex02.json": "70be48ba53669267f59438ed6c9c0ffa73c6cccfdd9b8e6e1c4c2147c307d360",
+    "resource/Arknights-Tile-Pos/act56side_ex03#f#-activities-act56side-level_act56side_ex03.json": "6e0776bbc6c2211793383b1d9359d12b2fad34691c7d9f3db2ed2492d49bbbe7",
+    "resource/Arknights-Tile-Pos/act56side_ex03-activities-act56side-level_act56side_ex03.json": "72485c364fcd85f99e1231f530e4047b9319d94aa89fdf922d8eac8c591a8235",
+    "resource/Arknights-Tile-Pos/act56side_ex04#f#-activities-act56side-level_act56side_ex04.json": "72f1c0017a162b9ae9566872c0ab7c48097841a074da7cea15ae14f3764760e9",
+    "resource/Arknights-Tile-Pos/act56side_ex04-activities-act56side-level_act56side_ex04.json": "6899df61cae6f827531c418298f43c33ae78f66d986562a87c0690f66059951e",
+    "resource/Arknights-Tile-Pos/act56side_ex05#f#-activities-act56side-level_act56side_ex05.json": "375dd73fe1775723a6bd9da525925131b049ff41d982295dedd9e2f0aab40dcb",
+    "resource/Arknights-Tile-Pos/act56side_ex05-activities-act56side-level_act56side_ex05.json": "281db35b94096fcfe43884ddd7136221a7424bd3b87577edd23f384bf47ca6cf",
+    "resource/Arknights-Tile-Pos/act56side_ex06#f#-activities-act56side-level_act56side_ex06.json": "5e68e547a1d520fef54a64d6d330b2e049590bb40164e82de7be5dc76afac808",
+    "resource/Arknights-Tile-Pos/act56side_ex06-activities-act56side-level_act56side_ex06.json": "e8e9af85557e00801b5f4ba5cc6704dc4da5f7b75f122022b62c6f2dca50d80b",
+    "resource/Arknights-Tile-Pos/act56side_ex07#f#-activities-act56side-level_act56side_ex07.json": "be5722d5414535c834413da00977d97a78a0d3cd8b94be8a143562fb7b5763e2",
+    "resource/Arknights-Tile-Pos/act56side_ex07-activities-act56side-level_act56side_ex07.json": "6838f4650e991b65ea74be1f2c5ec045fc542c07d7a4a39a52619fe749348ec0",
+    "resource/Arknights-Tile-Pos/act56side_ex08#f#-activities-act56side-level_act56side_ex08.json": "f054f6cc20200e0fafb5089df8bfa9a5a981d987497f4a041a87ee7d8b8bbc71",
+    "resource/Arknights-Tile-Pos/act56side_ex08-activities-act56side-level_act56side_ex08.json": "577bdb92336c43afdfbe8746e3ad37fa96fc6bb5bfd514947057547e5d1bcfc4",
+    "resource/Arknights-Tile-Pos/overview.json": "3024c79ace8eb84e939bda420e1ccb47fdd427287dbcece911203c14b757317e",
+    "resource/arps/LICENSE": "e09543288f51d3069d3c232698592609d0aeb81a8c740aeb8411f2579f74f1dc",
+    "resource/arps/README.md": "ce12d3ae90e0fbdccfb61c6cad8514c2bd7f9eed071149bed9eceae124549242",
+    "resource/arps/arps-device.apk": "ddd2f766ed48165d9ec660b2fb57465abb4204534f4d06051c68aa1b7ea16acd",
+    "resource/battle_data.json": "5b05bc7fa7f8c8acf24669835d392e03e65ed74ee994ba0f8282fb1d5b9c517d",
+    "resource/config.json": "54de82929569839c258891590d2507422fa29689665ede6d5d3cb163a5f846c8",
+    "resource/global/YoStarJP/resource/tasks/hotfix/ocr_replace.json": "3241c10caa60a508bb89c8a18346f7ad1730d2ab1570d06621f9958dd5ab202d",
+    "resource/global/YoStarJP/resource/tasks/tasks.json": "1b0392959ded4f6fa141bbacc7b8785de51c6403493b328f3b5a51dc1d56a49a",
+    "resource/global/txwy/resource/item_index.json": "915904c141323cf83fde303b3cfdd7431ea545bb9e43e9ca427593d4e7bf6329",
+    "resource/global/txwy/resource/tasks/hotfix/ocr_replace.json": "510449946554d98ca2cacc244db819ff4078bd47e183c1f132b4695ebfb680c9",
+    "resource/global/txwy/resource/version.json": "1bdcd9472a5ca15b72eb551b0274fa466a7740fcb9cff74b5b7d9ea44444d9ed",
+    "resource/roguelike/BlackFlow/recruitment.json": "7596b5bdfe509aaf323dae3a338da91cd011be0517b2198546cf6c3b66ff3d8b",
+    "resource/roguelike/JieGarden/recruitment.json": "03943ebed7a2d4096896d5d04055ef7ed4c75fddacf194882b27b7ea2cc561b3",
+    "resource/roguelike/Mizuki/recruitment.json": "deab73504906217b5172d3ab4109baf5fb6b24af682eaba4275637c5b532abab",
+    "resource/roguelike/Phantom/recruitment.json": "e44ad2a4f16d96908859c21e43368f426a3e7ee76e243f175e3fc8d80b87c0da",
+    "resource/roguelike/Sami/recruitment.json": "a1f851dcbefd215c9b610b301a899301a12a962a3c6bada6521e3d6b06a3d722",
+    "resource/roguelike/Sarkaz/recruitment.json": "e680b2160f20abcb10e54ffe8d1b45c71a1032bbcda0c30c1e0916d2f6b8b593",
+    "resource/tasks/Roguelike/JieGarden.json": "b6e2d6e8f9c6a7f9c820fbf656d4622cb635e35b6ce9fde41cfe5da698c61426",
+    "resource/tasks/Roguelike/Mizuki.json": "edb1950c3f38256b7892f59a0ef772db738f3510c3fe99c46e4c05a1e6dd2aa9",
+    "resource/tasks/Roguelike/Phantom.json": "5c1820a0737b1d44809e2cadf560fbb5402fa5f9f9a70574dba663b789c5f633",
+    "resource/tasks/Stages/DS.json": "7f1d169335f0367c82f9a75c28de5dd53ad68e75031a1f4b46c2beeb9128a400",
+    "resource/tasks/tasks.json": "b8716be2da500cc27d6ef86609ded0a31fe03657bcbfd4af32aa2d57d6e6812b",
+    "resource/version.json": "edca1109054f8e9b17cc5cf3841873a1339fffbc72b6de1406ac14f7b73e2752"
+  },
+  "previous": "v6.23.3",
+  "current": "v6.23.4"
+}

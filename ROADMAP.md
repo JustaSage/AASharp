@@ -534,6 +534,14 @@
 - **复用**　[ProvisionMaa.cs](maa-arknights-assistant/cli/ProvisionMaa.cs)、[归属核对](maa-arknights-assistant/cli/ProvisionPrivateMaa.cs) 及[安装测试](tests/windows/install-native/Fixture.cs)采用 CC0，使用 AA# 的本地安装逻辑。未把官方程序或资源装入 CC0 示例包。
 - **下一步**　支持 MAA 自己完成的已知版本更新，仍要保护混装、缺件和用户改动的文件。
 
+### 第 67 轮 · MAA 自行升级后仍能识别原来的安装
+
+- **问题**　MAA 自行更新会改变原安装清单里的组件摘要。验证只认首次安装内容，会将正常更新误报成目录被占用。
+- **改进**　对原本由 AA# 登记的 v6.23.3 核对两个官方版本的整组程序文件、启动配置和必要任务表。只有匹配时才识别为 v6.23.4。原登记不变，卸载仅在内存中叠加更新清单，保留个人文件与后来改动的资源。
+- **验证**　离线核对四份官方完整 ZIP。x64 和 ARM64 均有 7 个程序文件和 39 个资源文件变动。用 x64 实际文件在临时目录[模拟升级和卸载](tests/windows/install-native/UpgradeChecks.cs)。分别验证完整更新、混装、缺件、改动启动配置、原始记录不变和个人数据保留。
+- **复用**　[比较工具](tools/check_maa_packages.py)、[版本摘要表](maa-arknights-assistant/cli/MaaUpgrade.json)、[归属核对](maa-arknights-assistant/cli/ProvisionPrivateMaa.cs)和测试采用 CC0。工具仅依赖 Python 标准库，输入为本地完整包和仓库中的版本声明。摘要不含上游文件内容。
+- **下一步**　用实际增量包检查升级后的桌面、MCP 接入和旧版重新安装路径。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

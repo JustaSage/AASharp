@@ -62,7 +62,7 @@ foreach ($project in @($cli,$hostProject)) {
             throw "Embedded resource differs from source: $($item.LogicalName)"
         }
     }
-    foreach ($key in 'licensing.md','MaaAccountLayout.json','McpTools.json','notices/CC0-1.0.txt','notices/MAA-AGPL-3.0.txt') {
+    foreach ($key in 'licensing.md','MaaAccountLayout.json','MaaUpgrade.json','McpTools.json','notices/CC0-1.0.txt','notices/MAA-AGPL-3.0.txt') {
         if (!$resources.ContainsKey($key)) { throw "Missing $key" }
     }
     if ($project -eq $cli) {

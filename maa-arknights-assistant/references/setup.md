@@ -46,6 +46,8 @@ Windows AA# 使用独立的官方 MAA 安装。按[Windows 安装指南](../../I
 
 ## 升级与回退
 
+开发版 preview.10 可以识别 AA# 安装的 MAA 从 v6.23.3 自行更新到 v6.23.4。更新由 MAA 执行，AA# 核对原始安装记录、程序组件、启动配置和必要任务表。正常更新后无需重新安装或重新配置账号。若提示 `MAA_DESTINATION_OCCUPIED`，先等 MAA 更新结束并退出后重试。仍然提示时请保留目录和配置，避免强行覆盖混装或未知版本。
+
 从 Windows preview.10 起，用新版安装包更新时，会检查 AA# 登记的助手目录，包括豆包、Codex 和 WorkBuddy。只更新能通过完整内容校验的官方 `SKILL.md`。已登记后自行删除的说明不会被重建，手动修改、路径无法核实的文件以及同目录下的其他内容都会保留。安装包也会按原有规则识别豆包。
 
 重复打开同一份安装包时可直接打开已安装的 AA#。只有实际升级才需要退出 MAA。`install --upgrade` 遇到文件完全相同的安装会返回 `current`。遇到 `VERSION_CONFLICT` 时，先看 `version_relation` 和 `next_action`。下表以安装包相对已安装程序的版本为准。
