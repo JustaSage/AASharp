@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from check_maa_host import MCP
 
 
 def check(old, new):
@@ -65,7 +66,27 @@ def check(old, new):
         report = upgrade()
         assert report["updated"] == 2 and report["preserved"] == 1, report
         assert doubao.read_bytes() == codex.read_bytes() == current and workbuddy.read_bytes() == old_edit
-        assert rollback()["restored"] == 2
+        def active_path():
+            command = Path(json.loads(pointer.read_bytes())["path"])
+            if not command.resolve().is_relative_to(pointer.parent / "versions"):
+                raise ValueError("Unexpected fixture executable path")
+            return command
+
+        installed = active_path()
+        with MCP(installed, root, env) as client:
+            status = client.call("desktop_status")
+            assert status["code"] == "DESKTOP_REQUIRED" and status["guide_health"]["preserved"] == 1
+            assert rollback()["restored"] == 2
+            before = pointer.read_bytes()
+            for operation in ("desktop_status", "plan", "start"):
+                result = client.call(operation)
+                assert result["code"] == "MCP_CLIENT_CHANGED" and result["next_action"] == "refresh_mcp", result
+                assert not result["retryable"] and str(root) not in str(result)
+            replacement = run(installed, "mcp", "--config")["mcpServers"]["maa-gui"]
+            assert Path(replacement["command"]) == active_path() != installed and replacement["args"] == ["mcp"]
+            assert before == pointer.read_bytes() and not (root / "workflow.json").exists()
+            assert not (root / "Programs/AASharp/MAA").exists()
+        print("An open MCP client detected rollback and re-exported the active entry without launching MAA.")
         assert doubao.read_bytes() == old_bytes and codex.read_bytes() == windows
         assert workbuddy.read_bytes() == old_edit
 
@@ -83,6 +104,12 @@ def check(old, new):
         assert not codex.exists() and workbuddy.read_bytes() == current and doubao.read_bytes() == new_edit
         assert note.read_bytes() == b"user note" and not list(home.rglob("*.bak")) and not list(home.rglob("*.tmp"))
         assert unrelated.read_bytes() == old_bytes
+        damaged = json.loads(pointer.read_bytes())
+        damaged["sha256"] = "0" * 64
+        pointer.write_text(json.dumps(damaged), encoding="utf-8")
+        invalid = subprocess.run([str(installed),"mcp","--config"], env=env, cwd=root,
+                                 capture_output=True, timeout=45)
+        assert invalid.returncode != 0 and "mcpServers" not in json.loads(invalid.stdout)
         print("Previous installer, three skill hosts, CRLF, user edits, deleted guide and two rollbacks passed.")
 
 

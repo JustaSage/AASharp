@@ -94,6 +94,14 @@
 - **复用**　[安装脚本](packaging/install.ps1)的 `Get-AASharpSkillSync`、[安装器核对代码](maa-arknights-assistant/cli/InstallationGuides.cs)和端到端测试按 CC0 提供，使用 AA# 的安装回执格式。
 - **下一步**　继续检查短时客户端面对宿主版本差异或连接中断时的提示，减少错误的重试。
 
+### 第 12 轮 · 旧 MCP 入口能识别版本切换
+
+- **问题**　回退后，原 MCP 命令仍然生成自己的路径，助手只收到打开桌面程序的提示。重开桌面程序无法修正宿主导入的路径。
+- **改进**　[客户端](maa-arknights-assistant/cli/Mcp.cs)在发起业务请求前核对当前安装，检测到入口变化时给出 `MCP_CLIENT_CHANGED` 并提示[更新接入配置](maa-arknights-assistant/references/native-mcp.md#升级后仍连接旧版)。终端与 AA# 页从同一处生成配置。保留停止操作和离线手册入口。
+- **验证**　[跨版本测试](tests/windows/check_skill_upgrade.py)让一个 MCP 连接跨越回退。旧入口能识别切换，生成当前命令且无工作流或 MAA 启动。安装记录哈希错误时不导出命令。测试用独立用户目录，未改动任何真实宿主配置。
+- **复用**　[入口核对和配置生成](maa-arknights-assistant/cli/Installation.cs)以及验收测试按 CC0 提供，依赖本项目的安装记录。WPF 页面保留既有许可。此前发布的客户端仍需手动重连。
+- **下一步**　把已经预览过的保护仓库设置提供给直接使用 AA# 的玩家，减少重新填写参数的需要。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

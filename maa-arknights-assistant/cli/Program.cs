@@ -145,7 +145,7 @@ internal static partial class Cli
         {
             if (args is ["_finish-uninstall", var token]) return FinishUninstall(token);
             if (args is ["mcp"]) return RunMcp();
-            if (args is ["mcp","--config"]) { Console.WriteLine(Json(McpConfig())); return 0; }
+            if (args is ["mcp","--config"]) { machine=true; Console.WriteLine(Json(McpConfig())); return 0; }
             if (args is ["_work", var key])
             {
                 Require(Regex.IsMatch(key, @"\A[a-f0-9]{32}\z"), "无效任务 ID");

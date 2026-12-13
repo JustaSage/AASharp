@@ -6,7 +6,7 @@ namespace AASharp;
 
 internal static partial class Cli
 {
-#if AASHARP_FIXTURE
+#if AASHARP_FIXTURE || FLOW_FIXTURE
     // Integration tests must never register an app/path on the developer's account.
     static string LocalPrograms => Path.Combine(Dir,"Programs");
     static NativeInstall Distribution => new(Path.Combine(LocalPrograms,"AASharp"),Path.Combine(Dir,"fixture-home"));
@@ -26,6 +26,18 @@ internal static partial class Cli
     }
     static Obj InstalledAssistant(Obj p) => Distribution.Inspect(p);
     static Obj SelfUpdate(Obj p) => Distribution.Update(p);
+
+    static Obj McpConfig()
+    {
+        var args = new Arr();
+        string command = Distribution.McpCommand();
+        if (Path.GetFileName(command).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase))
+            args.Add(Path.GetFullPath(Environment.GetCommandLineArgs()[0]));
+        args.Add("mcp");
+        return new Obj { ["mcpServers"] = new Obj {
+            ["maa-gui"] = new Obj { ["command"] = command, ["args"] = args }
+        }};
+    }
 
     static Obj InstallFailure(string code, string message) => new()
     {
@@ -95,6 +107,7 @@ internal static partial class Cli
             if (text == Guide.Value) return "matched";
             return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text))) switch
             {
+                "394d27ca2297cd15b295ef3dd9d2ca0b98d4fd469bb34a61e8af66c7d697f564" or // ef4cfe8
                 "4ef66c683c77ae5ed1ee39b9df1ad90f76400407a50e754d042851b76fbf181c" or // 6875927
                 "18dc1fa35cd8920d85bc720430f63dc979be86084dcc15ed4bf8ff4b08f2b917" or // 274e172
                 "9327fab830c0e15a68eb1e1a417a2a053dbcf3a43ed12fc0d2e1ee0d6d7b185a" or // df1a180
@@ -166,6 +179,37 @@ internal static partial class Cli
             var record = ReadObject(Pointer, 128 * 1024);
             Require(record != null && Int(record, "schema") == 1 && Valid(record), "安装记录或现有命令无法核实，未替换");
             return record;
+        }
+
+        bool ManagedImage => Self.StartsWith(Path.Combine(root,"versions")+Path.DirectorySeparatorChar,
+            StringComparison.OrdinalIgnoreCase);
+
+        internal string McpCommand()
+        {
+            // Resolve the active, hash-checked binary even when the caller is
+            // a retained image from before an update or rollback.
+            var current=CurrentInstall();
+            if (current!=null) return Str(current,"path");
+            Require(!ManagedImage,"原入口已失效，请从当前安装的 AA# 重新复制 MCP 配置。");
+            return Self;
+        }
+
+        static readonly Lazy<string> CommandHash=new(()=>BinaryHash(Self));
+
+        internal bool CurrentMcpClient()
+        {
+            // Check on each tool call, including in a long-lived stdio client.
+            // Never hand a request or the caller's streams to another process.
+            Require(IsRegularLocal(Pointer),"安装记录路径异常");
+            var current=ReadObject(Pointer,128*1024);
+            if (current==null) return !ManagedImage;
+            string hash=Str(current,"sha256");
+            bool matching=Str(current,"version")==BuildVersion;
+            if (matching && Int(current,"schema")==1 && Regex.IsMatch(hash,@"\A[a-f0-9]{64}\z") &&
+                SamePath(Self,Str(current,"path")) && SamePath(Self,VersionPath(hash)) &&
+                IsRegularLocal(Self) && CommandHash.Value==hash) return true;
+            Require(Int(current,"schema")==1 && Valid(current),"无法核实当前安装，请检查 AA# 安装记录。");
+            return matching && IsRegularLocal(Self) && CommandHash.Value==hash;
         }
 
         bool Valid(Obj row)

@@ -8,7 +8,7 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 
 开发版 preview.10 的 `maa_start` 要求提供本次预览的编号。确认后直接把 `maa_plan` 返回的 `start_request` 作为参数，另加本次明确获准的 `allow`。两次调用可以来自不同客户端，需连接同一 MAA 宿主。缺少编号、设置变化、重复提交及回执不明的处理见[按确认过的计划启动](tasks.md#按确认过的计划启动)。
 
-以下步骤供手动接入的用户和开发者使用。将 `$exe` 设为已核验的 AA# Windows 可执行文件的完整路径。以下命令仅打印本机 MCP 配置，不修改宿主。安装器生成的配置可能指向先前已安装的版本。导入前确认输出路径指向当前安装的 `aa#.exe`。
+以下步骤供手动接入的用户和开发者使用。将 `$exe` 设为已核验的 AA# Windows 可执行文件的完整路径。以下命令仅打印本机 MCP 配置，不修改宿主。从开发版 preview.10 起，终端与「AA#」页复制配置时都会核对当前版本的路径和完整文件哈希。即使从保留的旧版 preview.10 入口运行 `mcp --config`，也能得到当前安装的命令。安装记录损坏时不会输出可导入配置。
 
 ```powershell
 & $exe mcp --config
@@ -40,6 +40,12 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 从 Python 版 `mcp_server.py` 或旧版命令迁移时，先备份宿主配置，再替换同一个 `maa-gui` 条目，只保留一套同名工具。保留其他 MCP 服务和原有 MAA 文件。
 
 `maa_schedule {}` 读取原生定时，不会更改计划。检查自动加载时，用 `maa_desktop_status {}` 确认 `host=MAA`、`private_maa=true`、`auto_load=true`、`tab_ready=true` 和 `authorized=true`。
+
+## 升级后仍连接旧版
+
+更新或回退后，旧的 MCP 进程可能还在运行，第三方宿主也可能保留原命令。支持检查的客户端会在调用时返回 `MCP_CLIENT_CHANGED` 和 `refresh_mcp`。从当前 MAA 的「AA#」页复制配置，替换宿主中的 `maa-gui` 项并重新连接。AA# 不会替你改写其他应用的设置。尚在使用 preview.9 或更早的入口时，旧客户端没有这项提示，升级后请主动重新导入。
+
+若 `maa_desktop_status.readiness.code` 为 `BRIDGE_UPDATE_REQUIRED`，请等待任务完成，退出 MAA 并从 AA# 重开。恢复连接后先查 `maa_status`，确认上一条任务是否提交过。
 
 ## 查看安装进度
 

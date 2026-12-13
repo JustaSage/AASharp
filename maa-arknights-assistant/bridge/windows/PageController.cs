@@ -290,7 +290,7 @@ internal static partial class Cli
                     WatchResources(retry:true);
                     break;
                 case "Copy":
-                    var config=new Obj { ["mcpServers"]=new Obj { ["maa-gui"]=new Obj { ["command"]=Self, ["args"]=new Arr("mcp") } } };
+                    var config=await Task.Run(McpConfig);
                     Type.GetType("System.Windows.Clipboard, PresentationCore",true)!.GetMethod("SetText",[typeof(string)])!
                         .Invoke(null,[Json(config)]);
                     pageMessage="已复制。在本机助手的 MCP 设置中导入即可。";
