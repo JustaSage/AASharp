@@ -7,7 +7,7 @@ $tokens = $null
 $issues = $null
 $parsed = [Management.Automation.Language.Parser]::ParseFile($source, [ref]$tokens, [ref]$issues)
 if ($issues.Count) { throw $issues[0] }
-foreach ($name in 'Invoke-AASharpProcess','New-AASharpTimeout','Write-AASharpResult','Get-AASharpSkillSync','Test-AASharpLocalUpgrade') {
+foreach ($name in 'Invoke-AASharpProcess','New-AASharpTimeout','Write-AASharpResult','Get-AASharpSkillSync','Test-AASharpLocalUpgrade','Test-AASharpAccessDenied','New-AASharpAccessFailure','Test-AASharpPackage') {
     $function = $parsed.Find({
         param($node)
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -42,6 +42,86 @@ if ($previous.skill_sync.doubao -ne 'conflict' -or $previous.path -or $previous.
     throw 'Older installer guide results were lost.'
 }
 $skillSync = $null
+foreach ($number in 5,740,1260,2) {
+    try { throw [ComponentModel.Win32Exception]::new($number,'private path') }
+    catch {
+        if ((Test-AASharpAccessDenied $_) -ne ($number -ne 2)) { throw 'Wrong Win32 access classification.' }
+        if ($number -ne 2) {
+            $denial = New-AASharpAccessFailure upgrade $false $_
+            if ($denial.win32_error -ne $number -or $null -ne $denial.installed -or $denial.retryable -or
+                ($denial | ConvertTo-Json) -match 'private path') { throw 'Incorrect or unsafe denial receipt.' }
+        }
+    }
+}
+function Test-ReadDenied {
+    function Get-Item { throw [UnauthorizedAccessException]::new('private file') }
+    try { $null = Test-AASharpPackage 'denied' }
+    catch { if (Test-AASharpAccessDenied $_) { return }; throw }
+    throw 'A denied package read became a missing file.'
+}
+Test-ReadDenied
+if (Test-AASharpPackage (Join-Path $PSScriptRoot ([guid]::NewGuid().ToString('N')))) {
+    throw 'A missing file must not count as an installation.'
+}
+# Run the real script branches in memory. Replace process, package and
+# pointer I/O in the test scope only. Never download or start an installer.
+$stub = @'
+function Test-AASharpPackage { return $true }
+function Get-Content {
+    if ($blocked -eq 'verify_installation') { throw [UnauthorizedAccessException]::new('private pointer') }
+    @{path=$exe;sha256=$sha;version=$version;bridge_sha256=('a'*64)} | ConvertTo-Json -Compress
+}
+function Invoke-AASharpProcess {
+    $observed.Add($stage)
+    if ($stage -eq $blocked) { throw [ComponentModel.Win32Exception]::new(5,'private command') }
+    if ($stage -eq 'setup' -and $blocked -eq 'invalid') { return [pscustomobject]@{Output='invalid';ExitCode=1} }
+    $outcome = switch ($stage) {
+        verify { @{fixture=$false;ok=$true;version=$version;architecture=$arch;runtime='dotnet-single-file';bridge_sha256=('a'*64)} }
+        install { @{ok=$false;code='VERSION_CONFLICT';version_relation='newer'} }
+        upgrade { @{ok=$true;skills=@{updated=1;preserved=1;path='private folder'}} }
+        setup { @{ok=$false;code='PERMISSION_DENIED';message='private response';retryable=$true} }
+        default { throw 'Unexpected extra request' }
+    }
+    [pscustomobject]@{Output=($outcome | ConvertTo-Json -Compress);ExitCode=0}
+}
+'@
+$entry = [regex]::Matches($parsed.Extent.Text,'(?m)^try \{\r?\n    if \(\$PSVersionTable')
+if ($entry.Count -ne 1) { throw 'Expected a single installation entry point.' }
+$isolated = [scriptblock]::Create($parsed.Extent.Text.Insert($entry[0].Index,$stub + [Environment]::NewLine))
+foreach ($blocked in 'verify','install','upgrade','verify_installation','setup','status') {
+    $observed = [Collections.Generic.List[string]]::new()
+    $raw = if ($blocked -eq 'status') { & $isolated -Status -Json } else { & $isolated -InstallOnly -Json }
+    $receipt = $raw | ConvertFrom-Json
+    $expected = switch ($blocked) {
+        verify { 'verify' }
+        install { 'verify,install' }
+        status { 'status' }
+        setup { 'verify,install,upgrade,setup' }
+        default { 'verify,install,upgrade' }
+    }
+    if (($observed -join ',') -ne $expected -or $raw -match 'private' -or
+        $receipt.ok -or $receipt.ready -or $receipt.code -ne 'PERMISSION_DENIED' -or
+        $receipt.next_action -ne 'review_host_policy' -or !$receipt.requires_user -or
+        $receipt.retryable -ne $false -or $receipt.stage -ne $blocked) { throw "Denied $blocked was replayed or misreported." }
+    if ($blocked -in 'setup','status') {
+        if (!$receipt.installed) { throw 'Forgot the verified installation.' }
+    } elseif ($null -ne $receipt.installed) { throw 'Unverified installation must be unknown.' }
+    if ($blocked -in 'verify_installation','setup') {
+        if ($receipt.skill_sync.updated -ne 1 -or $receipt.skill_sync.preserved -ne 1) { throw 'Lost guide results.' }
+    } elseif ($receipt.skill_sync) { throw 'Unexpected guide update.' }
+    if (($blocked -eq 'verify_installation') -ne ($null -eq $receipt.win32_error)) { throw 'Guessed a system error.' }
+}
+foreach ($blocked in 'legacy','invalid') {
+    $observed.Clear()
+    $raw = & $isolated -InstallOnly -Json
+    $receipt = $raw | ConvertFrom-Json
+    $expected = if ($blocked -eq 'legacy') { 'PERMISSION_DENIED' } else { 'RECEIPT_UNKNOWN' }
+    if (($observed -join ',') -ne 'verify,install,upgrade,setup' -or $receipt.code -ne $expected -or
+        $raw -match 'private' -or !$receipt.installed -or $receipt.retryable -or $receipt.skill_sync.updated -ne 1) {
+        throw 'The native result was replayed, leaked data, or lost installation evidence.'
+    }
+}
+Write-Output 'Access denials preserved installation and guide evidence without replay or private data.'
 $hostFile = (Get-Process -Id $PID).Path
 $probe = Join-Path ([IO.Path]::GetTempPath()) ("AA# timeout test " + [guid]::NewGuid().ToString('N') + '.ps1')
 $log = "$probe.log"

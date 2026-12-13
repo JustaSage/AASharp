@@ -169,11 +169,49 @@ function New-AASharpTimeout([string] $Step, [bool] $Installed) {
     }
 }
 
+function Test-AASharpAccessDenied([Management.Automation.ErrorRecord] $Record) {
+    $cause = $Record.Exception.GetBaseException()
+    return ($cause -is [UnauthorizedAccessException] -or $cause -is [Security.SecurityException] -or
+        $Record.CategoryInfo.Category -eq 'PermissionDenied' -or
+        ($cause -is [ComponentModel.Win32Exception] -and $cause.NativeErrorCode -in 5,740,1260))
+}
+
+function New-AASharpAccessFailure([string] $Step, [bool] $Installed, [Management.Automation.ErrorRecord] $Record) {
+    # Only a checked installation record confirms the installed version.
+    # Never include exception text, command arguments or user paths.
+    $summary = if ($Installed) { 'AA# is installed.' } else { 'AA# installation could not be confirmed.' }
+    $operation = switch ($Step) {
+        verify { 'checking the package' }
+        verify_installation { 'verifying the installation' }
+        download { 'downloading AA#' }
+        install { 'installing AA#' }
+        upgrade { 'upgrading AA#' }
+        status { 'checking setup progress' }
+        setup { 'preparing MAA' }
+        default { 'checking this PC' }
+    }
+    $result = [ordered]@{
+        ok=$false; installed=$(if ($Installed) { $true }); ready=$false
+        state='needs_attention'; stage=$Step; code='PERMISSION_DENIED'
+        next_action='review_host_policy'; requires_user=$true; retryable=$false
+        message="$summary Access denied while $operation. Check current user and host permissions. Do not reinstall or repeat the request."
+    }
+    $cause = if ($Record) { $Record.Exception.GetBaseException() }
+    if ($cause -is [ComponentModel.Win32Exception] -and $cause.NativeErrorCode -in 5,740,1260) {
+        $result['win32_error'] = $cause.NativeErrorCode
+    }
+    return $result
+}
+
 function Write-AASharpStep([string] $Message) {
     if (-not $Json) { Write-Host $Message }
 }
 
 function Write-AASharpResult($Result) {
+    # Older native packages can return a denial without a recovery action.
+    if ($Result.code -eq 'PERMISSION_DENIED' -and $Result -isnot [Collections.IDictionary]) {
+        $Result = New-AASharpAccessFailure $stage $installed $null
+    }
     if ($Json) {
         if ($skillSync) {
             if ($Result -is [Collections.IDictionary]) { $Result['skill_sync'] = $skillSync }
@@ -208,8 +246,11 @@ function Get-AASharpSkillSync($Receipt) {
 }
 
 function Test-AASharpPackage([string] $Path) {
-    if (-not [IO.File]::Exists($Path)) { return $false }
-    $item = Get-Item -LiteralPath $Path -Force
+    # File.Exists also returns false on denied access. Do not turn that
+    # into a download or a claim that no installation exists.
+    try { $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop }
+    catch [Management.Automation.ItemNotFoundException] { return $false }
+    if ($item.PSIsContainer) { throw 'Expected a package file.' }
     if ($item.Length -le 0 -or $item.Length -gt 256MB -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
     # Some callers start Windows PowerShell with another host's PSModulePath,
     # where the Get-FileHash script function is unavailable.
@@ -239,7 +280,8 @@ function Get-AASharpPackage([string] $Url, [string] $Target) {
                 $bytes = $response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
                 break
             } catch {
-                if ($attempt -eq 3 -or ($response -and [int]$response.StatusCode -in 401,403,404)) { throw }
+                if ((Test-AASharpAccessDenied $_) -or $attempt -eq 3 -or
+                    ($response -and [int]$response.StatusCode -in 401,403,404)) { throw }
                 Start-Sleep -Seconds $attempt
             } finally { if ($response) { $response.Dispose() } }
         }
@@ -315,6 +357,7 @@ try {
         $pendingStep = $null
         if (Test-AASharpLocalUpgrade $result) {
             # Native installer verifies that the candidate is strictly newer.
+            $stage = 'upgrade'
             $process = Invoke-AASharpProcess $package @('install','--upgrade','--json') 120000
             $pendingStep = 'upgrade'
             if (-not $process) { throw $hint }
@@ -334,18 +377,17 @@ try {
         if ($skillSync.preserved -or $skillSync.doubao -eq 'conflict') {
             Write-AASharpStep 'Local assistant guides were kept. Check SKILL.md if the assistant follows old instructions.'
         }
-    } else {
-        $stage = 'status'
-        $failure = 'INSTALL_RECORD_INVALID'
-        $hint = 'The current AA# installation could not be confirmed. Check the version and installation status.'
     }
+    $stage = if ($Status) { 'status' } else { 'verify_installation' }
+    $failure = 'INSTALL_RECORD_INVALID'
+    $hint = 'The current AA# installation could not be confirmed. Check the version and installation status.'
     $active = Get-Content -LiteralPath $pointer -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($active.path -ne $exe -or $active.sha256 -ne $sha -or $active.version -ne $version -or
         $active.bridge_sha256 -notmatch '^[0-9a-f]{64}$' -or
         (-not $Status -and $active.bridge_sha256 -ne $info.bridge_sha256) -or
         -not (Test-AASharpPackage $exe)) { throw $hint }
     $installed = $true
-    $stage = 'setup'
+    $stage = if ($Status) { 'status' } else { 'setup' }
     $failure = 'SETUP_UNCONFIRMED'
     $hint = 'Check AA# setup progress before retrying. No task has been requested.'
     if ($Start) {
@@ -356,6 +398,7 @@ try {
             return
         }
         $Status = $true
+        $stage = 'status'
     }
     # The installed CLI launches the GUI independently. Keep the exact result
     # of this request, including any prompt that requires the user's attention.
@@ -371,9 +414,11 @@ try {
     $reply = $process.Output
     if (-not $Status -and -not $reply) { $pendingStep = 'setup' }
     if (-not $reply) { throw $hint }
-    if ($Json -and $skillSync) {
+    if ($Json) {
+        if (-not $Status) { $pendingStep = 'setup' }
         $outcome = $reply | ConvertFrom-Json
         if ($outcome.ok -isnot [bool]) { throw $hint }
+        $pendingStep = $null
         Write-AASharpResult $outcome
     } else { $reply }
 } catch {
@@ -381,11 +426,11 @@ try {
         Write-AASharpResult (New-AASharpTimeout $pendingStep $installed)
         return
     }
-    $cause = $_.Exception.GetBaseException()
-    if ($cause -is [UnauthorizedAccessException] -or $_.CategoryInfo.Category -eq 'PermissionDenied' -or
-        ($cause -is [ComponentModel.Win32Exception] -and $cause.NativeErrorCode -in 5,740,1260)) {
-        $failure = 'PERMISSION_DENIED'
-        $hint = 'Access denied. Check the current user and host permissions.'
+    if (Test-AASharpAccessDenied $_) {
+        $denied = New-AASharpAccessFailure $stage $installed $_
+        if (-not $Json) { throw $denied.message }
+        Write-AASharpResult $denied
+        return
     }
     Write-AASharpResult ([ordered]@{ok=$false;installed=$installed;ready=$false;state='needs_attention';code=$failure;stage=$stage;message=$hint})
     if (-not $Json) { throw }

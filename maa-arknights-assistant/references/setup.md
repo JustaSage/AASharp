@@ -10,7 +10,11 @@
 - 在 preview.10 程序中，`-Status -Json`、`aa# bootstrap --status --json` 和 `maa_desktop_status` 还会重新读取已登记的说明，只返回 `guide_health` [数量与状态](native-mcp.md#查看安装进度)。它与本次安装记录分开，用户在安装后编辑说明也可以核对。状态 `review` 表示可检查助手说明，无需因此重复安装。
 - `COMMAND_TIMEOUT` 表示这次读取超时。验证安装包时可再次运行 `-Check -Json`，查询进度时可稍后再查 `-Status -Json`。
 - `RECEIPT_UNKNOWN` 表示没有拿到可靠的安装、升级或环境准备回执。原请求可能还在运行。先查看 Windows 提示，再用 `-Status -Json` 核对。不要自动重复提交。安装状态未知时 `installed` 为 `null`，只读查询也可能暂时看不到新版本。
-- `PERMISSION_DENIED` 表示当前用户或宿主不允许操作。停止并告知用户。
+- `PERMISSION_DENIED` 表示当前用户或宿主不允许操作。停止并告知用户。开发版安装脚本返回 `next_action=review_host_policy`、`requires_user=true` 和 `retryable=false`。不要切换通道或重复提交。只有用户处理完权限问题后，才用 `-Status -Json` 重新核对已装版本。
+
+例如，`stage=setup`、`installed=true`、`ready=false` 和 `skill_sync.updated=1` 一起出现时，告诉用户「AA# 已安装，已更新一份助手说明。准备 MAA 时访问被拒绝，请检查当前用户和宿主权限。」此时无法断言 MAA 已就绪，也无需重新安装 AA#。
+
+如果在核对文件、升级或读取安装记录时就被拒绝，`installed=null` 表示安装状态未知。`stage=upgrade` 表示升级阶段，`verify_installation` 表示复核安装记录，`status` 表示查询进度。`win32_error` 只在取得明确系统错误码时出现。`-Status` 不会触发下载。
 
 支持 MCP 的助手可直接查询 `maa_desktop_status` 的[安装进度](native-mcp.md#查看安装进度)。普通用户在终端使用 `aa# desktop-status`。关闭 MAA 后请从开始菜单重新打开 AA#，不必因没有活动窗口而重装。
 

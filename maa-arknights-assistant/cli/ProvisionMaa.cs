@@ -182,7 +182,7 @@ internal static partial class Cli
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* Do not obscure the original outcome. */ }
             }
         }
-        catch (UnauthorizedAccessException) { return InstallFailure("PERMISSION_DENIED", "当前权限不足，未尝试提升权限"); }
+        catch (Exception e) when (AccessDenied(e)) { return PermissionDenied("maa"); }
         catch (HttpRequestException) { return InstallFailure("MAA_DOWNLOAD_FAILED", "无法获取官方 MAA 完整包，可提供经核验的本地 ZIP"); }
         catch (OperationCanceledException) { return InstallFailure("MAA_DOWNLOAD_TIMEOUT", "官方 MAA 下载超时"); }
         catch (InvalidDataException e) { return InstallFailure("MAA_INVALID_PACKAGE", e.Message); }

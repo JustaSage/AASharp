@@ -3,16 +3,10 @@ namespace AASharp;
 
 internal static partial class Cli
 {
-    static Obj Problem(string code,string message,string stage="request",string next="inspect",bool user=false)
-        => new() { ["ok"]=false, ["state"]=user?"waiting_for_user":"needs_attention", ["code"]=code,
-            ["stage"]=stage, ["message"]=message, ["error"]=message, ["requires_user"]=user, ["retryable"]=false,
-            ["next_action"]=next };
-
     static Obj Failure(Exception ex) => ex switch {
         QueueReview.DepotUnavailableException => Problem("DEPOT_UNVERIFIED",ex.Message,"plan","check_depot"),
         NoProtectedTasksException => Problem("NO_PROTECTED_TASKS",ex.Message,"plan","check_tasks"),
-        UnauthorizedAccessException or System.ComponentModel.Win32Exception { NativeErrorCode: 5 or 740 or 1260 } =>
-            Problem("PERMISSION_DENIED","当前宿主未允许该操作。保留安全策略，未改用其他通道。","access","review_host_policy",true),
+        _ when AccessDenied(ex) => PermissionDenied("access"),
         JsonException => Problem("INVALID_JSON","JSON 格式无效或包含重复字段"),
         TimeoutException => Problem("TIMEOUT",ex.Message,"runtime","check_status"),
         OperationCanceledException => Problem("CANCELLED","操作已取消，先核对状态再继续"),

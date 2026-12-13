@@ -39,6 +39,18 @@ internal static partial class Cli
         }};
     }
 
+    // Shared with the dependency installer, which can run without a desktop host.
+    static Obj Problem(string code,string message,string stage="request",string next="inspect",bool user=false)
+        => new() { ["ok"]=false, ["state"]=user?"waiting_for_user":"needs_attention", ["code"]=code,
+            ["stage"]=stage, ["message"]=message, ["error"]=message, ["requires_user"]=user, ["retryable"]=false,
+            ["next_action"]=next };
+
+    static bool AccessDenied(Exception ex) => ex is UnauthorizedAccessException or System.Security.SecurityException
+        or System.ComponentModel.Win32Exception { NativeErrorCode: 5 or 740 or 1260 };
+
+    static Obj PermissionDenied(string stage) => Problem("PERMISSION_DENIED",
+        "访问被拒绝。请核对当前用户和宿主权限，暂停操作，不要重复提交。",stage,"review_host_policy",true);
+
     static Obj InstallFailure(string code, string message) => new()
     {
         ["ok"] = false, ["state"] = "needs_attention", ["code"] = code,

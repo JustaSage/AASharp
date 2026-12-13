@@ -11,6 +11,13 @@ internal static partial class Cli
 
     static Obj SetupBrief(Obj result,Obj? host=null)
     {
+        if (Str(result,"code")=="PERMISSION_DENIED")
+        {
+            // Older records may lack the action, or still advertise a retry.
+            var denied=PermissionDenied(Str(result,"stage","access"));
+            if (result["id"]!=null) denied["id"]=result["id"]!.DeepClone();
+            result=denied;
+        }
         var summary=new Obj { ["installed"]=true,["version"]=BuildVersion,["ready"]=false };
         foreach (string key in new[]{"ok","state","code","stage","message","requires_user","next_action","retryable",
             "guide","screen","capture","client","index","provider","account_count","id"})
@@ -91,18 +98,24 @@ internal static partial class Cli
     {
         Obj brief;
         try { brief=BootstrapStatus(status); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or JsonException)
+        catch (Exception ex) when (AccessDenied(ex) || ex is IOException or InvalidOperationException or JsonException)
         {
             brief=Failure(ex);
         }
         var summary=new Obj { ["ready"]=Flag(brief,"ready") };
-        foreach (string key in new[]{"state","code","stage","next_action","requires_user"})
+        foreach (string key in new[]{"state","code","stage","next_action","requires_user","retryable"})
             if (brief[key]!=null) summary[key]=brief[key]!.DeepClone();
         if (Flag(brief,"ready") && status["setup_changed_at"]!=null)
             summary["verified_at"]=status["setup_changed_at"]!.DeepClone();
         status["readiness"]=summary;
         if (Distribution.GuideHealth() is Obj guides) status["guide_health"]=guides;
-        if (Str(status,"code")=="DESKTOP_REQUIRED" && Str(summary,"next_action")=="check_status")
+        if (Str(summary,"code")=="PERMISSION_DENIED")
+        {
+            // An offline desktop is not an instruction to launch after denial.
+            foreach (string key in new[]{"next_action","requires_user","retryable","message"})
+                status[key]=brief[key]!.DeepClone();
+        }
+        else if (Str(status,"code")=="DESKTOP_REQUIRED" && Str(summary,"next_action")=="check_status")
         {
             // The installer can already be running before the first desktop
             // connection. Do not give clients contradictory instructions.
@@ -121,7 +134,12 @@ internal static partial class Cli
         if (!string.Equals(Str(installed,"path"),Self,StringComparison.OrdinalIgnoreCase)
             || Str(installed,"bridge_sha256")!=BundledDigest)
             return InstallFailure("VERSION_CONFLICT","请从当前用户安装的 AA# 启动。");
-        var result=RunBootstrap(option,zip);
+        Obj result;
+        try { result=RunBootstrap(option,zip); }
+        catch (Exception ex) when (AccessDenied(ex))
+        {
+            result=SetupBrief(PermissionDenied(option=="--status"?"status":"setup"));
+        }
         if (Distribution.GuideHealth() is Obj guides) result["guide_health"]=guides;
         return result;
     }
@@ -153,6 +171,7 @@ internal static partial class Cli
             {
                 var gui=OpenMaa();
                 desktop=WaitForDesktop();
+                if (Str(desktop,"code")=="PERMISSION_DENIED") return Save(desktop);
                 if (Int(desktop,"pid")!=Int(gui,"pid")) return Save(Problem("BRIDGE_UPDATE_REQUIRED",
                     "请等 MAA 空闲后正常退出，再运行安装命令。","desktop","resume",true));
             }
@@ -165,6 +184,7 @@ internal static partial class Cli
             {
                 Thread.Sleep(250);
                 desktop=DesktopRequest("desktop-status",new());
+                if (Str(desktop,"code")=="PERMISSION_DENIED") return Save(desktop);
                 if (Int(desktop,"pid")!=pid) return Save(Problem("TARGET_CHANGED","MAA 已切换进程，请重新核对。","desktop","check_status"));
             }
             if (!Flag(desktop,"tab_ready")) return Save(Problem("BRIDGE_INCOMPLETE","AA# 页面尚未就绪，请检查 MAA 窗口。",
@@ -190,6 +210,7 @@ internal static partial class Cli
             {
                 Thread.Sleep(1000);
                 desktop=DesktopRequest("desktop-status",new());
+                if (Str(desktop,"code")=="PERMISSION_DENIED") return Save(desktop);
                 if (Int(desktop,"pid")!=pid || desktop["setup"] is not Obj next || Str(next,"id")!=ticket)
                 {
                     var lost=Problem("RECEIPT_UNKNOWN","请核对正在执行的安装步骤，未重复提交。","setup","check_status");

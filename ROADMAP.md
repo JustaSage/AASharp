@@ -166,6 +166,14 @@
 - **复用**　[ScheduleHistory.cs](maa-arknights-assistant/cli/ScheduleHistory.cs) 和日志测试按 CC0 提供，依赖 AA# 本地记录格式。通用时间核对仍在独立模块 [RunTimeline.cs](maa-arknights-assistant/cli/RunTimeline.cs)。[原生绑定](maa-arknights-assistant/bridge/windows/Schedule.cs)和合并发行物保留 AGPL。
 - **下一步**　核对休眠、跨时区和系统调时后显示的下一次计划，特别留意本地时间不存在或出现两次的情况。
 
+### 第 21 轮 · 已经装到哪一步
+
+- **问题**　隔离升级时 AA# 已完成安装并更新指南，接下来准备 MAA 时 Windows 拒绝访问。原回执缺少下一步提示。查询时也可能误报成准备失败。
+- **改进**　[安装回执](maa-arknights-assistant/references/setup.md#安装回执)分别标出升级、复核安装记录、准备和只读查询。拒绝后明确停止，保留已确认的安装状态与指南数量。读不到文件时不推断未安装。未取得可信的写入回执时提示先核对状态。
+- **验证**　[PowerShell 回归](tests/windows/check_bootstrap_process.ps1)在内存中模拟六个受限阶段，核对每次调用顺序和次数、原生旧回执、损坏回执以及隐私字段。[C# 回归](tests/windows/cli-flow/BootstrapCases.cs)核对旧版拒绝记录、过时成功回执和当前桌面状态。没有更改系统权限。
+- **复用**　[脚本](packaging/install.ps1)中的权限分类、停止提示和对应测试按 CC0 提供。原生适配沿用各文件许可，合并程序继续按 AGPL 分发。
+- **下一步**　继续核对跨时区与系统调时对原生定时的影响，让下一次计划和上一次执行证据分开呈现。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

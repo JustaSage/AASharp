@@ -54,6 +54,26 @@ internal static partial class Cli
         Expect(SetupBrief(queued),Host(null),"RECEIPT_UNKNOWN");
         Expect(Saved("MUMU_SETUP_REQUIRED"),closed,"MUMU_SETUP_REQUIRED");
         Expect(Saved("MUMU_SETUP_REQUIRED"),Problem("PERMISSION_DENIED","denied"),"PERMISSION_DENIED");
+        var oldDenial=InstallFailure("PERMISSION_DENIED","private path");
+        oldDenial["stage"]="maa";
+        oldDenial["retryable"]=true;
+        oldDenial["state"]="preparing";
+        oldDenial["next_action"]="resume";
+        oldDenial["id"]=a;
+        var blocked=SetupBrief(oldDenial);
+        Require(Flag(blocked,"installed") && !Flag(blocked,"ready") && !Flag(blocked,"ok") &&
+            Str(blocked,"stage")=="maa" && Str(blocked,"code")=="PERMISSION_DENIED" &&
+            Flag(blocked,"requires_user") && !Flag(blocked,"retryable") &&
+            Str(blocked,"next_action")=="review_host_policy" && !blocked.ToJsonString().Contains("private path"),
+            "lost access denial after installation");
+        Expect(blocked,Host(Verified(a)),"PERMISSION_DENIED");
+        foreach (int number in new[]{5,740,1260})
+        {
+            var error=Failure(new System.ComponentModel.Win32Exception(number,"private path"));
+            Require(Str(error,"code")=="PERMISSION_DENIED" && Str(error,"next_action")=="review_host_policy" &&
+                !error.ToJsonString().Contains("private path"),"unrecognized system denial");
+        }
+        Require(!AccessDenied(new System.ComponentModel.Win32Exception(2)),"missing file became a denial");
         var stale=Saved("STALE");
         stale["version"]="0.3.0-preview.1";
         Expect(stale,Host(Verified(b)),"VERIFIED",true);
@@ -94,7 +114,10 @@ internal static partial class Cli
             Require(Str(preparing["readiness"],"code")=="PREPARING" && Str(preparing,"next_action")=="check_status" &&
                 !Flag(preparing,"requires_user"),"installation before first connection");
             var denied=DesktopReadiness(Problem("PERMISSION_DENIED","denied"));
-            Require(Str(denied["readiness"],"code")=="PERMISSION_DENIED","ignored denial");
+            Require(Str(denied["readiness"],"code")=="PERMISSION_DENIED" &&
+                Str(denied["readiness"],"next_action")=="review_host_policy" &&
+                Str(denied,"next_action")=="review_host_policy" && Flag(denied,"requires_user") && !Flag(denied,"retryable"),
+                "ignored denial");
         }
         Console.WriteLine("Setup receipts: new live result, lost reply, final verify failure, closed host, version and permissions passed.");
         return 0;
