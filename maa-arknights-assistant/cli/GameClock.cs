@@ -7,16 +7,15 @@ internal static partial class Cli
     // source. A clock is a choice of time window, never a receipt identity.
     sealed record GameClock(string Client,ServiceDay Day)
     {
-        internal static GameClock? For(string client,DateTimeOffset now)
-        {
-            int? hours=client switch {
-                "Official" or "Bilibili" or "txwy"=>8,
-                "YoStarJP" or "YoStarKR"=>9,
-                "YoStarEN"=>-7,
-                _=>null
-            };
-            return hours==null ? null : new(client,ServiceDay.At(now,TimeSpan.FromHours(hours.Value),new TimeOnly(4,0)));
-        }
+        internal static int? OffsetHours(string client)=>client switch {
+            "Official" or "Bilibili" or "txwy"=>8,
+            "YoStarJP" or "YoStarKR"=>9,
+            "YoStarEN"=>-7,
+            _=>null
+        };
+
+        internal static GameClock? For(string client,DateTimeOffset now)=>
+            OffsetHours(client) is int hours ? new(client,ServiceDay.At(now,TimeSpan.FromHours(hours),new TimeOnly(4,0))) : null;
 
         internal Obj Describe(TimeZoneInfo zone)
         {

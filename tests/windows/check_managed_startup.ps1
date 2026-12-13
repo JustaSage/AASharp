@@ -397,6 +397,10 @@ function Assert-FixtureProfileOrder {
         if ($body -notmatch '1\. Fixture B' -or $body -notmatch '2\. Fixture A' -or $body -match '本批暂不能运行|123\*') {
             throw "Unexpected profile preview. $body"
         }
+        if ([regex]::Matches($body,'游戏日 \d{4}-\d{2}-\d{2}').Count -ne 1 -or
+            !$body.Contains('按 Official 计时') -or !$body.Contains('下次刷新')) {
+            throw 'A shared clock should appear exactly once for two profiles on the same client.'
+        }
         $confirm=Find-FixtureControl $hostId ConfirmProtected
         $start=Find-FixtureControl $hostId StartProtected
         if ($start.Current.IsEnabled -or $start.Current.Name -notmatch '所选 2 份配置') { throw 'Missing explicit confirmation.' }

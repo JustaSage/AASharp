@@ -227,6 +227,8 @@ def check(dotnet, mock, hook, exe, root):
             assert preview["ok"] and preview["review"]["approval_count"] == 2, preview
             assert preview["review"]["native_run_tracking"]
             check_day=preview["review"]["today"]
+            assert preview["review"]["game_day"]["includes_native_timers"]
+            assert all(i["game_day"]["reference_client"]=="Official" for i in preview["review"]["items"])
             assert check_day["includes_native_timers"]
             if record["ended_at"].startswith(check_day["date"]):
                 profiles={row["profile"]:row for row in preview["review"]["items"]}
@@ -425,6 +427,8 @@ def check(dotnet, mock, hook, exe, root):
             assert plan["remaining_request"] == request and len(runs()) == 7
             assert plan["review"]["timer_history"]["state"] == "review"
             assert not plan["review"]["today"]["includes_native_timers"]
+            assert not plan["review"]["game_day"]["includes_native_timers"]
+            assert "maa_native_timer" not in json.dumps(plan["review"]["items"][0]["game_day"])
             assert "maa_native_timer" not in json.dumps(plan["review"]["items"][0].get("today"))
             activity = plan["review"]["items"][0]["timer_activity"]
             assert activity["state"] == "completed" and activity["timing"] == "after"

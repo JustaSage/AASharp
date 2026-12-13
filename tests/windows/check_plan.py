@@ -149,12 +149,16 @@ class PlanBox(Mailbox):
         review = self.preview(ROTATE)["review"]
         assert review["state"] == "ready" and review["restore_profile"] == "默认"
         assert review["today"]["matching_profiles"]==0 and not any("today" in i for i in review["items"])
+        assert review["game_day"]["matching_profiles"]==0 and not review["game_day"]["unavailable_profiles"]
+        assert all(item["game_day"]["reference_client"]=="Official" and not item["game_day"]["sources"]
+                   for item in review["items"])
         assert [item["profile"] for item in review["items"]] == PROFILES
         assert review["items"][0]["combat"][0]["uneven_series"]
         assert review["items"][0]["tasks"] == ["StartUp", "Award", "Fight"]
         output = self.command("plan", "--profiles", *reversed(PROFILES))
         assert output.index(PROFILES[1]) < output.index(PROFILES[0])
         assert all(label in output for label in ("CE-6", "up to 3", "weekly plan", "repeat", "Rewards"))
+        assert output.count("Game day ")==1 and output.count("Next reset at ")==1
         assert all(n not in output for n in NAMES)
         listed = json.loads(self.command("--json", "plan", "--profiles"))
         assert listed["review"]["all_saved_profiles"] and len(listed["runs"]) == 3
@@ -166,6 +170,7 @@ class PlanBox(Mailbox):
             self.call("start", payload, success=False)
         all_accounts = self.preview(dict(scope="all", expected_accounts=NAMES))
         assert "today" not in all_accounts["review"] and "today" not in self.preview({})["review"]
+        assert "game_day" not in all_accounts["review"] and "game_day" not in self.preview({})["review"]
         assert all_accounts["review"]["state"] == "scan_pending"
         assert all_accounts["review"]["expected_count"] == 2 and not all_accounts["review"]["accounts_scanned"]
         assert all_accounts["review"]["items"][0]["tasks"] == ["StartUp", "Award"]
@@ -543,6 +548,12 @@ class PlanBox(Mailbox):
             assert item["tasks"]==["StartUp","Award","Fight"]
             assert item["state"]==("needs_approval" if profile==PROFILES[1] else "ready")
             assert item["missing_allow"]==(["stone"] if profile==PROFILES[1] else [])
+            game=item["game_day"]
+            assert game["reference_client"]=="Official"
+            if datetime.fromisoformat(confirmed["confirmed_at"])>=datetime.fromisoformat(game["since"]):
+                prior=game["sources"][0]
+                assert prior["source"]=="aa_workflow" and prior["matching_tasks"]==["Award","Fight"]
+                assert prior["last_match_at"]==confirmed["confirmed_at"]
         assert "today" not in self.preview({})["review"]
         assert "today" not in self.preview(dict(scope="all"))["review"]
 
@@ -590,6 +601,11 @@ class PlanBox(Mailbox):
             assert result["runs"]==base["runs"] and result["missing_allow"]==base["missing_allow"]==["stone"]
             assert "maa_native_timer" not in json.dumps(second)
             stamp=datetime.fromtimestamp(older["End"]/1000).astimezone().isoformat(timespec="milliseconds")
+            game=first["game_day"]
+            if datetime.fromisoformat(stamp)>=datetime.fromisoformat(game["since"]):
+                native=next(r for r in game["sources"] if r["source"]=="maa_native_timer")
+                assert native["count"]==1 and native["matching_tasks"]==["Award","Fight"]
+                assert native["last_match_at"]==stamp
             if stamp.startswith(result["review"]["today"]["date"]):
                 native=next(r for r in first["today"] if r["source"]=="maa_native_timer")
                 assert native["count"]==1 and native["matching_tasks"]==["Award","Fight"]
@@ -603,6 +619,7 @@ class PlanBox(Mailbox):
             timer.write_text("{}",encoding="utf-8")
             damaged=self.preview(ROTATE)
             assert damaged["review"]["today"]["limited"] and damaged["runs"]==base["runs"]
+            assert damaged["review"]["game_day"]["limited"]
         finally:
             timer.unlink(missing_ok=True)
         print("Compared AA# and timer receipts by profile, without changing the selected queues or their grants.")

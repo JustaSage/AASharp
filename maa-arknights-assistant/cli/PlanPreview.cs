@@ -10,7 +10,7 @@ internal static partial class Cli
         if (Str(input,"scope")=="profiles")
         {
             var (plan,pins)=ProfilePlan(gui,input,inspect:true);
-            if (plan["review"] is Obj review) AttachTodayReview(Current(),review,true);
+            if (plan["review"] is Obj review) AttachReceiptReview(Current(),review,true,DateTimeOffset.UtcNow,TimeZoneInfo.Local);
             return RememberPlan(before,gui,input,plan,pins);
         }
         var normalized=ExpandDailyOptions(gui,input);
@@ -22,54 +22,70 @@ internal static partial class Cli
 
     // Names are labels, not proof of the logged-in account. Never change the
     // queue, a permission check or the reviewed request based on past activity.
-    static void AttachTodayReview(Obj job,Obj review,bool includeTimers)
+    static void AttachReceiptReview(Obj job,Obj review,bool includeTimers,DateTimeOffset now,TimeZoneInfo zone)
     {
-        var now=DateTimeOffset.UtcNow;
-        var zone=TimeZoneInfo.Local;
-        var day=ReadReceiptWindow(job,now,zone);
-        var aa=day.Rows.Where(r=>r.Detail.Scope=="profiles").ToLookup(r=>r.Detail.ProfileKey);
-        bool limited=day.Limited;
-        // A continuation already uses the more precise timer interval since its
-        // interruption. Do not double-report those timers in its calendar view.
-        TimerRun[] observed=[];
-        if (includeTimers)
+        // A single immutable observation covers every profile, even near a
+        // reset. A continuation compares timers against its interruption instead.
+        now=DateTimeOffset.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds());
+        var archive=ReceiptSnapshot(job,now,out bool check);
+        bool incomplete=false;
+        TimerRun[] observed=includeTimers ? ReviewTimerWindow(now,out incomplete) : [];
+        var items=review["items"]!.AsArray().OfType<Obj>().ToArray();
+        Obj Summary()=>new() { ["includes_native_timers"]=includeTimers,
+            ["matching_profiles"]=0,["unknown_profiles"]=0,["limited"]=false };
+        var today=Summary();
+        today["date"]=TimeZoneInfo.ConvertTime(now,zone).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+        var game=Summary();
+        game["as_of"]=TimeZoneInfo.ConvertTime(now,zone).ToString(LocalInstant,CultureInfo.InvariantCulture);
+        game["unavailable_profiles"]=items.Count(i=>GameClock.OffsetHours(Str(i,"client"))==null);
+        Compare(items,today,null);
+        foreach (var group in items.GroupBy(i=>Str(i,"client")))
+            if (GameClock.For(group.Key,now) is {} clock) Compare(group,game,clock);
+        review["today"]=today;
+        review["game_day"]=game;
+
+        void Compare(IEnumerable<Obj> group,Obj summary,GameClock? clock)
         {
-            observed=ReviewTimerWindow(now,out bool incomplete);
-            limited|=incomplete || RunTimeline.At(now-TimeSpan.FromHours(24),now,zone).DayOffset==0;
-        }
-        var timers=observed.Where(r=>r.Result=="completed" && r.End is long ms &&
-            RunTimeline.At(DateTimeOffset.FromUnixTimeMilliseconds(ms),now,zone).DayOffset==0).ToLookup(r=>r.ProfileKey);
-        int matches=0,missing=0;
-        foreach (var item in review["items"]!.AsArray().OfType<Obj>())
-        {
-            string name=Str(item,"profile");
-            var plan=ReviewValues(item["tasks"]).Where(kind=>kind!="StartUp").ToArray();
-            if (name=="" || plan.Length==0) continue;
-            string key=DiagnosticHash(name);
-            var results=new Arr();
-            bool seen=false,unknown=false;
-            void Add(string source,IEnumerable<(DateTimeOffset When,IEnumerable<string>? Tasks)> rows)
+            var day=SelectReceiptWindow(archive,check,now,zone,now-clock?.Day.Start);
+            bool limited=day.Limited || incomplete ||
+                (clock==null && includeTimers && RunTimeline.At(now.AddHours(-24),now,zone).DayOffset==0);
+            if (limited) summary["limited"]=true;
+            var aa=day.Rows.Where(r=>r.Detail.Scope=="profiles").ToLookup(r=>r.Detail.ProfileKey);
+            bool InDay(DateTimeOffset at)=>clock?.Day.Contains(at) ?? RunTimeline.At(at,now,zone).DayOffset==0;
+            var timers=observed.Where(r=>r.Result=="completed" && r.End is long ms &&
+                InDay(DateTimeOffset.FromUnixTimeMilliseconds(ms))).ToLookup(r=>r.ProfileKey);
+            foreach (var item in group)
             {
-                var hit=ReceiptBook.Compare(plan,rows,StringComparer.Ordinal);
-                if (hit.Matches==0 && hit.MissingDetails==0) return;
-                var result=new Obj { ["source"]=source,["count"]=hit.Matches,
-                    ["matching_tasks"]=AccountStrings(hit.Common),["unknown"]=hit.MissingDetails };
-                if (hit.LastMatch is {} at) SetMoment(result,"last_match",RunTimeline.At(at,now,zone));
-                results.Add(result);
-                seen|=hit.Matches!=0;
-                unknown|=hit.MissingDetails!=0;
+                var results=new Arr();
+                if (clock!=null)
+                {
+                    var info=clock.Describe(zone);
+                    info["sources"]=results;
+                    info["limited"]=limited;
+                    item["game_day"]=info;
+                }
+                string name=Str(item,"profile");
+                var plan=ReviewValues(item["tasks"]).Where(kind=>kind!="StartUp").ToArray();
+                if (name=="" || plan.Length==0) continue;
+                string key=DiagnosticHash(name);
+                void Add(string source,IEnumerable<(DateTimeOffset When,IEnumerable<string>? Tasks)> rows)
+                {
+                    var hit=ReceiptBook.Compare(plan,rows,StringComparer.Ordinal);
+                    if (hit.Matches==0 && hit.MissingDetails==0) return;
+                    var result=new Obj { ["source"]=source,["count"]=hit.Matches,
+                        ["matching_tasks"]=AccountStrings(hit.Common),["unknown"]=hit.MissingDetails };
+                    if (hit.LastMatch is {} at) SetMoment(result,"last_match",RunTimeline.At(at,now,zone));
+                    results.Add(result);
+                }
+                Add("aa_workflow",aa[key].Select(r=>(r.When,
+                    r.Detail.Kinds=="" ? null : (IEnumerable<string>)r.Detail.Kinds.Split(','))));
+                Add("maa_native_timer",timers[key].Select(r=>(DateTimeOffset.FromUnixTimeMilliseconds(r.End!.Value),
+                    r.Tasks.Length==0 ? null : (IEnumerable<string>)r.Tasks)));
+                if (clock==null && results.Count>0) item["today"]=results;
+                if (results.Any(x=>Int(x,"count")>0)) summary["matching_profiles"]=Int(summary,"matching_profiles")+1;
+                if (results.Any(x=>Int(x,"unknown")>0)) summary["unknown_profiles"]=Int(summary,"unknown_profiles")+1;
             }
-            Add("aa_workflow",aa[key].Select(r=>(r.When,
-                r.Detail.Kinds=="" ? null : (IEnumerable<string>)r.Detail.Kinds.Split(','))));
-            Add("maa_native_timer",timers[key].Select(r=>(DateTimeOffset.FromUnixTimeMilliseconds(r.End!.Value),
-                r.Tasks.Length==0 ? null : (IEnumerable<string>)r.Tasks)));
-            if (results.Count>0) item["today"]=results;
-            if (seen) matches++;
-            if (unknown) missing++;
         }
-        review["today"]=new Obj { ["date"]=TimeZoneInfo.ConvertTime(now,zone).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),
-            ["includes_native_timers"]=includeTimers,["matching_profiles"]=matches,["unknown_profiles"]=missing,
-            ["limited"]=limited };
     }
 
     static Obj ReviewItem(string profile,Obj? plan,Obj? gui,Obj request,List<string> issues)
@@ -106,6 +122,8 @@ internal static partial class Cli
             ["missing_allow"]=plan?["missing_allow"]?.DeepClone() ?? new Arr(),
             ["hazards"]=gui?["hazards"]?.DeepClone() ?? new Arr(), ["issues"]=AccountStrings(issues)
         };
+        if (Str(plan,"scope")=="profiles" && GameClock.OffsetHours(Str(gui,"client"))!=null)
+            item["client"]=Str(gui,"client");
         return item;
     }
 

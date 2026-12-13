@@ -58,6 +58,15 @@ internal static partial class Cli
         return string.Join(" · ",info);
     }
 
+    static string GameDayCaption(Obj info,bool zh)
+    {
+        string date=Str(info,"game_date"),client=Str(info,"reference_client");
+        var at=DateTimeOffset.ParseExact(Str(info,"next_reset_at"),LocalInstant,CultureInfo.InvariantCulture);
+        string next=at.ToString(TimeZoneInfo.Local.IsAmbiguousTime(at) ? "MM-dd HH:mm zzz" : "MM-dd HH:mm",CultureInfo.InvariantCulture);
+        return zh ? $"游戏日 {date} · 按 {client} 计时 · 下次刷新在本机 {next}" :
+            $"Game day {date} · {client} · Next reset at {next} local time";
+    }
+
     static string ReviewText(Obj plan,bool zh)
     {
         var summary=plan["review"]!.AsObject();
@@ -73,7 +82,20 @@ internal static partial class Cli
         if (Int(summary,"approval_count") is >0 and var approvals)
             head+=zh?$" · {approvals} 项需要授权":$" · {approvals} need approval";
         var lines=new List<string> { (zh?"仅预览 · ":"Preview only · ")+head };
-        if (summary["today"] is Obj today)
+        bool shareClock=false;
+        if (summary["game_day"] is Obj game)
+        {
+            var clocks=items.OfType<Obj>().Select(i=>i["game_day"]).OfType<Obj>().ToArray();
+            shareClock=clocks.Length>0 && clocks.Length==items.Count &&
+                clocks.All(c=>Str(c,"reference_client")==Str(clocks[0],"reference_client"));
+            if (shareClock) lines.Add(GameDayCaption(clocks[0],zh));
+            int matches=Int(game,"matching_profiles");
+            if (matches>0) lines.Add(zh ?
+                $"刷新后有 {matches} 份同名配置完成过同类任务。请核对账号和服务器，计划保持不变。" :
+                $"Similar tasks completed since reset under {matches} profile {(matches==1?"name":"names")}. Check the account and server. The plan is unchanged.");
+            if (Flag(game,"limited")) lines.Add(zh?"本游戏日的回执可能不全。":"Game day records may be incomplete.");
+        }
+        else if (summary["today"] is Obj today)
         {
             int matches=Int(today,"matching_profiles");
             if (matches>0)
@@ -135,7 +157,11 @@ internal static partial class Cli
             if (tasks.Length>0)
                 title+=string.Join(zh?" → ":" > ",tasks.Select(code=>ReviewLabel(code,zh)));
             lines.Add(title.TrimEnd());
-            if (item["today"] is Arr past)
+            var day=item["game_day"] as Obj;
+            if (day!=null && !shareClock) lines.Add("   "+GameDayCaption(day,zh));
+            if (day==null && summary["game_day"]!=null && tasks.Length>0)
+                lines.Add(zh?"   参考服未知，只能对照本机今天的回执。":"   Server unknown. Showing today's local receipts only.");
+            if ((day?["sources"] ?? item["today"]) is Arr past)
                 foreach (var record in past.OfType<Obj>())
                 {
                     string source=Str(record,"source")=="aa_workflow" ? "AA#" : zh?"MAA 定时":"Native MAA timers";
@@ -147,9 +173,13 @@ internal static partial class Cli
                         lines.Add(zh?$"   {source} · 已完成过 {tasksDone} · {count} 份回执，最近 {last}":
                             $"   {source} · {tasksDone} · {count} matching {(count==1?"receipt":"receipts")} · Latest {last}");
                     }
-                    if (Int(record,"unknown")>0) lines.Add(zh?$"   {source} · 今天有回执缺少任务明细，请核对。":
-                        $"   {source} · Some receipts today have no task details.");
+                    if (Int(record,"unknown")>0) lines.Add(zh?$"   {source} · 有回执缺少任务明细，请核对。":
+                        $"   {source} · Some receipts have no task details.");
                 }
+            if (day?["sources"] is Arr gameHits && item["today"] is Arr calendar &&
+                calendar.Sum(r=>Int(r,"count"))>gameHits.Sum(r=>Int(r,"count")))
+                lines.Add(zh?"   本机今天另有刷新前的同类回执，未计入本游戏日。":
+                    "   Earlier matches today were before reset and are excluded from this game day.");
             if (item["timer_activity"] is Obj recent)
             {
                 string when=MomentText(recent,"started",zh);

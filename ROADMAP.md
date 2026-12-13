@@ -414,6 +414,14 @@
 - **复用**　界面控制器与 XAML 沿用 CC0 或 AGPL 双重许可，布局测试采用 CC0。读取 MAA 配置和绑定按钮的上游适配代码保留 AGPL。独立程序可直接复用 CC0 的 [LatestSnapshot](maa-arknights-assistant/cli/LatestSnapshot.cs) 与 [ServiceDay](maa-arknights-assistant/cli/ServiceDay.cs)。
 - **下一步**　让多配置运行预览按每份配置的游戏日提示重复任务，避免用户手工对照昨晚的回执。
 
+### 第 52 轮 · 每份配置分别核对刷新后的同类任务
+
+- **问题**　跨午夜预览时，两个服的回执可能属于不同的游戏日。只看今天容易漏掉昨晚的任务，也会把刷新前的作战算到新的一天。
+- **改进**　[运行预览](maa-arknights-assistant/references/tasks.md#今天有同类任务吗)用同一批回执和同一时刻，逐份配置计算游戏日。相同参考服共用一行刷新提示，混服分开列。保留 `review.today`，新增 `review.game_day` 和每项 `game_day.sources`。仍只提示，同名配置不视为同一账号。
+- **验证**　北京时间 03:10 对照两份 02:59 的定时回执，按本地今天匹配两份，按游戏日只匹配官服。覆盖缺失明细、仅唤醒、未识别参考服、受保护轮换和中断接续。接续时定时记录仍单独按中断时刻对照。
+- **复用**　[PlanPreview.cs](maa-arknights-assistant/cli/PlanPreview.cs) 与 [ReviewText.cs](maa-arknights-assistant/cli/ReviewText.cs) 采用 CC0，依赖 AA# 里的计划结构。可单独取用 CC0 的 `ReceiptBook.Compare` 和 `ServiceDay.At`。合并程序仍为 AGPL。
+- **下一步**　防止在服务器换日后使用上一游戏日的预览确认新任务。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

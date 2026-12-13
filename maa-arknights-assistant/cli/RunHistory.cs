@@ -98,6 +98,11 @@ internal static partial class Cli
     static ReceiptReport ReadReceiptWindow(Obj job,DateTimeOffset now,TimeZoneInfo zone,TimeSpan? age=null)
     {
         var source=ReceiptSnapshot(job,now,out bool check);
+        return SelectReceiptWindow(source,check,now,zone,age);
+    }
+
+    static ReceiptReport SelectReceiptWindow(Archive source,bool check,DateTimeOffset now,TimeZoneInfo zone,TimeSpan? age)
+    {
         var window=age is {} period ? ReceiptBook.Recent(source.Entries,now,period,ReceiptLimit) :
             ReceiptBook.Today(source.Entries,now,zone,ReceiptLimit);
         bool gap=source.Gap is {} at && (age.HasValue ? now-at<=age.Value : RunTimeline.At(at,now,zone).DayOffset==0);

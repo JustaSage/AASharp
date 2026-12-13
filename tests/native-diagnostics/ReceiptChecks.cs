@@ -122,6 +122,57 @@ internal static partial class Cli
             bytes.SequenceEqual(File.ReadAllBytes(TimerFile)),"display local dates and protect private data");
         File.Delete(TimerFile);
         Console.WriteLine("Game day: all six reference clocks, cross-year midnight, exact 04:00 and independent receipts OK");
+
+        // 03:10 in China and 04:10 in Korea. Both profiles have a local
+        // timer receipt at 02:59, but only one is still in that game day.
+        var compareAt=opening.AddMinutes(-50);
+        string keyA=DiagnosticHash("A"),keyB=DiagnosticHash("B");
+        var savedRows=new Archive([
+            new(198.ToString("x32"),1,opening.AddHours(-4).AddMinutes(-2),new("profiles",keyA,"StartUp,Award")),
+            new(198.ToString("x32"),2,opening.AddHours(-4).AddMinutes(-1),new("profiles",keyB,"Fight")),
+            new(199.ToString("x32"),1,opening.AddHours(-1),new("profiles",keyB,"")),
+            new(200.ToString("x32"),1,compareAt,new("profiles",keyB,"StartUp"))
+        ],null);
+        var history=new Obj { ["state"]="idle",["prior_receipts"]=new Obj { ["version"]=1,
+            ["data"]=JsonSerializer.SerializeToNode(savedRows), ["checksum"]=DiagnosticHash(JsonSerializer.Serialize(savedRows)) } };
+        Obj PlanRow(string name,string client)=>new() { ["profile"]=name,["client"]=client,
+            ["tasks"]=new Arr("StartUp","Award","Fight"),["combat"]=new Arr() };
+        Obj CompareProfiles(bool timers)
+        {
+            var review=new Obj { ["items"]=new Arr(PlanRow("A","Official"),PlanRow("B","YoStarKR"),PlanRow("C","unknown")) };
+            AttachReceiptReview(history,review,timers,compareAt,localZone);
+            return review;
+        }
+        var earlyTimer=Timer(21,opening.AddMinutes(-61));
+        Saved(earlyTimer with { ProfileKey=keyA },
+            Timer(22,opening.AddMinutes(-61)) with { ProfileKey=keyB },
+            Timer(23,compareAt) with { ProfileKey=keyB,Tasks=[],Result="failed" });
+        var unchanged=Json(history);
+        bytes=File.ReadAllBytes(TimerFile);
+        var mixed=CompareProfiles(true);
+        var firstClock=mixed["items"]![0]!["game_day"]!;
+        var secondClock=mixed["items"]![1]!["game_day"]!;
+        Check(Int(mixed["today"],"matching_profiles")==2 && Int(mixed["game_day"],"matching_profiles")==1 &&
+            Int(mixed["game_day"],"unknown_profiles")==1 && Int(mixed["game_day"],"unavailable_profiles")==1 &&
+            mixed["items"]![2]!["game_day"]==null && Str(firstClock,"game_date")=="2026-12-31" &&
+            Str(secondClock,"game_date")=="2027-01-01","profile comparisons follow each server and preserve the local summary");
+        Check(firstClock["sources"]!.AsArray().Count==2 &&
+            ReviewValues(firstClock["sources"]![0]!["matching_tasks"]).SequenceEqual(new[]{"Award"}) &&
+            Int(firstClock["sources"]![0],"last_match_day_offset")==-1 &&
+            Str(firstClock["sources"]![1],"source")=="maa_native_timer" &&
+            secondClock["sources"]!.AsArray().Count==1 && Int(secondClock["sources"]![0],"unknown")==1 &&
+            Int(secondClock["sources"]![0],"count")==0,"unknown detail and wake-only receipt cannot prove a match");
+        var rendered=new Obj {["ok"]=true,["scope"]="profiles",["review"]=mixed};
+        var bothText=ReviewText(rendered,true);
+        Check(bothText.Contains("刷新后有 1 份") && bothText.Contains("本机今天另有刷新前") &&
+            bothText.Contains("参考服未知") && bothText.Contains("YoStarKR") && bothText.Contains("昨天") &&
+            ReviewText(rendered,false).Contains("before reset"),"mixed clocks clearly distinguish pre-reset receipts");
+        var tail=CompareProfiles(false);
+        Check(!Flag(tail["game_day"],"includes_native_timers") && !Json(tail).Contains("maa_native_timer") &&
+            Int(tail["game_day"],"matching_profiles")==1 && Json(history)==unchanged &&
+            !Json(mixed).Contains(keyA) && bytes.SequenceEqual(File.ReadAllBytes(TimerFile)),"continuation uses its own timer interval");
+        File.Delete(TimerFile);
+        Console.WriteLine("Profile review: same snapshot, distinct game days, local compatibility, missing detail and continuation OK");
         var previous=second;
         for (int i=3;i<134;i++)
         {

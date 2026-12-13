@@ -17,6 +17,8 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 
 `maa_plan` 不会扫描账号。双号日常在 `maa_start` 后扫描并逐号唤醒，可用 `expected_accounts` 限定名单。`preserve_inventory=true` 会跳过可能消耗库存交付订单的基建任务。提交后用 `maa_status {}` 核对 `workflow.id` 和每个序号的 `receipts`，不要向 `maa_status` 传入 ID。
 
+多配置预览优先看 [`review.game_day` 与各项 `game_day.sources`](tasks.md#今天有同类任务吗)，每份按各自参考服对照。`review.today` 和各项 `today` 保留本机日历日口径，两个范围不可相加。参考服缺失时标明已知范围，勿借用另一配置的时区或据此删改任务。
+
 开发版 preview.10 的 `maa_start` 要求提供本次预览的编号。确认后直接把 `maa_plan` 返回的 `start_request` 作为参数，另加本次明确获准的 `allow`。两次调用可以来自不同客户端，需连接同一 MAA 宿主。缺少编号、设置变化、重复提交及回执不明的处理见[按确认过的计划启动](tasks.md#按确认过的计划启动)。
 
 ## 接入自检

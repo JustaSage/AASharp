@@ -67,7 +67,7 @@ internal static partial class Cli
         if (Flag(result,"ok")) result["remaining_request"]=request;
         if (result["review"] is Obj review)
         {
-            AttachTodayReview(job,review,false);
+            AttachReceiptReview(job,review,false,DateTimeOffset.UtcNow,TimeZoneInfo.Local);
             AttachTimerHistory(job,review);
         }
         return RememberPlan(before,gui,request,result,pins);

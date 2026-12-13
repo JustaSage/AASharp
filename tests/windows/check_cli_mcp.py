@@ -123,6 +123,7 @@ def check(exe, root):
                     assert "review.native_timers" in tools[name]["description"]
                     assert "review.timer_history" in tools[name]["description"]
                     assert "review.today" in tools[name]["description"]
+                    assert "review.game_day" in tools[name]["description"] and "game_day.sources" in tools[name]["description"]
                 assert "start_request" in tools[name]["description"]
                 assert fields.pop("remaining_from") == {"type":"string"}
                 assert fields.pop("stage") == {"type":"string"}
