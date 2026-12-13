@@ -146,9 +146,12 @@ namespace AASharp.Setup {
         return [PSCustomObject]@{ Running = $false; Output = $output.Result.TrimEnd([char[]](13,10)); ExitCode = $proc.ExitCode }
     } finally {
         $pending.Dispose()
-        # Never dispose a Process concurrently with Start or terminate a
-        # late installation. A pending task retains the object until it ends.
-        if ($null -eq $launch -or $launch.IsCompleted) { $proc.Dispose() }
+        # Release handles even in a long-lived shell, but never concurrently
+        # with Start. Disposing the handle does not terminate the child.
+        if ($launch -and !$launch.IsCompleted) {
+            $close = [Delegate]::CreateDelegate([Action], $proc, 'Dispose')
+            $launch.ConfigureAwait($false).GetAwaiter().OnCompleted($close)
+        } else { $proc.Dispose() }
     }
 }
 

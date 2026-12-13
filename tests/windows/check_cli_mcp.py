@@ -173,6 +173,10 @@ def check(exe, root):
             assert proc.returncode == (0 if value.get("ok", True) else 1), value
             return value
         assert once("call", "maa_catalog")["ok"]
+        # An entry that starts after its caller timed out receives no payload.
+        # Explicit stdin with EOF must not turn into default arguments.
+        for raw in (b"", b"\r\n", b'{"query":'):
+            assert not once("call", "maa_catalog", "-", payload=raw)["ok"]
         offline = once("call", "maa_desktop_status")
         assert offline["code"] == "DESKTOP_REQUIRED" and not offline["readiness"]["ready"]
         assert offline["readiness"]["next_action"] == "open_desktop"

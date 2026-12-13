@@ -8,6 +8,9 @@ $ErrorActionPreference = 'Stop'
 $repository = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").ProviderPath
 $guide = 'maa-arknights-assistant/SKILL.md'
 $source = [IO.File]::ReadAllText((Join-Path $repository $guide)).Replace("`r`n","`n")
+if ([Text.Encoding]::UTF8.GetByteCount($source.Replace("`n","`r`n")) -gt 16384) {
+    throw 'The guide would not be recognized by a Windows upgrade.'
+}
 $pattern = '(?ms)^```powershell[ \t]*\r?\n(.+?)\r?\n```[ \t]*\r?$'
 function Read-GuidePowerShell([string] $Document, [string] $Label) {
     $blocks = [regex]::Matches($Document,$pattern)
@@ -93,9 +96,73 @@ function Assert-InvalidGuideRecord {
     }
 }
 Assert-InvalidGuideRecord
+function Assert-GuideDelivery {
+    # Only replace the process object and the wait budget. This test never
+    # launches a program, even if the timeout or the input guard regresses.
+    Add-Type -TypeDefinition @'
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Threading;
+public sealed class GuideClientProbe : IDisposable {
+    public static int Attempts;
+    public static string Mode;
+    public static ManualResetEventSlim Release = new ManualResetEventSlim();
+    public static ManualResetEventSlim Closed = new ManualResetEventSlim();
+    public static MemoryStream Sent;
+    public ProcessStartInfo StartInfo { get; } = new ProcessStartInfo();
+    public StreamWriter StandardInput { get; } = new StreamWriter(Sent = new MemoryStream());
+    public StreamReader StandardOutput { get; } = new StreamReader(new MemoryStream(
+        System.Text.Encoding.UTF8.GetBytes(Mode=="broken" ? "{bad json}" : "")));
+    public StreamReader StandardError { get; } = new StreamReader(new MemoryStream());
+    public bool Start() {
+        Interlocked.Increment(ref Attempts);
+        if (Mode=="blocked") Release.Wait(7000);
+        if (Mode=="denied") throw new System.ComponentModel.Win32Exception(5,"private probe details");
+        return Mode!="unavailable";
+    }
+    public void Dispose() { Closed.Set(); }
+}
+'@
+    $replacements = @{'[Diagnostics.Process]::new()'='[GuideClientProbe]::new()';'$launch.Wait(30000)'='$launch.Wait(1300)'}
+    foreach ($key in $replacements.Keys) {
+        if ([regex]::Matches($template,[regex]::Escape($key)).Count -ne 1) { throw 'Review the guide probe.' }
+        $template=$template.Replace($key,$replacements[$key])
+    }
+    foreach ($mode in 'blocked','denied','unavailable','lost','broken') {
+        [GuideClientProbe]::Attempts=0
+        [GuideClientProbe]::Mode=$mode
+        [GuideClientProbe]::Closed.Reset()
+        $timer=[Diagnostics.Stopwatch]::StartNew()
+        try {
+            $result=Invoke-GuideCase "'maa_docs' '{`"query`":`"a''b`"}'"
+        } finally { [GuideClientProbe]::Release.Set() }
+        if ($timer.ElapsedMilliseconds -gt 6000 -or ![GuideClientProbe]::Closed.Wait(3000) -or
+            [GuideClientProbe]::Attempts -ne 1 -or $result.ok -or $result.retryable -ne $false) {
+            throw "A delayed launch blocked the caller, leaked the client or repeated the request. $mode"
+        }
+        $wire=[Text.Encoding]::UTF8.GetString([GuideClientProbe]::Sent.ToArray())
+        if ($mode -notin 'lost','broken' -and $wire.Length) { throw 'Payload delivered despite failed launch.' }
+        switch ($mode) {
+            'blocked' { if ($result.code -ne 'COMMAND_TIMEOUT' -or $result.submitted -ne $false) { throw 'Timeout lost.' } }
+            'denied' { if ($result.code -ne 'PERMISSION_DENIED' -or $result.next_action -ne 'review_host_policy' -or
+                ($result | ConvertTo-Json) -match 'private probe') { throw 'Denial lost or improperly disclosed.' } }
+            'unavailable' { if ($result.code -ne 'CLIENT_UNAVAILABLE' -or $result.submitted -ne $false) { throw 'Invalid start.' } }
+            { $_ -in 'lost','broken' } { if ($result.code -ne 'RECEIPT_UNKNOWN' -or $result.next_action -ne 'check_status' -or
+                $wire -cne '{"query":"a''b"}') { throw 'Unknown receipt or payload changed.' } }
+        }
+    }
+    try {
+        $null=Invoke-GuideCase "'maa_docs extra' '{}'"
+        throw 'Unexpected extra argument accepted.'
+    } catch { if ($_.Exception.Message -ne 'Invalid AA# tool name') { throw } }
+    if ([GuideClientProbe]::Attempts -ne 1) { throw 'A malformed tool name reached the client.' }
+}
+Assert-GuideDelivery
 if ([IO.File]::ReadAllText($manifest) -cne $before -or
     (Test-Path -LiteralPath (Join-Path $base 'workflow.json')) -or
     (Test-Path -LiteralPath (Join-Path $base 'Programs\AASharp\MAA'))) {
     throw 'A read-only guide check changed the installation or started a task.'
 }
 Write-Output 'Installed guide verified offline status, UTF-8 results, invalid input and four damaged installs.'
+Write-Output 'Late or denied launches received no bytes. A missing receipt did not cause a replay.'

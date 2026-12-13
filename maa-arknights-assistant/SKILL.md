@@ -19,8 +19,7 @@ AA# 负责启动 MAA、选择设备、识别游戏画面和执行任务。只调
 & {
     param([string]$Tool, [string]$Payload)
     $ErrorActionPreference = 'Stop'
-    $PSNativeCommandUseErrorActionPreference = $false
-    $OutputEncoding = [Text.UTF8Encoding]::new($false)
+    if ($Tool -cnotmatch '\Amaa_[a-z][a-z0-9_]*\z') { throw 'Invalid AA# tool name' }
     $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\AASharp'
     $app = Get-Content -LiteralPath "$root\current.json" -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($app.sha256 -isnot [string] -or $app.sha256 -notmatch '\A[a-f0-9]{64}\z') { throw 'Invalid AA# installation' }
@@ -33,11 +32,62 @@ AA# 负责启动 MAA、选择设备、识别游戏画面和执行任务。只调
         finally { $stream.Dispose() }
     } finally { $sha.Dispose() }
     if ($hash -ne $app.sha256) { throw 'Invalid AA# installation' }
-    $Payload | & $exe call $Tool -
+    $client = [Diagnostics.Process]::new()
+    $cancel = [Threading.CancellationTokenSource]::new()
+    $launch = $null
+    $sending = $false
+    try {
+        $start = $client.StartInfo
+        $start.FileName = $exe
+        $start.Arguments = "call $Tool -"
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $start.RedirectStandardInput = $true
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        $start.StandardOutputEncoding = [Text.Encoding]::UTF8
+        if ($start.PSObject.Properties['InheritedHandles']) {
+            $start.InheritedHandles = [Runtime.InteropServices.SafeHandle[]]::new(0)
+        }
+        $begin = [Delegate]::CreateDelegate([Func[bool]], $client, 'Start')
+        $launch = [Threading.Tasks.Task[bool]]::Factory.StartNew($begin, $cancel.Token,
+            [Threading.Tasks.TaskCreationOptions]::DenyChildAttach, [Threading.Tasks.TaskScheduler]::Default)
+        if (!$launch.Wait(30000)) {
+            $cancel.Cancel()
+            return '{"ok":false,"stage":"launch","code":"COMMAND_TIMEOUT","submitted":false,"retryable":false,"next_action":"inspect"}'
+        }
+        if (!$launch.Result) { throw 'No client' }
+        $output = $client.StandardOutput.ReadToEndAsync()
+        $errors = $client.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
+        $bytes = [Text.Encoding]::UTF8.GetBytes($Payload)
+        $sending = $true
+        $client.StandardInput.BaseStream.Write($bytes,0,$bytes.Length)
+        $client.StandardInput.BaseStream.Close()
+        $result = $output.GetAwaiter().GetResult().Trim()
+        if ($result -notmatch '\A\{[^\r\n]*\}\z') { throw 'Missing receipt' }
+        $null = $result | ConvertFrom-Json
+        $result
+    } catch {
+        $cause = $_.Exception.GetBaseException()
+        if ($cause -is [UnauthorizedAccessException] -or $cause -is [Security.SecurityException] -or
+            ($cause -is [ComponentModel.Win32Exception] -and $cause.NativeErrorCode -in 5,740,1260)) {
+            return '{"ok":false,"stage":"client","code":"PERMISSION_DENIED","retryable":false,"next_action":"review_host_policy"}'
+        }
+        if ($sending) { return '{"ok":false,"stage":"tool","code":"RECEIPT_UNKNOWN","retryable":false,"next_action":"check_status"}' }
+        return '{"ok":false,"stage":"launch","code":"CLIENT_UNAVAILABLE","submitted":false,"retryable":false,"next_action":"inspect"}'
+    } finally {
+        $cancel.Dispose()
+        if ($launch -and !$launch.IsCompleted) {
+            $close = [Delegate]::CreateDelegate([Action], $client, 'Dispose')
+            $launch.ConfigureAwait($false).GetAwaiter().OnCompleted($close)
+        } else { $client.Dispose() }
+    }
 } 'maa_desktop_status' '{}'
 ```
 
 工具返回失败时也要读取 JSON 里的 `code` 和 `next_action`，不要直接重复提交。
+
+`stage=launch` 且 `submitted=false` 表示本次未发送工具参数。请告知用户启动未完成并停止。`RECEIPT_UNKNOWN` 表示可能已经发送，先核对现场。不要用另一条命令重试。
 
 - preview.10 起优先看 `maa_desktop_status.readiness`。`ok=true` 仅表示宿主在线，`ready=true` 且 `code=VERIFIED` 对应上次通过验收。`PREPARING` 时等待，`RECEIPT_UNKNOWN` 时先核对现场。需要重新核对当前游戏画面时用 `maa_verify`。
 - `skill_sync` 描述刚才同步的说明，`guide_health` 只反映当前登记的说明文件。`review` 时保留用户修改，按当前 MCP 工具定义核对参数。缺少说明不等于游戏未安装，不要因此重装或重复启动任务。
