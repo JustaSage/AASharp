@@ -28,12 +28,54 @@ internal static partial class Cli
         var first=Batch(1,midnight.AddMilliseconds(-1));
         var second=Batch(2,midnight);
         CarryReceipts(first,second,now);
-        DayReport ReadDay(Obj source)=>TodayReceipts(source,now,TimeZoneInfo.Utc);
+        ReceiptReport ReadDay(Obj source)=>ReadReceiptWindow(source,now,TimeZoneInfo.Utc);
         var day=ReadDay(second);
         Check(day.Rows.Single().Batch==Str(second,"id") && !day.Limited,"count by confirmation date");
-        Check(TodayReceipts(second,now,TimeZoneInfo.CreateCustomTimeZone("West",TimeSpan.FromHours(-1),"West","West"))
+        Check(ReadReceiptWindow(second,now,TimeZoneInfo.CreateCustomTimeZone("West",TimeSpan.FromHours(-1),"West","West"))
             .Rows.Count==0,"recalculate dates in the selected time zone");
         Check(!Json(second["prior_receipts"]!).Contains("PRIVATE"),"do not archive requests");
+
+        // Calendar view excludes the earlier queue. The rolling view must
+        // preserve both, and include an independent timer at the same instant.
+        var floor=now.AddHours(-24);
+        TimerRun Timer(int id,DateTimeOffset at)=>new(id.ToString("x32"),at.ToUnixTimeMilliseconds()-100,
+            at.ToUnixTimeMilliseconds(),"completed",DiagnosticHash("PRIVATE"),["Fight","Fight"]);
+        void Saved(params TimerRun[] records)=>Atomic(TimerFile,new Obj {
+            ["schema"]=1,["runs"]=JsonSerializer.SerializeToNode(records)
+        });
+        var edge=Timer(11,floor);
+        var same=Timer(2,midnight);
+        var active=Timer(12,now) with {End=null,Result="running",Tasks=[]};
+        Saved(edge,Timer(10,floor.AddMilliseconds(-1)),same,active,same);
+        var bytes=File.ReadAllBytes(TimerFile);
+        Obj Snapshot(DateTimeOffset at)=>ReceiptView(second,at,TimeZoneInfo.Utc,true);
+        var rolling=Snapshot(now);
+        var listed=rolling["items"]!.AsArray();
+        Check(Int(rolling,"confirmed")==4 && Int(rolling,"aa_confirmed")==2 &&
+            Int(rolling,"timer_confirmed")==2 && Int(rolling,"other_timer_runs")==1 &&
+            !Flag(rolling,"limited") && listed.Count==4,"two sources, inclusive lower bound, exact duplicate, open interval");
+        Check(listed.Select(row=>Str(row,"source")).SequenceEqual(new[] {
+            "aa_workflow","maa_native_timer","aa_workflow","maa_native_timer"
+        }) && Str(listed[1],"confirmed_at")==Str(listed[0],"confirmed_at") &&
+            listed[1]!["completed_tasks"]!.AsArray().Count==1 && listed[1]!["index"]==null &&
+            Int(listed[2],"confirmed_day_offset")==-1,"equal IDs and times must not collapse independent queues");
+        Check(Int(Snapshot(now.AddMilliseconds(1)),"confirmed")==3 &&
+            Int(ReceiptView(second,now,TimeZoneInfo.Utc,false),"confirmed")==1,"exact rolling expiry, stable calendar view");
+        Check(!Json(rolling).Contains("PRIVATE") && !Json(rolling).Contains(same.ProfileKey) &&
+            !Json(rolling).Contains(same.Id) && bytes.SequenceEqual(File.ReadAllBytes(TimerFile)) &&
+            ReceiptText(rolling,true).Contains("MAA 定时") && ReceiptText(rolling,false).Contains("Past 24 hours"),
+            "redacted, read only, bilingual history");
+        Saved(same,same with {Result="failed",Tasks=[]},edge);
+        rolling=Snapshot(now);
+        Check(Int(rolling,"timer_confirmed")==1 && Flag(rolling,"limited"),"conflicting saved IDs cannot prove completion");
+        Saved(Timer(13,now.AddMilliseconds(1)),same with {Tasks=["PRIVATE"]},active);
+        rolling=Snapshot(now);
+        Check(Int(rolling,"timer_confirmed")==0 && Flag(rolling,"limited") &&
+            Int(rolling,"aa_confirmed")==2 && !Json(rolling).Contains("PRIVATE"),"future and malformed timers omitted");
+        File.WriteAllText(TimerFile,"{");
+        Check(Int(Snapshot(now),"confirmed")==2 && Flag(Snapshot(now),"limited"),"corrupt timer storage preserves AA# history");
+        File.Delete(TimerFile);
+        Console.WriteLine("Rolling history: both sources, exact expiry, equal IDs, duplicate and conflicting snapshots OK");
         var previous=second;
         for (int i=3;i<134;i++)
         {
@@ -107,8 +149,9 @@ internal static partial class Cli
         readOnly["created"]=Now()-3600;
         Atomic(Job,readOnly);
         var before=File.ReadAllBytes(Job);
-        Check(Flag(Invoke("status",new Obj { ["view"]="today" }),"ok") && File.ReadAllBytes(Job).SequenceEqual(before),
-            "a historical query must not reconcile or mark an unattended worker");
+        foreach (string view in new[]{"today","recent"})
+            Check(Flag(Invoke("status",new Obj { ["view"]=view }),"ok") && File.ReadAllBytes(Job).SequenceEqual(before),
+                "a historical query must not reconcile or mark an unattended worker");
         File.Delete(Job);
         Console.WriteLine("AA# receipts: local dates, 128-item limit, expiry, integrity, missing evidence and read-only query OK");
     }

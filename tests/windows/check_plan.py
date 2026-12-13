@@ -347,7 +347,8 @@ class PlanBox(Mailbox):
         assert len(json.dumps(brief))<len(json.dumps(full))//2
         short_text=self.command("status","--brief")
         assert "1 of 2 profiles confirmed" in short_text and "aa# plan --remaining" in short_text
-        assert not self.call("status",{"view":"recent"},success=False)["ok"]
+        assert not self.call("status",{"view":"future"},success=False)["ok"]
+        assert not self.call("status",{"view":"recent","allow":["stone"]},success=False)["ok"]
         self.mode="wrong-host"
         offline=self.call("status",{"view":"brief"},success=False)
         assert not offline["live"] and offline["code"]=="LIVE_STATUS_UNVERIFIED"
@@ -554,6 +555,22 @@ class PlanBox(Mailbox):
         try:
             data=dict(schema=1,runs=[newer,older,other,older,skipped,tomorrow])
             timer.write_text(json.dumps(data),encoding="utf-8")
+            before=timer.read_bytes()
+            self.reads.clear()
+            recent=json.loads(self.command("--json","status","--recent"))
+            assert recent["confirmed"]==len(recent["items"]) and recent["view"]=="recent"
+            assert recent["timer_confirmed"]==3 and recent["other_timer_runs"]==1
+            assert recent["aa_confirmed"]>=2 and recent["limited"]  # Future record discarded.
+            assert self.reads==["status"] and timer.read_bytes()==before
+            instants=[datetime.fromisoformat(r["confirmed_at"]) for r in recent["items"]]
+            assert instants==sorted(instants,reverse=True)
+            scheduled=[r for r in recent["items"] if r["source"]=="maa_native_timer"]
+            assert [r.get("profile") for r in scheduled]==[None,PROFILES[0],PROFILES[0]]
+            assert scheduled[-1]["completed_tasks"]==["Fight","Award"]
+            assert not any(n in json.dumps(recent) for n in (*NAMES,"private-name","ProfileKey",older["ProfileKey"],
+                "allow","request","workflow_id",stopped["id"]))
+            text=self.command("status","--recent")
+            assert "Past 24 hours" in text and "MAA timer · " in text and "AA# · " in text
             result=self.preview(ROTATE)
             first,second=result["review"]["items"]
             assert result["runs"]==base["runs"] and result["missing_allow"]==base["missing_allow"]==["stone"]

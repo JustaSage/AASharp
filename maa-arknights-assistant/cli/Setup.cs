@@ -60,7 +60,8 @@ internal static partial class Cli
                     SetupOptions(p);
                     return Provision(action,p);
                 default:
-                    if (action is "start" or "doctor" || action=="status" && Str(p,"view")!="today") ReconcileWorker();
+                    if (action is "start" or "doctor" || action=="status" && (p.Count==0 || p.Count==1 && Str(p,"view")=="brief"))
+                        ReconcileWorker();
                     return Dispatch(action,p);
             }
         }

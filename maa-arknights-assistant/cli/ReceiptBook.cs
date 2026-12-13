@@ -18,6 +18,24 @@ public static class ReceiptBook
 
     public sealed record Overlap<T>(IReadOnlyList<T> Common,int Matches,DateTimeOffset? LastMatch,int MissingDetails);
 
+    /// <summary>Keep one copy of each consistent observation in a bounded snapshot.
+    /// Discard the entire key on conflicting evidence. Use a source-qualified key
+    /// when combining producers with independent numbering.</summary>
+    public static IReadOnlyList<T> ConsistentBy<T,TKey>(IEnumerable<T> snapshot,Func<T,TKey> key,
+        Func<T,T,bool> equivalent,out bool rejected) where TKey:notnull
+    {
+        ArgumentNullException.ThrowIfNull(equivalent);
+        var result=new List<T>();
+        rejected=false;
+        foreach (var group in snapshot.GroupBy(key))
+        {
+            var first=group.First();
+            if (group.Skip(1).All(row=>equivalent(first,row))) result.Add(first);
+            else rejected=true;
+        }
+        return result.AsReadOnly();
+    }
+
     /// <summary>Compare one plan to independently verified receipts in the selected window.
     /// Each matching receipt counts once. Its operation types are returned in plan order.
     /// Pass null for missing detail, an empty sequence for a known empty result.</summary>
@@ -61,15 +79,13 @@ public static class ReceiptBook
         Func<DateTimeOffset,bool> include,int capacity)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
-        bool rejected=false;
         var accepted=new List<Entry<T>>();
         // Reconcile before filtering by time. Two dates for one position cannot
         // turn into a valid observation on either day by filtering the other out.
-        foreach (var group in source.GroupBy(r=>(r.Batch,r.Position)))
+        var distinct=ConsistentBy(source,r=>(r.Batch,r.Position),(a,b)=>a==b,out bool rejected);
+        foreach (var first in distinct)
         {
-            var first=group.First();
-            if (first.Position<1 || string.IsNullOrWhiteSpace(first.Batch) ||
-                first.When>now || group.Any(row=>row!=first))
+            if (first.Position<1 || string.IsNullOrWhiteSpace(first.Batch) || first.When>now)
             {
                 rejected=true;
                 continue;

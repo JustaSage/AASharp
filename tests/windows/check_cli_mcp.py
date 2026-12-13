@@ -129,9 +129,9 @@ def check(exe, root):
                 assert "Award" in tools[name]["inputSchema"]["properties"]["task"]["description"]
             elif name == "maa_status":
                 native = contract(tools[name])
-                assert native["inputSchema"]["properties"].pop("view") == {"type":"string","enum":["brief","today"]}
+                assert native["inputSchema"]["properties"].pop("view") == {"type":"string","enum":["brief","today","recent"]}
                 assert native == contract(spec) and "view=brief" in tools[name]["description"]
-                assert "view=today" in tools[name]["description"]
+                assert "view=today" in tools[name]["description"] and "view=recent" in tools[name]["description"]
                 assert all(word in tools[name]["description"] for word in ("review_step","check_account","check_queue"))
                 assert "can_preview_remaining" in tools[name]["description"]
                 assert "activity" in tools[name]["description"]
@@ -189,6 +189,11 @@ def check(exe, root):
         today = once("call", "maa_status", '{"view":"today"}')
         assert today["ok"] and today["view"] == "today" and today["items"] == [] and today["confirmed"] == 0
         assert "setup" not in today and "activity" not in today and "workflow" not in today
+        recent = once("call", "maa_status", '{"view":"recent"}')
+        assert recent["ok"] and recent["view"] == "recent" and not recent["items"]
+        assert recent["confirmed"] == recent["aa_confirmed"] == recent["timer_confirmed"] == 0
+        assert not any(k in recent for k in ("activity","workflow","setup","gui"))
+        assert not (root/"timer-history-v1.json").exists()
         assert not (root/"workflow.json").exists()
         assert compact["activity"]["state"] == "unavailable" and "gui" not in compact
         assert not (root / "bootstrap-v1.json").exists() and not (root / "workflow.json").exists()
@@ -209,7 +214,8 @@ def check(exe, root):
         for name, args in [("accounts", {"sync":"no"}), ("setup", {"command":"ignored"}),
                            ("schedule", {"view":"future"}), ("schedule", {"view":True}),
                            ("schedule", {"view":"recent", "allow":["all"]}),
-                           ("status", {"view":"recent"}), ("status", {"view":1}),
+                           ("status", {"view":"future"}), ("status", {"view":1}),
+                           ("status", {"view":"recent","allow":["stone"]}),
                            ("status", {"view":"brief","allow":["stone"]}),
                            ("confirm_agreement", {}), ("confirm_agreement", {"accept":"yes"}),
                            ("setup", {"offline_maa":"blocked"}), ("setup", {"host":"blocked"}),

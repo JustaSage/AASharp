@@ -26,7 +26,7 @@ internal static partial class Cli
     {
         var now=DateTimeOffset.UtcNow;
         var zone=TimeZoneInfo.Local;
-        var day=TodayReceipts(job,now,zone);
+        var day=ReadReceiptWindow(job,now,zone);
         var aa=day.Rows.Where(r=>r.Detail.Scope=="profiles").ToLookup(r=>r.Detail.ProfileKey);
         bool limited=day.Limited;
         // A continuation already uses the more precise timer interval since its

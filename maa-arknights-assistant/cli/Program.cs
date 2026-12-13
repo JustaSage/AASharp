@@ -55,8 +55,9 @@ internal static partial class Cli
         {
             case "catalog": return Catalog();
             case "status" when p.Count!=0:
-                Require(p.Count==1 && Str(p,"view") is "brief" or "today","请用 aa# status、aa# status --brief 或 aa# status --today");
-                return Str(p,"view")=="today" ? TodayStatus() : BriefStatus();
+                Require(p.Count==1 && Str(p,"view") is "brief" or "today" or "recent",
+                    "请用 aa# status、aa# status --brief、aa# status --today 或 aa# status --recent");
+                return Str(p,"view")=="brief" ? BriefStatus() : ReceiptStatus(Str(p,"view")=="recent");
             case "docs":
                 Require(p.Count == 1 && Str(p,"query").Trim().Length is > 0 and <= 160, "请提供 query");
                 return Docs(Str(p,"query"));
@@ -205,6 +206,7 @@ internal static partial class Cli
             if (args is ["schedule","--recent"]) args=["schedule","{\"view\":\"recent\"}"];
             if (args is ["status","--brief"]) args=["status","{\"view\":\"brief\"}"];
             if (args is ["status","--today"]) args=["status","{\"view\":\"today\"}"];
+            if (args is ["status","--recent"]) args=["status","{\"view\":\"recent\"}"];
             if (args is ["stop","--run",var runId] && RunId(runId)) args=["stop",Json(StopRequest(runId))];
             if (args is ["--launch","--skip-startup-auto-run"]) args=["--launch"];
             if (args is ["--launch"] or ["open"]) return PrintResult("open",OpenMaa(),machine);

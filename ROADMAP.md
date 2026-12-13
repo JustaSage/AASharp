@@ -294,6 +294,14 @@
 - **复用**　[LatestSnapshot.cs](maa-arknights-assistant/cli/LatestSnapshot.cs) 是第 14 个独立 CC0 模块，适合在一个调度线程上合并频繁的读取请求。见[独立示例](tests/standalone/README.md)。合并发行物沿用 AGPL。
 - **下一步**　在豆包的双账号实测中核对休眠唤醒、跨日和切换配置时的提示。单独记录实测结果，不把模拟记录当作游戏完成凭据。
 
+### 第 37 轮 · 跨午夜合看 AA# 和 MAA 定时回执
+
+- **问题**　用一份昨晚 23:59:50 的 AA# 回执和一份今晨的定时记录复现。今天的 AA# 清单是空的，定时详情也看不到昨晚手动交给助手的那份队列。
+- **改进**　在回执里点「[合看近 24 小时](maa-arknights-assistant/references/tasks.md#合看近-24-小时)」，或用 `aa# status --recent`、`maa_status {"view":"recent"}`。列表按确认时间倒序，分开标注来源。未确认完成的定时另计，缺少记录不会触发补跑。
+- **验证**　同一组虚构记录合看得到两条，切回今天仍为零。[本地记录测试](tests/native-diagnostics/ReceiptChecks.cs)核对毫秒边界、重复与冲突、不可读的定时记录及只读性。[预览测试](tests/windows/check_plan.py)复核配置名和任务明细。[面板测试](tests/windows/check_host_page.ps1)覆盖跨午夜、范围切换与到期。
+- **复用**　[ReceiptBook.ConsistentBy](maa-arknights-assistant/cli/ReceiptBook.cs) 和[多来源示例](tests/standalone/Program.cs)按 CC0 提供。调用方定义编号和一致性条件，AA# 另行解析 MAA 的定时记录。合并发行物沿用 AGPL。
+- **下一步**　复核不同助手遇到客户端启动延迟和访问被拒绝时的用户提示，并在真实双号验收时对照本机回执与游戏结果。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

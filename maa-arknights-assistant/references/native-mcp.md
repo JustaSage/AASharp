@@ -92,6 +92,12 @@ Windows preview.10 支持 `maa_status {"view":"brief"}`。适合回答「两个�
 
 按 `confirmed_at`、`profile`（如有）和 `completed_tasks`（如有）说明[今日回执](tasks.md#今天跑过哪些任务)。`limited=true` 表示存在缺失、异常或超出保留上限。`check_latest=true` 时先核对最近一轮。这里的 `ok=true` 仅表示查询成功，不代表已连上 MAA、所有账号都执行过或可以自动接续。查原生定时另用 `maa_schedule {"view":"recent"}`。
 
+询问「昨晚到现在，自动和定时加起来跑了什么」时，调用 [`maa_status {"view":"recent"}`](tasks.md#合看近-24-小时)。按 `since` 到 `as_of` 的连续 24 小时回答，两个时间都含本地 UTC 偏移。只问今天时按本地日期筛选，不把昨晚的记录计入。
+
+- `items` 按 `confirmed_at` 倒序。`source` 为 `aa_workflow` 或 `maa_native_timer`。`profile`、`completed_tasks` 缺失时保留未知。定时行没有 AA# 的 `run`、`index` 或 `scope`。
+- `confirmed` 等于 `aa_confirmed` 加 `timer_confirmed`。`runs` 只统计 AA# 轮次。`other_timer_runs` 是另有记录、尚未核对为完成的定时数量。要查运行中、停止、失败或跳过的原因，用 `maa_schedule {"view":"recent"}`。
+- 两个回执查询都不启动 MAA，不更改工作流。`limited`、`check_latest` 的处理与今日回执相同。未看到回执不能证明没执行过。
+
 ## 查看安装进度
 
 Windows preview.10 的 `maa_desktop_status` 可附带 `guide_health`。AA# 每次只读核对已登记的助手说明。`matched` 统计当前版本，`outdated` 统计已识别的旧版，`preserved` 统计有修改或无法核实的文件，`missing` 统计已删除的说明。没有登记技能时，`not_registered` 不影响直接使用 MCP。请依照当前 `tools/list` 返回的定义使用工具，保留用户手动修改的内容。

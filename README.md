@@ -76,7 +76,9 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 
 开发版 preview.10 用 `aa# status --brief` 看一眼完成数量。AA# 页的「当前任务」和 `aa# status` 按账号或配置显示结果。例如「早班 · 已完成 · 唤醒、领奖、作战」「晚班 · 尚未开始」。助手也可用[精简查询](maa-arknights-assistant/references/native-mcp.md#只查任务进度)读取逐项进度。[完成清单](maa-arknights-assistant/references/tasks.md#查看各账号的完成清单)来自 MAA 回执，之后改动勾选项不会改写记录。跨零点时会标明哪天提交、每个账号哪天收到完成回执。仅凭「作战已完成」无法知道刷了几次或消耗了多少理智。
 
-**今天跑过哪些任务？** 展开「AA# → 当前任务 → [今日回执](maa-arknights-assistant/references/tasks.md#今天跑过哪些任务)」，或用 `aa# status --today`。上午跑完「早班」，晚上接着跑「晚班」，两轮都能看到。面板打开时会随完成进度和本地日期自动刷新。配置名和账号序号只用于核对。MAA 原生定时另查 `aa# schedule --recent`。
+**今天跑过哪些任务？** 展开「AA# → 当前任务 → [今日回执](maa-arknights-assistant/references/tasks.md#今天跑过哪些任务)」，或用 `aa# status --today`。上午跑完「早班」，晚上接着跑「晚班」，两轮都能看到。面板打开时会随完成进度和本地日期自动刷新。
+
+**昨晚到现在呢？** 在回执里点「[合看近 24 小时](maa-arknights-assistant/references/tasks.md#合看近-24-小时)」，或用 `aa# status --recent`。昨晚 AA# 领奖、凌晨 MAA 定时作战，会按各自的完成时间列出。配置名和账号序号只用于核对。要看定时是否跳过或中断，另查 `aa# schedule --recent`。
 
 看到「结果待核对」时，先按[中断提示](maa-arknights-assistant/references/tasks.md#中断后该核对哪一步)检查。切号未确认时，先看游戏里登录的是谁。切号已确认但作战结果未知时，再看 MAA 日志和实际消耗。
 

@@ -344,6 +344,18 @@ var longDay=new DateTimeOffset(2026,11,1,23,59,0,TimeSpan.FromHours(-5));
 var firstMinute=longDay.AddHours(-24).AddMinutes(-59);
 Check(ReceiptBook.Today(new[]{morning with {When=firstMinute}},longDay,seasonal,2).Entries.Count==1);
 Check(ReceiptBook.Recent(new[]{morning with {When=firstMinute}},longDay,TimeSpan.FromDays(1),2).Entries.Count==0);
+// The scheduler and manual runs can both issue record 7. One bad snapshot
+// must neither double count the good source nor pick a winner for record 8.
+(string Source,int Number,string Result)[] observations=[
+    ("user",7,"done"), ("timer",7,"done"), ("user",7,"done"),
+    ("timer",8,"done"), ("timer",8,"stopped")
+];
+var consistent=ReceiptBook.ConsistentBy(observations,r=>(r.Source,r.Number),
+    (a,b)=>a.Result==b.Result,out bool hadConflict);
+var independent=ReceiptBook.ConsistentBy(observations.Take(3),r=>(r.Source,r.Number),
+    (a,b)=>a.Result==b.Result,out bool rejectedCopy);
+Check(!rejectedCopy && independent.SequenceEqual(observations.Take(2)));
+Check(hadConflict && consistent.SequenceEqual(observations.Take(2)));
 var receiptMatch=ReceiptBook.Compare<string>(["Build","Inspect","Build","Print"],
     [(boundary,["inspect","Build","Build"]),(afterMidnight,["Other"]),(afterMidnight,null),
         (beforeMidnight,["Inspect"])],StringComparer.OrdinalIgnoreCase);

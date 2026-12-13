@@ -51,7 +51,7 @@ if ((Get-PageControl McpDetails).Visibility -ne 'Collapsed' -or (Get-PageControl
 foreach ($width in 720,872,1152) { Assert-Layout $width ($normal + @('McpResult','CopyMcpTest')) }
 foreach ($name in $details) { (Get-PageControl $name).Visibility='Visible' }
 (Get-PageControl TodayResult).Text = "2026-12-13 · 截至 21:40 · AA# 已确认 2 份队列，来自 2 轮任务`n21:39 · 晚班 · 唤醒、领奖、作战`n20:31 · 早班 · 唤醒、领奖、作战、公招、基建"
-foreach ($width in 720,872,1152) { Assert-Layout $width ($normal + @('TodayRefresh','TodayResult')) }
+foreach ($width in 720,872,1152) { Assert-Layout $width ($normal + @('TodayRange','TodayRefresh','TodayResult')) }
 (Get-PageControl RunDetails).Text = "已核对完成 1 / 2`n晚班 · 已完成 · 唤醒、领奖、作战、信用商店、公招、基建`n夜班 B · 尚未开始`n回执未提供作战次数、掉落或实际消耗。"
 (Get-PageControl PreviewResult).Text = "仅预览 · 1 份配置`n保护仓库已开启。`n夜班 B · 唤醒、领奖"
 (Get-PageControl TimerResult).Text = "未来 24 小时`n23:55 · 夜班 B`n00:05 · 默认"
@@ -188,6 +188,33 @@ if ($FixtureBridge) {
             Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$nextDay,$utc)))
             if (!$dayResult.Text.Contains('2027-01-02') -or !$dayResult.Text.Contains('已确认 0 份队列') -or
                 $dayResult.Text.Contains('领奖')) { throw 'Midnight left yesterday''s result on screen.' }
+            $rolling=$cli.GetField('recentReceipts',$flags)
+            $rolling.SetValue($null,$true)
+            $openDay.Invoke($null,[object[]]@($true))
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$nextDay,$utc)))
+            if (!$dayResult.Text.Contains('近 24 小时') -or !$dayResult.Text.Contains('01-01 23:59 · AA#') -or
+                !$dayResult.Text.Contains('领奖') -or (Get-PageControl TodayRange).Content -ne '只看今日 AA#') {
+                throw 'Rolling window did not retain the previous calendar day.'
+            }
+            foreach ($width in 720,872,1152) {
+                Assert-Layout $width ($review + @('TodayRange','TodayRefresh','TodayResult'))
+            }
+            # Use midday so the next refresh cannot be caused by a date change.
+            $nearExpiry=$before.AddHours(12)
+            $noon=$completed.DeepClone()
+            foreach ($key in 'created','updated') { $noon[$key]=[Text.Json.Nodes.JsonValue]::Create([long]($seconds-43200)) }
+            $noon['receipts'][0]['confirmed_time']=[Text.Json.Nodes.JsonValue]::Create([long]($seconds-43200))
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($noon,$nearExpiry,$utc)))
+            if (!$dayResult.Text.Contains('领奖')) { throw 'Lost a receipt exactly 24 hours old.' }
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($noon,$nearExpiry.AddMinutes(1),$utc)))
+            if ($dayResult.Text.Contains('领奖') -or !$dayResult.Text.Contains('已确认 0 份队列')) {
+                throw 'The rolling window failed to expire the previous day.'
+            }
+            $closeDay.Invoke($null,@())
+            $openDay.Invoke($null,[object[]]@($false))
+            if ($rolling.GetValue($null) -or (Get-PageControl TodayRange).Content -ne '合看近 24 小时') {
+                throw 'Reopening the daily view must restore its original scope.'
+            }
             $west=[TimeZoneInfo]::CreateCustomTimeZone('West',[TimeSpan]::FromHours(-1),'West','West')
             Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$nextDay,$west)))
             if (!$dayResult.Text.Contains('2027-01-01') -or !$dayResult.Text.Contains('领奖')) {

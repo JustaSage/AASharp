@@ -153,6 +153,11 @@ def check(dotnet, mock, hook, exe, root):
     offline=json.loads(history.stdout)
     assert not offline["online"] and len(offline["recent"]["runs"])==1,offline
     assert offline["recent"]["runs"][0]["state"]=="unverified" and b"PRIVATE" not in history.stdout
+    snapshot=subprocess.run([str(exe),"--json","status","--recent"],env=env,cwd=ipc,
+                            capture_output=True,check=True,timeout=30)
+    past=json.loads(snapshot.stdout)
+    assert past["confirmed"]==0 and past["other_timer_runs"]==1 and past["limited"]
+    assert not past["items"] and b"PRIVATE" not in snapshot.stdout
     assert journal.read_bytes()==before and not (ipc/"workflow.json").exists()
     journal.unlink()
     host_env = dict(env, MAA_GUI_BRIDGE="1", MAA_OLD_HOOKS="", DOTNET_STARTUP_HOOKS=str(hook),
@@ -338,6 +343,15 @@ def check(dotnet, mock, hook, exe, root):
                 assert "profile" not in daily["items"][-1]
             past=mcp.call("schedule")["recent"]
             assert len(past["runs"])==5 and past["runs"][0]["state"]=="completed",past
+            latest=mcp.call("status",view="recent")
+            timers=[item for item in past["runs"] if item["state"]=="completed"]
+            assert latest["view"]=="recent" and latest["aa_confirmed"]==3 and latest["runs"]==2
+            assert latest["timer_confirmed"]==len(timers)>0 and latest["other_timer_runs"]==5-len(timers)
+            assert latest["confirmed"]==3+len(timers)==len(latest["items"])
+            assert sorted(r["confirmed_at"] for r in latest["items"] if r["source"]=="maa_native_timer")==sorted(
+                r["ended_at"] for r in timers)
+            assert not any(k in json.dumps(latest) for k in ("never-export-this","ProfileKey","profile_pins","workflow_id"))
+            print("AA# handoffs and MAA timer completions matched the independent 24-hour view.",flush=True)
             assert "never-export-this" not in (ipc/"timer-history-v1.json").read_text(encoding="utf-8")
             again=mcp.call("plan",scope="profiles",preserve_inventory=True)
             summary=again["review"]

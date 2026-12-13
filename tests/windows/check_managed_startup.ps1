@@ -430,6 +430,56 @@ function Assert-FixtureProfileOrder {
         }
     }
 }
+function Assert-RecentReceipts([int] $ProcessId,$Result,[long] $At) {
+    # Pair a completed synthetic timer with the test AA# receipt. Never enable
+    # a real timer or write any queue request.
+    $store=Join-Path $TestDir 'timer-history-v1.json'
+    if ((Get-Process -Id $ProcessId).Path -ne $maa -or $TestDir -ne $env:MAA_BRIDGE_DIR -or
+        !(Invoke-FixtureCli --bundle-info).fixture -or (Test-Path -LiteralPath $store)) {
+        throw 'Expected the isolated test host without any previous timers.'
+    }
+    $ending=($At-3600)*1000
+    $entry=@{
+        Id=[guid]::NewGuid().ToString('N'); Start=($ending-1000); End=$ending; Result='completed'
+        ProfileKey=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
+            [Text.Encoding]::UTF8.GetBytes('Default'))).ToLowerInvariant()
+        Tasks=@('Fight')
+    }
+    $saved=@{schema=1;runs=@($entry)} | ConvertTo-Json -Compress -Depth 8
+    $bytes=[Text.Encoding]::UTF8.GetBytes($saved)
+    $toggle=Find-FixtureControl $ProcessId TodayRange
+    $invoke=[System.Windows.Automation.InvokePattern]::Pattern
+    $handle=[IO.File]::Open($store,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    try {
+        try { $handle.Write($bytes,0,$bytes.Length) }
+        finally { $handle.Dispose() }
+        $toggle.GetCurrentPattern($invoke).Invoke()
+        $deadline=[datetime]::UtcNow.AddSeconds(15)
+        while ($Result.Current.Name -notmatch '已确认 2 份队列' -and [datetime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 150
+        }
+        $reported=Invoke-FixtureTool maa_status @{view='recent'}
+        if ($Result.Current.Name -notmatch '近 24 小时' -or !$Result.Current.Name.Contains('MAA 定时 · Default · 作战') -or
+            !$Result.Current.Name.Contains('AA# · 当时的当前账号 · 领奖') -or $reported.confirmed -ne 2 -or
+            $reported.aa_confirmed -ne 1 -or $reported.timer_confirmed -ne 1 -or
+            $reported.items[0].source -ne 'aa_workflow' -or $reported.items[1].source -ne 'maa_native_timer' -or
+            $reported.items[1].profile -ne 'Default') {
+            throw "The WPF and MCP cross-source histories did not match. $($Result.Current.Name)"
+        }
+        $toggle.GetCurrentPattern($invoke).Invoke()
+        $deadline=[datetime]::UtcNow.AddSeconds(15)
+        while ($Result.Current.Name -notmatch '已确认 1 份队列' -and [datetime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 150
+        }
+        if ($Result.Current.Name -notmatch '已确认 1 份队列' -or $Result.Current.Name.Contains('作战')) {
+            throw 'Switching back to the local day left a timer in the AA# list.'
+        }
+    } finally {
+        if ([IO.File]::ReadAllText($store) -cne $saved) { throw 'Unexpected timer edit. Preserving the record.' }
+        [IO.File]::Delete($store)
+    }
+    Write-Output 'WPF and MCP matched two simulated sources, then switched back to AA# only.'
+}
 function Assert-ReceiptRefresh([int] $ProcessId,$Result) {
     # Simulate the appearance of a completed receipt in the private test
     # mailbox. This contains no command, pending submission or live worker.
@@ -439,8 +489,9 @@ function Assert-ReceiptRefresh([int] $ProcessId,$Result) {
         throw 'Expected the empty, isolated MAA test mailbox.'
     }
     # Keep the assertion away from a real calendar boundary, without changing the system clock.
-    if (([DateTime]::Today.AddDays(1) - [DateTime]::Now) -lt [TimeSpan]::FromSeconds(20)) {
-        Start-Sleep -Seconds 21
+    if (([DateTime]::Today.AddDays(1) - [DateTime]::Now) -lt [TimeSpan]::FromSeconds(90)) {
+        $midnight=[DateTime]::Today.AddDays(1)
+        Start-Sleep -Seconds ([Math]::Ceiling(($midnight-[DateTime]::Now).TotalSeconds)+1)
     }
     $id=[guid]::NewGuid().ToString('N')
     $at=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
@@ -464,6 +515,7 @@ function Assert-ReceiptRefresh([int] $ProcessId,$Result) {
             $reported.confirmed -ne 1 -or $reported.items[0].completed_tasks[0] -ne 'Award') {
             throw 'The open receipt view did not follow the simulated completion.'
         }
+        Assert-RecentReceipts $ProcessId $Result $at
     } finally {
         if ([IO.File]::ReadAllText($file) -cne $terminal) { throw 'Unexpected mailbox edit. Preserving the record.' }
         [IO.File]::Delete($file)

@@ -17,6 +17,7 @@ AA# preview.10 起可直接运行 `aa# examples --export` 获得本示例，也�
 - `maa-arknights-assistant/cli/RunProgress.cs` 核对任意顺序批处理。输入每项预期操作、完成序号、已确认回执及最后提交状态，`Assess` 返回逐项状态和可核对的中断位置。序号从 1 起，缺少证据或顺序矛盾时返回 `null`。`AtBoundary` 只说明完成进度，不代表授权。`Observe` 用当前忙碌状态与运行回执区分外部操作、执行中、步骤之间和无法核对的情况。传入运行回执前应先核对目标。
 - `maa-arknights-assistant/cli/RunTimeline.cs` 将提交、更新和回执时间投影到指定时区。`RunTimeline.Project(first, last, checkpoints, now, zone)` 接收 `DateTimeOffset`，按实际先后校验，再返回本地时间和相对今天的天数。空缺的时间保留为空，顺序矛盾时返回 `null`。`RunTimeline.CompareActivity` 可判断另一段活动与指定时刻的先后或交叠关系。即使本地时间回拨，也按实际时间比较。示例覆盖跨年、夏令时和没有结束时间的记录。
 - `maa-arknights-assistant/cli/ReceiptBook.cs` 按批次和序号合并已确认的回执。给 `Entry<T>` 传入批次标识、从 1 开始的序号、确认时刻和可按值比较的明细。`Today` 按指定时区的日历日选取，`Recent` 按实际时长保留。完全重复的记录只算一次，同一位置有冲突时双方均不计入。`Rejected` 标记异常，`TruncatedAt` 给出受容量限制而省略的最新时刻。调用方先限制输入规模，并自行核对来源和成功条件。
+  `ReceiptBook.ConsistentBy` 也能单独使用。给它一批记录、分组键和相等条件。例如手动任务与定时任务都能产生编号 7，按 `(来源, 编号)` 分组可分别保留。相同编号出现矛盾结果时整组不计入，并用 `out bool rejected` 提醒调用方。见 `Program.cs` 中的 `observations`。
 - `maa-arknights-assistant/bridge/windows/RemainingReview.cs` 用基础类库检查剩余配置清单。按 `Program.cs` 中的 JSON 示例构造预览，`FromPlan` 保存一份副本，`Take` 最多取出一次。它不调用任何任务接口。调用方仍需在提交时复核真实目标。
 
 - `maa-arknights-assistant/cli/ReviewWindow.cs` 在进程内临时保存预览。`Add` 返回随机编号，`Read` 可重复核对，`Take` 最多成功一次。示例使用可控时钟检查过期、容量和并发提交。调用方应只存不可变的摘要，并在取出前自行验证权限与当前数据。

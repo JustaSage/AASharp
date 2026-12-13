@@ -442,13 +442,16 @@ internal static partial class Cli
 
     static bool viewingHistory;
     static bool TodayOpen=>Property(Element("TodayBody"),"Visibility")?.ToString()=="Visible";
-    readonly record struct TodayVersion(DateOnly Date,TimeSpan Offset,string Zone,string Run,int Count,string State);
-    readonly record struct TodayInput(Obj Job,DateTimeOffset Now,TimeZoneInfo Zone);
+    static bool recentReceipts;
+    readonly record struct TodayVersion(DateOnly Date,TimeSpan Offset,string Zone,string Run,int Count,string State,
+        long? RollingMinute,long TimerRevision);
+    readonly record struct TodayInput(Obj Job,DateTimeOffset Now,TimeZoneInfo Zone,bool Recent);
     static readonly LatestSnapshot<TodayVersion,TodayInput> TodayReads=new();
 
     static void CloseToday()
     {
         TodayReads.Reset();
+        recentReceipts=false;
         SetVisibility(Element("TodayBody"),false);
         SetElement("Today","Content","今日回执");
         SetElement("TodayResult","Text","");
@@ -460,15 +463,16 @@ internal static partial class Cli
         if (refresh && !TodayOpen) return;
         TodayReads.Reset(); // The click's regular RenderPage call supplies the snapshot.
         SetElement("Today","Content","收起回执");
+        SetElement("TodayRange","Content",recentReceipts?"只看今日 AA#":"合看近 24 小时");
         SetElement("TodayRefresh","IsEnabled",false);
-        SetElement("TodayResult","Text","正在核对今天收到的完成回执…");
+        SetElement("TodayResult","Text",recentReceipts?"正在核对近 24 小时的完成回执…":"正在核对今天收到的完成回执…");
         SetVisibility(Element("TodayBody"),true);
     }
 
     static void TodayUnavailable()
     {
         TodayReads.Reset();
-        SetElement("TodayResult","Text","暂时无法读取今日回执，请稍后刷新。");
+        SetElement("TodayResult","Text","暂时无法读取回执，请稍后刷新。");
         SetElement("TodayRefresh","IsEnabled",true);
     }
 
@@ -479,15 +483,18 @@ internal static partial class Cli
         if (!TodayOpen) return;
         var local=TimeZoneInfo.ConvertTime(now,zone);
         string state=Str(job,"state");
+        // A rolling interval can lose entries without a queue notification.
+        // Re-evaluate on each displayed minute and on native timer callbacks.
         var key=new TodayVersion(DateOnly.FromDateTime(local.DateTime),local.Offset,zone.Id,Str(job,"id"),
-            (job["completed"] as Arr)?.Count ?? 0,ActiveStates.Contains(state) ? "active" : state);
-        var request=TodayReads.Offer(key,new(job,now,zone));
+            (job["completed"] as Arr)?.Count ?? 0,ActiveStates.Contains(state) ? "active" : state,
+            recentReceipts ? now.ToUnixTimeSeconds()/60 : null,recentReceipts ? Interlocked.Read(ref timerRevision) : 0);
+        var request=TodayReads.Offer(key,new(job,now,zone,recentReceipts));
         while (request!=null)
         {
             SetElement("TodayRefresh","IsEnabled",false);
             var data=request.Input;
             string? result;
-            try { result=await Task.Run(()=>TodayText(TodaySnapshot(data.Job,data.Now,data.Zone),true)); }
+            try { result=await Task.Run(()=>ReceiptText(ReceiptView(data.Job,data.Now,data.Zone,data.Recent),true)); }
             catch (Exception) { result=null; }
             if (TodayReads.Finish(request,out var next))
             {
@@ -640,6 +647,13 @@ internal static partial class Cli
                 case "Today":
                 case "TodayRefresh":
                     ShowToday(name=="TodayRefresh");
+                    break;
+                case "TodayRange":
+                    if (TodayOpen)
+                    {
+                        recentReceipts=!recentReceipts;
+                        ShowToday(true);
+                    }
                     break;
                 case "DismissPreview":
                     previewGeneration++;

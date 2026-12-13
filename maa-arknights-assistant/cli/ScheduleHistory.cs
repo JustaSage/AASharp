@@ -10,6 +10,7 @@ internal static partial class Cli
     sealed record TimerRun(string Id,long Start,long? End,string Result,string ProfileKey,string[] Tasks);
     static readonly object TimerLock=new();
     static readonly List<TimerRun> SessionTimers=[];
+    static long timerRevision;
     static Task timerWrite=Task.CompletedTask;
     static volatile bool timerSaveFailed;
     internal static bool TimerSaveFailed=>timerSaveFailed;
@@ -26,6 +27,7 @@ internal static partial class Cli
         {
             SessionTimers.RemoveAll(r=>r.Id==id);
             SessionTimers.Insert(0,entry);
+            Interlocked.Increment(ref timerRevision);
             if (SessionTimers.Count>32) SessionTimers.RemoveAt(32);
             var snapshot=SessionTimers.ToArray();
             timerWrite=timerWrite.ContinueWith(_=>SaveTimerRuns(snapshot),CancellationToken.None,
@@ -55,14 +57,23 @@ internal static partial class Cli
         }
     }
 
-    static IEnumerable<TimerRun> PreviousTimers()
+    static IEnumerable<TimerRun> PreviousTimers()=>PreviousTimers(out _);
+    static IEnumerable<TimerRun> PreviousTimers(out bool limited)
     {
+        limited=false;
         Require(IsRegularLocal(TimerFile),"定时记录路径异常");
         var data=ReadObject(TimerFile,128*1024);
         if (data==null) return [];
         Require(Int(data,"schema")==1 && data["runs"] is Arr {Count:<=32},"定时记录格式不兼容");
-        // An open interval from a past process is never a live or completed run.
-        return CheckedTimers(data["runs"]!.AsArray()).Select(r=>r.End==null ? r with {Result="unverified"} : r);
+        var raw=data["runs"]!.AsArray();
+        var valid=CheckedTimers(raw).ToArray();
+        // Compare only versions inside a single saved snapshot. A live callback
+        // can still supersede an older snapshot during an asynchronous save.
+        var saved=ReceiptBook.ConsistentBy(valid,r=>r.Id,(a,b)=>
+            a.Start==b.Start && a.End==b.End && a.Result==b.Result && a.ProfileKey==b.ProfileKey &&
+            a.Tasks.SequenceEqual(b.Tasks,StringComparer.Ordinal),out bool conflict);
+        limited=conflict || valid.Length!=raw.Count;
+        return saved.Select(r=>r.End==null ? r with {Result="unverified"} : r);
     }
 
     static IEnumerable<TimerRun> RecentTimers(IEnumerable<TimerRun> entries,DateTimeOffset now)
@@ -77,8 +88,14 @@ internal static partial class Cli
     {
         var records=CheckedTimers(TimerObservations()).ToList();
         limited=TimerSaveFailed;
-        try { records.AddRange(PreviousTimers()); }
+        try
+        {
+            records.AddRange(PreviousTimers(out bool gaps));
+            limited|=gaps;
+        }
         catch (Exception ex) when (DiagnosticReadError(ex)) { limited=true; }
+        var until=now.ToUnixTimeMilliseconds();
+        limited|=records.Any(r=>r.Start<=0 || r.Start>until || r.End<r.Start || r.End>until);
         var observed=RecentTimers(records,now).ToArray();
         limited|=observed.Length>=32;
         return observed;
@@ -204,7 +221,11 @@ internal static partial class Cli
         var rows=new Arr();
         recent["runs"]=rows;
         var records=CheckedTimers(raw["timer_observations"] as Arr).ToList();
-        try { records.AddRange(PreviousTimers()); }
+        try
+        {
+            records.AddRange(PreviousTimers(out bool gaps));
+            if (gaps) recent["storage"]="limited";
+        }
         catch (Exception ex) when (DiagnosticReadError(ex)) { recent["storage"]="limited"; }
         var profiles=plan["slots"]!.AsArray().Select(row=>Str(row,"profile")).Append(Str(plan,"profile"))
             .Where(name=>name.Length>0 && IsPrintable(name)).Distinct().ToDictionary(DiagnosticHash);

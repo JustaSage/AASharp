@@ -47,15 +47,19 @@
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
           <Button x:Name="Today" Content="今日回执" MinWidth="104" Height="32" Margin="0,0,8,0"
-                  ToolTip="按本地日期汇总 AA# 完成回执。展开时随任务进度和日期自动刷新。"/>
+                  ToolTip="查看今天的 AA# 回执，或合看近 24 小时的 AA# 与 MAA 定时回执。"/>
           <Button x:Name="Stop" Content="停止任务" MinWidth="104" Height="32" IsEnabled="False"/>
         </StackPanel>
       </Grid>
       <Border x:Name="TodayBody" Margin="4,0,4,16" Padding="14,12" Visibility="Collapsed"
               Background="#0D8096AD" BorderBrush="#338096AD" BorderThickness="1" CornerRadius="5">
         <DockPanel>
-          <Button x:Name="TodayRefresh" DockPanel.Dock="Right" VerticalAlignment="Top" Content="刷新"
-                  AutomationProperties.Name="刷新今日回执" Margin="12,0,0,0" MinWidth="68" Height="30"/>
+          <StackPanel DockPanel.Dock="Right" VerticalAlignment="Top" Margin="12,0,0,0">
+            <Button x:Name="TodayRange" Content="合看近 24 小时" MinWidth="120" Height="30"
+                    ToolTip="在今天的 AA# 回执与近 24 小时两种来源的回执之间切换。"/>
+            <Button x:Name="TodayRefresh" Content="刷新" Margin="0,7,0,0" Height="30"
+                    AutomationProperties.Name="刷新回执"/>
+          </StackPanel>
           <TextBlock x:Name="TodayResult" TextWrapping="Wrap" LineHeight="23"/>
         </DockPanel>
       </Border>
