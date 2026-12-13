@@ -337,6 +337,10 @@ internal static partial class Cli
                     }
                     if (job.ContainsKey("index")) entry["index"] = Int(job, "index");
                     if (mode == "task") entry["task"] = Str(p, "task");
+                    // Keep only the actual submitted order for retrospective checks.
+                    // The profile may have been edited or restored by the next poll.
+                    if (mode is "daily" or "remaining" && args["queue"] is Arr queue)
+                        entry["submitted_tasks"]=new Arr(queue.Select(t=>(JsonNode?)JsonValue.Create(Str(t,"type"))).ToArray());
                     (job["receipts"] ??= new Arr()).AsArray().Add(entry);
                     return;
                 }

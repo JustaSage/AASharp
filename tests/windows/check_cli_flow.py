@@ -137,7 +137,9 @@ class Mailbox:
                 assert request["task"] == "Fight" and request["overrides"] == FIGHT["overrides"]
         else:
             assert mode == "remaining" and (self.mode in ("daily","protect") or self.profile in PROFILES)
-        self.run = dict(id=key, state="running" if self.mode == "hold" else "completed", evidence=[mode])
+        tasks = ["StartUp"] if mode=="switch" else [item["type"] for item in request.get("queue", [])]
+        self.run = dict(id=key, state="running" if self.mode == "hold" else "completed",
+                        evidence=[name+":Completed" for name in tasks])
         if self.mode == "stale":
             self.run["id"] = "stale-receipt"
         return reply
@@ -260,7 +262,9 @@ class Mailbox:
         self.call("start", {"task": "Fight", "overrides": {"Fight.TimesLimit": 0}}, success=False)
         assert not self.requests and not (self.root / "workflow.json").exists()
         assert self.call("plan", {})["tasks"][0]["settings"]["AccountSwitchEnabled"] is False
-        assert self.run_job(FIGHT)["completed"] == [1]
+        single = self.run_job(FIGHT)
+        assert single["completed"] == [1]
+        assert single["progress"]["items"][0]["completed_tasks"] == ["Fight"]
         self.desktop_handoff()
         self.mode = "hold"
         self.run_job(FIGHT, "stopped")
@@ -269,6 +273,7 @@ class Mailbox:
         job = self.run_job(ALL)
         assert job["progress"]["confirmed"] == 2 and not job["progress"]["can_preview_remaining"]
         assert [item["state"] for item in job["progress"]["items"]] == ["completed","completed"]
+        assert [i["completed_tasks"] for i in job["progress"]["items"]] == [["StartUp","Fight"]]*2
         assert [r["mode"] for r in self.requests] == ["switch", "task"] * 2
         assert [r["account_verification"] for r in job["receipts"][::2]] == ["current_ocr", "selected_row"]
         self.mode = "daily"
@@ -277,6 +282,10 @@ class Mailbox:
         assert plan["wake_per_account"] and [t["type"] for t in plan["tasks"]] == ["Award","Mall"]
         daily = self.run_job({"scope": "all"})
         assert daily["completed"] == [1, 2] and daily["progress"]["confirmed"] == 2
+        assert [i["completed_tasks"] for i in daily["progress"]["items"]] == [["StartUp","Award","Mall"]]*2
+        text = subprocess.check_output([str(self.exe),"--text","status"],cwd=self.root,encoding="utf-8")
+        assert "Account 1" in text and "Account 2" in text and "Wake up, Rewards, Credit store" in text
+        assert not any(name in text for name in NAMES)
         assert [r.get("mode", r["action"]) for r in self.requests] == ["sync"] + ["switch", "remaining"] * 2
         for req in self.requests[2::2]:
             assert [(t["index"],t["type"]) for t in req["queue"]] == [(1,"Award"),(3,"Mall")]

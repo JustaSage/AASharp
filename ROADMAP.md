@@ -134,6 +134,14 @@
 - **复用**　[Bridge.cs](maa-arknights-assistant/cli/Bridge.cs) 中的 `ReadWorkflow`、[maa_agent.py](maa-arknights-assistant/scripts/maa_agent.py) 中的 `read_workflow` 和本轮测试均适用 CC0-1.0。合并应用仍按 AGPL-3.0-only 分发。
 - **下一步**　继续检查执行后的摘要能否区分已完成、待核对和未开始的账号。
 
+### 第 17 轮 · 每个账号完成了什么
+
+- **问题**　两份配置都已完成，用户仍要从原始回执里找出各自跑过的任务。当前界面可能已经还原到另一份配置。
+- **改进**　[AA# 页、终端和 MCP](maa-arknights-assistant/references/tasks.md#查看各账号的完成清单)按本轮序号或配置名列出已完成的任务类型。只有提交顺序、任务类型、完成状态和所需切号证明都能核对时才给明细。保留队列结果，不根据计划推算作战次数、掉落或实际消耗。
+- **验证**　[多配置回归](tests/windows/check_plan.py)模拟两份不同的保护队列、回到原配置、勾选项变化和回执缺失、错序或损坏。[宿主测试](tests/windows/check_maa_host.py)检查聊天断开、进程交接后的清单。模拟执行不使用真实游戏账号。
+- **复用**　[RunReport.cs](maa-arknights-assistant/cli/RunReport.cs) 的清单生成与显示使用 AA# 回执格式，适用 CC0-1.0。通用批次核对仍可从 [RunProgress.cs](maa-arknights-assistant/cli/RunProgress.cs) 独立提取。第三方适配及合并程序沿用原许可。
+- **下一步**　验证跨零点的定时执行结果能否和手动执行清楚区分，避免把上一轮的完成记录算到今天。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

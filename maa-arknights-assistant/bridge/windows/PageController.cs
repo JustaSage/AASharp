@@ -84,10 +84,11 @@ internal static partial class Cli
             "switch"=>"正在切换账号","task" or "remaining" or "daily"=>"任务执行中",
             "completed"=>"上次任务已完成","failed"=>"上次任务失败，请在主页核对日志",
             "needs_attention"=>"需要确认上次执行结果","stopping"=>"正在停止","stopped"=>"已停止",_=>"空闲" };
+        var report=DescribeProgress(job);
+        if (state=="completed" && UnconfirmedRun(report)) status="需要确认上次执行结果";
         if (active && Int(job,"total")>0 && Int(job,"index")>0) status+=$"  ·  {Int(job,"index")} / {Int(job,"total")}";
         if (nativeBusy) status="MAA 正在执行任务，请在主页查看";
         SetElement("Progress","Text",status);
-        var report=DescribeProgress(job);
         var detail=nativeBusy ? "" : ProgressText(report,true);
         SetElement("RunDetails","Text",detail);
         SetVisibility(Element("RunDetails"),detail!="");

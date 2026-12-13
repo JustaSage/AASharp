@@ -80,7 +80,8 @@ class PlanBox(Mailbox):
             return reply
         if request["action"] == "start" and request["mode"] == "daily":
             self.requests.append(request)
-            self.run = dict(id=request["id"], state="completed", evidence=["daily"])
+            self.run = dict(id=request["id"], state="completed",
+                            evidence=[row["type"]+":Completed" for row in request["queue"]])
             return dict(ok=True, id=request["id"])
         return super().reply(request)
 
@@ -178,6 +179,43 @@ class PlanBox(Mailbox):
         assert not self.requests
         job = self.run_job(request)
         assert job["completed"] == [1,2] and self.profile == "默认"
+        actual = [["StartUp","Award","Fight"],["StartUp","Award","Mall"]]
+        assert [i["completed_tasks"] for i in job["progress"]["items"]] == actual
+        text = self.command("--text","status")
+        assert "Wake up, Rewards, Combat" in text and "Wake up, Rewards, Credit store" in text
+        assert "Depot maintenance" not in text and "Base" not in text and "drops" in text
+        # A changed GUI cannot rewrite history. Missing, contradictory or unknown
+        # task evidence may never produce a partial or invented list.
+        self.mode = ""
+        assert [i["completed_tasks"] for i in self.call("status")["workflow"]["progress"]["items"]] == actual
+        self.mode = "protected"
+        checkpoint = self.root/"workflow.json"
+        saved = checkpoint.read_bytes()
+        for evidence in ([], ["Award:Completed"], ["Fight:Completed","Award:Completed"],
+                         ["Award:Completed","Fight:Error"], ["Award:Completed","SECRET:Completed"],
+                         ["Award:Completed",{}], None):
+            changed = json.loads(saved)
+            changed["receipts"][1]["evidence"] = evidence
+            checkpoint.write_text(json.dumps(changed),encoding="utf-8")
+            entries = self.call("status")["workflow"]["progress"]["items"]
+            assert "completed_tasks" not in entries[0] and entries[1]["completed_tasks"] == actual[1]
+            assert "SECRET" not in json.dumps(entries)
+        unknown = json.loads(saved)
+        unknown["receipts"][1].update(submitted_tasks=["SECRET"],evidence=["SECRET:Completed"])
+        checkpoint.write_text(json.dumps(unknown),encoding="utf-8")
+        assert "SECRET" not in self.command("--text","status")
+        assert "completed_tasks" not in self.call("status")["workflow"]["progress"]["items"][0]
+        broken = json.loads(saved)
+        del broken["receipts"][0]["account_verification"]
+        checkpoint.write_text(json.dumps(broken),encoding="utf-8")
+        assert self.call("status")["workflow"]["progress"]["state"] == "unverified"
+        summary = self.command("--text","status")
+        assert "needs review" in summary and "completed" not in summary and "Combat" not in summary
+        old = json.loads(saved)
+        del old["receipts"][1]["submitted_tasks"]
+        checkpoint.write_text(json.dumps(old),encoding="utf-8")
+        assert "completed_tasks" not in self.call("status")["workflow"]["progress"]["items"][0]
+        checkpoint.write_bytes(saved)
         first_run, second_run = [x for x in self.requests if x.get("mode") == "remaining"]
         for run in (first_run, second_run):
             assert not any(r["type"] in ("Infrast","DepotMaintain","StartUp") for r in run["queue"])
@@ -187,7 +225,9 @@ class PlanBox(Mailbox):
         assert not any(k.startswith("Mall.") for k in first_run["overrides"])
         assert second_run["overrides"]["Mall.Shopping"] is False
         assert not any(k.startswith("Fight.") for k in second_run["overrides"])
-        self.run_job({"preserve_inventory":True})
+        current = self.run_job({"preserve_inventory":True})
+        assert current["progress"]["items"][0]["completed_tasks"] == ["StartUp","Award"]
+        assert "Wake up, Rewards" in self.command("--text","status")
         assert len(self.requests) == 1 and self.requests[0]["mode"] == "daily"
         assert [x["type"] for x in self.requests[0]["queue"]] == ["StartUp","Award"]
         assert self.preview({})["missing_allow"] == ["free_gacha","medicine","stone"]
@@ -201,6 +241,8 @@ class PlanBox(Mailbox):
         report = stopped["progress"]
         assert report["confirmed"] == 1 and report["not_started"] == 1 and report["can_preview_remaining"]
         assert [item["state"] for item in report["items"]] == ["completed", "not_started"]
+        assert report["items"][0]["completed_tasks"] == ["StartUp","Award","Fight"]
+        assert "completed_tasks" not in report["items"][1]
         assert "aa# plan --remaining" in self.command("status")
         prior = {"remaining_from":stopped["id"]}
         result = self.preview(prior)
@@ -260,6 +302,7 @@ class PlanBox(Mailbox):
         progress = uncertain["progress"]
         assert not progress["can_preview_remaining"] and progress["confirmed"] == 1
         assert [r["state"] for r in progress["items"]] == ["completed","check"]
+        assert "completed_tasks" not in progress["items"][1]
         assert self.preview({"remaining_from":uncertain["id"]},False)["code"] == "REMAINING_UNAVAILABLE"
         assert "check result before retrying" in self.command("status")
         assert not self.requests

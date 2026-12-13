@@ -68,6 +68,35 @@ internal static partial class Cli
         }
     }
 
+    // Only for a complete item whose operation order, account proof and receipt
+    // IDs have already been checked by ReadProgress. Never infer amounts or drops.
+    static Arr? CompletedTasks(Obj job,int index)
+    {
+        if (job["receipts"] is not Arr receipts) return null;
+        var names=new List<string>();
+        foreach (var receipt in receipts)
+        {
+            if (Int(receipt,"index",1)!=index) continue;
+            string mode=Str(receipt,"mode");
+            if (receipt?["evidence"] is not Arr {Count: >0 and <=64} evidence) return null;
+            var submitted=receipt["submitted_tasks"] as Arr;
+            if (mode is "switch" or "task" ? evidence.Count!=1 : submitted?.Count!=evidence.Count) return null;
+            for (int i=0;i<evidence.Count;i++)
+            {
+                string kind=mode switch {
+                    "switch"=>"StartUp", "task"=>Str(receipt,"task"),
+                    _=>submitted![i] is JsonValue task && task.TryGetValue<string>(out var text) ? text : ""
+                };
+                if ((!Tasks.Contains(kind) && kind is not ("DepotMaintain" or "OperProgress" or "SwitchTheme" or "UserDataUpdate")) ||
+                    (mode=="remaining" && (kind=="StartUp" || Str(job,"scope")=="all" && !DailyTask(kind))) ||
+                    evidence[i] is not JsonValue result || !result.TryGetValue<string>(out var value) ||
+                    value!=kind+":Completed") return null;
+                if (!names.Contains(kind)) names.Add(kind);
+            }
+        }
+        return names.Count==0 ? null : JsonSerializer.SerializeToNode(names)!.AsArray();
+    }
+
     static Obj? DescribeProgress(Obj job)
     {
         var scope=Str(job,"scope");
@@ -84,19 +113,22 @@ internal static partial class Cli
                 RunProgress.ItemState.Check=>"check", _=>"not_started" };
             var item=new Obj { ["index"]=i, ["state"]=state };
             if (scope=="profiles") item["profile"]=job["request"]!["profiles"]![i-1]!.DeepClone();
+            if (state=="completed" && CompletedTasks(job,i) is Arr tasks) item["completed_tasks"]=tasks;
             items.Add(item);
         }
         string next=report.Running ? "wait" : report.Check!=0 ? "check_run" :
             continuation ? "preview_remaining" : Str(job,"state")=="completed" ? "done" : "check_run";
         return new Obj { ["state"]=report.Running ? "running" : report.Check!=0 ? "needs_review" :
                 report.Total==report.Completed ? "queues_completed" : "interrupted",
-            ["total"]=report.Total, ["confirmed"]=report.Completed,
+            ["scope"]=scope, ["total"]=report.Total, ["confirmed"]=report.Completed,
             ["not_started"]=report.Total-report.FirstUnstarted+1, ["items"]=items,
             ["next_action"]=next, ["can_preview_remaining"]=continuation };
     }
 
     static bool StopRequested(Obj job) => Str(job,"state")=="stopping" ||
         (ActiveStates.Contains(Str(job,"state")) && RunId(Str(job,"id")) && File.Exists(StopPath(job)));
+
+    static bool UnconfirmedRun(Obj? progress) => Str(progress,"state") is "unverified" or "roster_unknown";
 
     static Obj ActivityReport(Obj job,Obj? gui)
     {
@@ -134,7 +166,10 @@ internal static partial class Cli
     static Obj PublicWorkflow()
     {
         var job=Current();
+        job.Remove("progress");
         if (DescribeProgress(job) is Obj progress) job["progress"]=progress;
+        if (job["receipts"] is Arr receipts)
+            foreach (var receipt in receipts.OfType<Obj>()) receipt.Remove("submitted_tasks");
         // Only the in-process worker may use the saved request and handoff data.
         foreach (var key in new[]{"profile_pins","profile_phases","profile_host","queue_pin","roster_pin","plan_submission","hosted_handoff","request"})
             job.Remove(key);
@@ -150,8 +185,11 @@ internal static partial class Cli
                 : (zh?"无法核对上次回执，请先查看 MAA 日志。":"Receipts could not be verified. Check MAA before restarting.");
         int done=Int(progress,"confirmed"), total=items.Count;
         string header=zh?$"已核对完成 {done} / {total}":$"Confirmed {done} of {total}";
-        if (total==1 && done==1) return "";
-        var lines=new List<string> { header };
+        bool single=total==1 && done==1;
+        if (single && items[0]?["completed_tasks"]==null) return "";
+        var lines=new List<string>();
+        if (!single) lines.Add(header);
+        bool combat=false;
         var visible=items.Take(12).ToList();
         // Keep the affected item visible even in a long rotation.
         if (items.FirstOrDefault(x=>Str(x,"state") is "check" or "active") is Obj focus &&
@@ -159,13 +197,23 @@ internal static partial class Cli
         foreach (var item in visible)
         {
             string name=VisibleLabel(Str(item,"profile"));
-            if (name=="") name=(zh?"第 ":"Queue ")+Int(item,"index")+(zh?" 份":"");
+            if (name=="" && Str(progress,"scope")=="all")
+                name=zh?$"第 {Int(item,"index")} 个账号":$"Account {Int(item,"index")}";
+            if (name=="" && !single) name=(zh?"第 ":"Queue ")+Int(item,"index")+(zh?" 份":"");
             string detail=Str(item,"state") switch {
                 "completed"=>zh?"已完成":"completed", "active"=>zh?"处理中":"in progress",
                 "check"=>zh?"结果待核对，请勿重跑":"check result before retrying", _=>zh?"尚未开始":"not started" };
-            lines.Add(name+" · "+detail);
+            if (item?["completed_tasks"] is Arr tasks)
+            {
+                var kinds=ReviewValues(tasks).ToArray();
+                combat|=kinds.Contains("Fight") || kinds.Contains("DepotMaintain");
+                var labels=string.Join(zh?"、":", ",kinds.Select(kind=>ReviewLabel(kind,zh)));
+                detail=single && name=="" ? labels : detail+" · "+labels;
+            }
+            lines.Add(name==""?detail:name+" · "+detail);
         }
         if (items.Count>visible.Count) lines.Add(zh?$"另有 {items.Count-visible.Count} 份":$"{items.Count-visible.Count} more");
+        if (combat) lines.Add(zh?"回执未提供作战次数、掉落或实际消耗。":"Receipts omit battle counts, drops and actual costs.");
         if (Flag(progress,"can_preview_remaining"))
             lines.Add(zh?"可单独预览未开始的配置。":"Preview unstarted profiles with aa# plan --remaining.");
         return string.Join("\n",lines);

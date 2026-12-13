@@ -179,6 +179,7 @@ internal static partial class Cli
             "needs_attention" or "waiting_for_user"=>"Action needed. Check the game screen and AA#.",
             "queued" or "preparing" or "scanning" or "switch" or "syncing" or "stopping" or "daily" or "remaining" or "task" or "running"=>StateName(state),
             _ when gui["idle"]!=null && !Flag(gui,"idle")=>"Running",
+            "completed" when UnconfirmedRun(job?["progress"] as Obj)=>"Last run needs review.",
             "completed" or "stopped"=>"Idle. Last run: "+StateName(state).ToLowerInvariant()+".",
             _ when Flag(gui,"idle") || state=="idle"=>"Idle",
             _=>"Task status unknown"

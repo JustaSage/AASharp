@@ -40,7 +40,7 @@ foreach ($name in $details) {
 }
 foreach ($width in 720,872,1152) { Assert-Layout $width $normal }
 foreach ($name in $details) { (Get-PageControl $name).Visibility='Visible' }
-(Get-PageControl RunDetails).Text = "已核对完成 1 / 2`n晚班 · 已完成`n夜班 B · 尚未开始"
+(Get-PageControl RunDetails).Text = "已核对完成 1 / 2`n晚班 · 已完成 · 唤醒、领奖、作战、信用商店、公招、基建`n夜班 B · 尚未开始`n回执未提供作战次数、掉落或实际消耗。"
 (Get-PageControl PreviewResult).Text = "仅预览 · 1 份配置`n保护仓库已开启。`n夜班 B · 唤醒、领奖"
 (Get-PageControl TimerResult).Text = "未来 24 小时`n23:55 · 夜班 B`n00:05 · 默认"
 foreach ($width in 720,872,1152) { Assert-Layout $width ($normal + $details) }
@@ -76,6 +76,18 @@ if ($FixtureBridge) {
         $assembly = [Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath $FixtureBridge).ProviderPath)
         $cli = $assembly.GetType('AASharp.Cli',$true)
         if ($cli.GetField('FixtureBuild',$flags).GetRawConstantValue() -ne $true) { throw 'Requires a fixture build.' }
+        $summary = [Text.Json.Nodes.JsonNode]::Parse(@'
+{"scope":"all","confirmed":1,"items":[
+ {"state":"completed","index":1,"completed_tasks":["StartUp","Fight","Award"]},
+ {"state":"check","index":2}]}
+'@)
+        $summaryText = $cli.GetMethod('ProgressText',$flags).Invoke($null,[object[]]@($summary,$true))
+        if (!$summaryText.Contains('第 1 个账号 · 已完成 · 唤醒、作战、领奖') -or
+            !$summaryText.Contains('第 2 个账号 · 结果待核对') -or !$summaryText.Contains('回执未提供作战次数')) {
+            throw "Incomplete account summary $summaryText"
+        }
+        (Get-PageControl RunDetails).Text = $summaryText
+        foreach ($width in 720,872,1152) { Assert-Layout $width $review }
         $reviewType = $assembly.GetType('AASharp.RemainingReview',$true)
         $json = @'
 {"ok":true,"scope":"profiles","hazards":[],"missing_allow":[],

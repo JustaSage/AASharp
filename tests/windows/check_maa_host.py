@@ -220,6 +220,7 @@ def check(dotnet, mock, hook, exe, root):
         (ipc / "mock-hold-core-tail").touch()
         with MCP(exe, ipc, env) as mcp:
             host(mcp, proc.pid)
+            assert mcp.call("status")["workflow"]["progress"]["items"][0]["completed_tasks"] == ["Award"]
             assert mcp.call("start", **one)["code"] == "PLAN_SUBMITTED"
             assert mcp.call("start", **safe["start_request"])["code"] == "PLAN_CHANGED"
             rotation = mcp.call("plan", **request, preserve_inventory=True)["start_request"]
@@ -230,6 +231,7 @@ def check(dotnet, mock, hook, exe, root):
             pending = mcp.call("status")
             assert pending["workflow"]["id"] == key and pending["workflow"]["state"] == "switch", pending
             assert pending["workflow"]["progress"]["items"][0]["state"] == "active", pending
+            assert "completed_tasks" not in pending["workflow"]["progress"]["items"][0]
             assert not pending["workflow"]["progress"]["can_preview_remaining"]
             assert not pending["gui"]["idle"] and pending["gui"]["run"]["state"] == "running", pending
             assert not pending["workflow"].get("receipts") and len(runs()) == 2, pending
@@ -252,6 +254,8 @@ def check(dotnet, mock, hook, exe, root):
             assert duplicate["code"] == "PLAN_SUBMITTED" and duplicate["workflow"]["id"] == key
             assert "plan_submission" not in status and rotation["plan_id"] not in json.dumps(current())
             assert status["progress"]["confirmed"] == 2 and not status["progress"]["can_preview_remaining"]
+            assert [i["completed_tasks"] for i in status["progress"]["items"]] == [["StartUp","Award"]]*2
+            assert all("submitted_tasks" not in r for r in status["receipts"])
             assert "profile_host" not in status and "profile_phases" not in status
         assert len(runs()) == 5
         print("Verified two profile queues exactly once, fresh MAA owners and original profile restoration")
