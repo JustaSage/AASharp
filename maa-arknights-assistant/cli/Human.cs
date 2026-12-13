@@ -290,6 +290,24 @@ internal static partial class Cli
     {
         if (action=="examples") return Str(r,"message","Could not load examples. Check your AA# installation.");
         if (action=="mcp-check") return Str(r,"message","Could not check the local MCP connection.");
+        if (action is "desktop-status" or "bootstrap")
+        {
+            var receipt=action=="bootstrap" ? r : r["readiness"] as Obj;
+            if (receipt?["transfer"] is Obj data &&
+                Enum.TryParse<MaaStep>(Str(data,"phase"),true,out var step) && Enum.IsDefined(step) &&
+                data["bytes"] is JsonValue b && b.TryGetValue<long>(out long bytes) &&
+                data["total_bytes"] is JsonValue t && t.TryGetValue<long>(out long total) &&
+                data["reused_bytes"] is JsonValue u && u.TryGetValue<long>(out long reused) &&
+                total is >0 and <=long.MaxValue/100 && bytes>=0 && bytes<=total && reused>=0 && reused<=bytes)
+            {
+                var item=new MaaProgress(step,bytes,total,reused,false);
+                string next=step==MaaStep.Saved
+                    ? (Str(receipt,"code") is "MAA_DOWNLOAD_FAILED" or "MAA_DOWNLOAD_TIMEOUT"
+                        ? "Check your connection and open AA# to continue." : "Open AA# to continue setup.")
+                    : "Setup is running. Check aa# desktop-status later.";
+                return item.Summary(false)+Environment.NewLine+next;
+            }
+        }
         if (action=="desktop-status" && r["readiness"] is Obj check)
         {
             if (Flag(check,"ready")) return "MAA is open. The last check confirmed the Arknights home screen.";

@@ -342,6 +342,14 @@
 - **复用**　[进度状态与格式化](maa-arknights-assistant/cli/InstallationDownload.cs)、窗口和测试按 CC0 提供。Windows 窗口依赖项目内安装流程，通用下载与取消逻辑可单独提取。合并发行物沿用 AGPL。
 - **下一步**　让命令行和 MCP 也能看见正在安装的步骤和可以继续的下载。
 
+### 第 43 轮 · 助手重新连接后也能说明安装进度
+
+- **问题**　MAA 尚未启动时，另一个助手只看到宿主离线，容易再次提交安装。用户已从窗口安装成功时，早先的下载失败也可能盖住当前状态。
+- **改进**　[进度发布](maa-arknights-assistant/cli/InstallationDownload.cs)限当前 Windows 会话，只提供阶段和计数。`aa# desktop-status`、`bootstrap --status` 与 [MCP](maa-arknights-assistant/references/native-mcp.md#查看安装进度)区分进行中、已保存和已就绪。已确认的同版宿主可结束旧的下载错误，权限拒绝与无法核对的任务回执仍须单独处理。
+- **验证**　[跨进程测试](tests/windows/cli-flow/BootstrapCases.cs)独立启动 CLI 和 MCP 读取同一进度，核对下载与已保存状态、提示、重复提交、无效记录和过期错误。没有写入任务、加载真实 MAA 或触发下载。
+- **复用**　[进度窗口与缓存](maa-arknights-assistant/cli/InstallationDownload.cs)、[状态合并](maa-arknights-assistant/cli/Bootstrap.cs)和测试按 CC0 提供，依赖 Windows 和 AA# 的安装记录。独立传输模块仍不依赖宿主。合并发行物沿用 AGPL。
+- **下一步**　让网络受限的用户也能从窗口选用已有的官方 ZIP。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

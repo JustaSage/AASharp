@@ -110,7 +110,8 @@ AA# 负责启动 MAA、选择设备、识别游戏画面和执行任务。只调
 
 `submitted=false` 表示这次未发送参数。`MCP_ENTRY_INVALID` 表示无法核对本机安装，请提示玩家检查安装状态并停止，不要推断未安装。`stage=launch` 时请说明客户端未能启动。`submitted=null` 表示可能已经发送，先核对现场。访问被拒绝时先停止，权限恢复后只读核对。不要重复提交。
 
-- preview.10 起优先看 `maa_desktop_status.readiness`。`ok=true` 仅表示宿主在线，`ready=true` 且 `code=VERIFIED` 对应上次通过验收。`PREPARING` 时等待，`RECEIPT_UNKNOWN` 时先核对现场。需要重新核对当前游戏画面时用 `maa_verify`。
+- preview.10 起优先看 `maa_desktop_status.readiness`。`ok=true` 仅表示宿主在线，`ready=true` 且 `code=VERIFIED` 对应上次通过验收。`PREPARING` 时只查进度，`RECEIPT_UNKNOWN` 时先核对现场。需要重新核对当前游戏画面时用 `maa_verify`。
+- 首次安装时即使宿主离线也看 `readiness.transfer`。报告 `phase` 和 `percent`，下载完还需校验和解压。`can_resume=true` 代表已保存，等用户要求继续后再用 `maa_setup {"resume":true}`，带回原先指定的客户端和实例。不要自动取消用户的暂停，也不要因查询进度而重装。
 - `skill_sync` 描述刚才同步的说明，`guide_health` 只反映当前登记的说明文件。`review` 时保留用户修改，按当前 MCP 工具定义核对参数。缺少说明不等于游戏未安装，不要因此重装或重复启动任务。
 
 仅支持 Windows x64 和 ARM64。其他系统直接说明暂不支持并停止。未安装时只按 https://init.aasharp.io 的当前说明运行安装命令，已有安装也可以用同一条命令继续。无需 Git、Python、.NET SDK 或用户另装 MAA。

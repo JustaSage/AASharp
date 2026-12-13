@@ -64,7 +64,7 @@ public static class VerifiedTransfer
 
             long start=fullRequest ? 0 : scratch.Length;
             if (++requests>128) throw new IOException("Too many partial responses.");
-            Notify(Phase.Connecting,start);
+            Notify(Phase.Connecting,scratch.Length);
             cancellationToken.ThrowIfCancellationRequested();
             using var request=new HttpRequestMessage(HttpMethod.Get,source);
             request.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("identity"));

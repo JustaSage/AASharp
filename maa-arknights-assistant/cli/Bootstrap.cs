@@ -41,10 +41,38 @@ internal static partial class Cli
     static Obj Preparing(string stage)=>new() { ["ok"]=true,["code"]="PREPARING",["state"]="preparing",
         ["stage"]=stage,["next_action"]="check_status" };
 
+    // Only a live reader or the private cache can add a transfer. Never copy
+    // byte counts or paths from an old bootstrap receipt or another process.
+    static Obj SavedTransfer(Obj brief,Obj? previous=null)
+    {
+        string code=Str(brief,"code");
+        bool interrupted=code=="RECEIPT_UNKNOWN" && Str(previous,"version")==BuildVersion &&
+            Str(previous,"stage")=="maa" && Str(previous,"state")=="preparing";
+        if (!interrupted && code is not ("DESKTOP_REQUIRED" or "MAA_DOWNLOAD_FAILED" or
+            "MAA_DOWNLOAD_TIMEOUT" or "MAA_DOWNLOAD_PAUSED" or "MAA_INSTALL_BUSY")) return brief;
+        string dest=Path.GetDirectoryName(PrivateMaaExe)!;
+        if (File.Exists(Path.Combine(Path.GetDirectoryName(dest)!,".maa-install.claim")) ||
+            MaaProgress.Saved(dest) is not {} saved) return brief;
+        bool network=code is "MAA_DOWNLOAD_FAILED" or "MAA_DOWNLOAD_TIMEOUT";
+        var note=(network ? "请检查网络连接。" : "")+saved.Summary(true)+"。可打开 AA# 或请助手继续安装。";
+        var result=Problem(network ? code : "MAA_DOWNLOAD_SAVED",note,"maa","resume",true);
+        if (Flag(brief,"installed")) result=SetupBrief(result);
+        result["transfer"]=saved.Payload();
+        return result;
+    }
+
     static Obj BootstrapStatus(Obj? desktop=null)
     {
         if (Str(desktop,"code")=="PERMISSION_DENIED") return SetupBrief(desktop!);
         var saved=ReadObject(BootstrapRecord,32768);
+        if ((desktop==null || Str(desktop,"code")=="DESKTOP_REQUIRED") &&
+            MaaTransferView.Read(Path.Combine(LocalPrograms,"AASharp")) is {} progress)
+        {
+            var brief=SetupBrief(Preparing("maa"));
+            brief["transfer"]=progress.Payload();
+            brief["message"]=progress.Summary(true)+"。请稍后再查询进度。";
+            return brief;
+        }
         // The host can still be displaying the previous receipt while a new
         // installation is preparing MAA or performing the final verification.
         if (Mutex.TryOpenExisting(BootstrapMutex,out var current))
@@ -52,7 +80,9 @@ internal static partial class Cli
             current.Dispose();
             return SetupBrief(Preparing(Str(saved,"stage","maa")));
         }
-        return ResolveBootstrap(saved,desktop ?? DesktopRequest("desktop-status",new()));
+        var status=desktop ?? DesktopRequest("desktop-status",new());
+        var result=ResolveBootstrap(saved,status);
+        return Str(status,"code")=="DESKTOP_REQUIRED" ? SavedTransfer(result,saved) : result;
     }
 
     static Obj ResolveBootstrap(Obj? saved,Obj status)
@@ -69,6 +99,11 @@ internal static partial class Cli
                 return SetupBrief(Problem("BRIDGE_INCOMPLETE","请等待 MAA 加载 AA# 标签页。","desktop","check_status"),status);
             if (!Flag(status,"authorized"))
                 return SetupBrief(Problem("MCP_DISABLED","请在 AA# 标签页查看本机控制授权。","desktop","enable_mcp",true),status);
+            // A later GUI installation can succeed without writing a bootstrap
+            // receipt. A verified current host supersedes download failures only.
+            if (Str(saved,"code") is "MAA_DOWNLOAD_FAILED" or "MAA_DOWNLOAD_TIMEOUT" or
+                "MAA_DOWNLOAD_PAUSED" or "MAA_INSTALL_BUSY" or "MAA_INVALID_PACKAGE" ||
+                (Str(saved,"state")=="preparing" && Str(saved,"stage")=="maa")) saved=null;
         }
         var live=online ? status["setup"] as Obj : null;
         if (Str(live,"state")=="preparing") return SetupBrief(live!,status);
@@ -103,13 +138,14 @@ internal static partial class Cli
             brief=Failure(ex);
         }
         var summary=new Obj { ["ready"]=Flag(brief,"ready") };
-        foreach (string key in new[]{"state","code","stage","next_action","requires_user","retryable"})
+        foreach (string key in new[]{"state","code","stage","next_action","requires_user","retryable","transfer"})
             if (brief[key]!=null) summary[key]=brief[key]!.DeepClone();
         if (Flag(brief,"ready") && status["setup_changed_at"]!=null)
             summary["verified_at"]=status["setup_changed_at"]!.DeepClone();
         status["readiness"]=summary;
         if (Distribution.GuideHealth() is Obj guides) status["guide_health"]=guides;
-        if (Str(summary,"code")=="PERMISSION_DENIED")
+        if (Str(summary,"code")=="PERMISSION_DENIED" || (Str(status,"code")=="DESKTOP_REQUIRED" &&
+            Flag(summary["transfer"],"can_resume")))
         {
             // An offline desktop is not an instruction to launch after denial.
             foreach (string key in new[]{"next_action","requires_user","retryable","message"})
@@ -121,9 +157,11 @@ internal static partial class Cli
             // connection. Do not give clients contradictory instructions.
             status["next_action"]="check_status";
             status["requires_user"]=false;
-            status["message"]=Str(summary,"state")=="preparing"
+            status["message"]=summary["transfer"]!=null ? Str(brief,"message") : Str(summary,"state")=="preparing"
                 ? "正在准备 MAA，请稍后再查询进度。" : "准备结果尚未确认，请先核对状态。";
         }
+        if (Str(status,"code")=="DESKTOP_REQUIRED" && status["error"]!=null && status["message"]!=null)
+            status["error"]=status["message"]!.DeepClone();
         return status;
     }
 
@@ -162,7 +200,7 @@ internal static partial class Cli
             if (Active()) return Save(Problem("BUSY","请等待当前任务完成。","preflight","check_status"));
             Save(Preparing("maa"));
             var dependency=EnsureMaa(true,zip);
-            if (!Flag(dependency,"ok")) return Save(dependency);
+            if (!Flag(dependency,"ok")) return SavedTransfer(Save(dependency));
             if (!Flag(dependency,"registered") || !Flag(dependency,"auto_load"))
                 return Save(Problem("BRIDGE_INCOMPLETE","无法确认 MAA 自动加载组件。","maa","inspect"));
             Save(Preparing("desktop"));

@@ -116,8 +116,21 @@ Windows preview.10 的 `maa_desktop_status` 可附带 `guide_health`。AA# 每�
 | `PREPARING` | 只查进度。首次安装期间，MAA 还没有打开也可能处于这个阶段。 |
 | `RECEIPT_UNKNOWN` | 上次请求可能已被接受，先看 MAA。不要重复提交。 |
 | `DESKTOP_REQUIRED` | 打开已安装的 AA#。关闭 MAA 后不沿用上次的成功结果。 |
+| `MAA_DOWNLOAD_SAVED` | 下载已保存。请等用户选择继续安装。 |
+| `MAA_DOWNLOAD_FAILED` 或 `MAA_DOWNLOAD_TIMEOUT` | 告知网络错误。`transfer.can_resume=true` 时已保存进度。 |
 | `INSTALLED` | AA# 已加载，尚未验收游戏环境。按需使用 `maa_setup`。 |
 | `MCP_DISABLED` | 请用户在 AA# 页检查本机控制授权。 |
 | `VERIFIED` 且 `ready=true` | 当前宿主上次验收通过。`verified_at` 是 UTC Unix 毫秒时间戳。要确认现在的游戏画面，另行使用 `maa_verify`。 |
+
+**安装 MAA 时**，即使顶层为 `DESKTOP_REQUIRED`，也先看 `readiness`。如果 `next_action=check_status`，等待后再查即可。`readiness.transfer` 只在有可核对的下载或安装进度时出现。它与游戏任务的 `workflow.progress` 分开。
+
+| 字段 | 含义 |
+| --- | --- |
+| `phase` | `connecting` 连接下载源，`downloading` 下载，`copying` 读取并校验离线 ZIP，`verifying` 校验下载包，`extracting` 解压，`installing` 完成安装，`saved` 已保存 |
+| `bytes`、`total_bytes`、`percent` | 安装包的字节数与向下取整百分比。100% 只说明包的字节数已齐。接收完整响应时可能从零开始。 |
+| `reused_bytes` | 本次下载沿用的前缀长度。已暂停且未继续时为零。 |
+| `can_resume` | 仅 `saved` 为真。用户要求继续时，用 `maa_setup {"resume":true}` 并带回已明确选择的实例与客户端。用户也可以直接打开 AA# 继续。 |
+
+用户只要求看进度时不要触发安装。收到 `PERMISSION_DENIED` 时先处理权限问题。即使有下载缓存，也不要凭缓存重试回执不明的任务。
 
 顶层 `ok` 描述能否联系宿主。`readiness` 汇总该版本安装脚本的回执和当前宿主的进度。若单独进行的最后一次验收失败，该失败优先于同一请求早先的成功。收到新请求的结果后会更新显示。状态查询不会替玩家接受协议。

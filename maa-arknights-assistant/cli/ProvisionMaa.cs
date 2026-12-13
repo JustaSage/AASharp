@@ -151,7 +151,13 @@ internal static partial class Cli
                 bool local=!string.IsNullOrWhiteSpace(archive);
                 long reused=0;
                 bool cached=false;
-                void Show(MaaStep step,long bytes)=>report?.Invoke(new(step,bytes,asset.Size,reused,cached));
+                using var progress=MaaTransferView.Start(root);
+                void Show(MaaStep step,long bytes)
+                {
+                    var item=new MaaProgress(step,bytes,asset.Size,reused,cached);
+                    progress?.Publish(item);
+                    report?.Invoke(item);
+                }
                 // A foreign or unrecognized cache stays untouched. In that case
                 // keep the previous one-shot staging behavior for this download.
                 var cache=local ? null : MaaCache.Acquire(root,asset);

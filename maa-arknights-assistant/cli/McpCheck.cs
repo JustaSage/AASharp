@@ -90,6 +90,8 @@ internal static partial class Cli
             "LOCAL_MCP_OK" when pending=>("MAA is connected. Check setup progress with aa# desktop-status.","check_status"),
             "LOCAL_MCP_OK"=>("MAA is connected. The game screen is unconfirmed. See aa# desktop-status.","check_status"),
             "DESKTOP_REQUIRED" when pending=>("MAA has not replied. Check setup progress with aa# desktop-status.","check_status"),
+            "DESKTOP_REQUIRED" when setup?["transfer"] is Obj transfer && Flag(transfer,"can_resume")=>
+                ("The MAA download was saved. Open AA# to continue setup.","resume"),
             "DESKTOP_REQUIRED"=>("MAA has not replied. Open AA# from the Start menu if it is closed.","open_desktop"),
             "MCP_DISABLED"=>("MAA is open. Local control is off. Review the permission on the AA# tab.","enable_mcp"),
             "BRIDGE_INCOMPLETE"=>("MAA is open. Wait for the AA# tab to load.","check_status"),

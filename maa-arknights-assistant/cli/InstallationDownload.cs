@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: CC0-1.0
+using System.Buffers.Binary;
+using System.IO.MemoryMappedFiles;
 using System.Security.Cryptography;
 
 namespace AASharp;
@@ -16,6 +18,31 @@ internal static partial class Cli
             : FormattableString.Invariant($"{bytes/1048576.0:0.#} MiB");
         public string Amount=>$"{Size(Bytes)} / {Size(Total)}";
 
+        public string Heading(bool zh)=>Step switch {
+            MaaStep.Connecting=>zh ? "正在连接下载源" : "Connecting to the download server",
+            MaaStep.Downloading=>zh ? "正在下载 MAA" : "Downloading MAA",
+            MaaStep.Copying=>zh ? "正在读取并核对本地 MAA 安装包" : "Checking the local MAA package",
+            MaaStep.Verifying=>zh ? "正在校验 MAA 安装包" : "Verifying the MAA package",
+            MaaStep.Extracting=>zh ? "正在解压 MAA" : "Extracting MAA",
+            MaaStep.Installing=>zh ? "正在完成安装" : "Finishing setup",
+            _=>zh ? "MAA 下载已保存" : "MAA download saved"
+        };
+
+        public string Detail(bool zh)=>Amount+(Reused==0 || Step==MaaStep.Saved ? "" :
+            zh ? $"，沿用已下载的 {Size(Reused)}" : $" · {Size(Reused)} reused");
+
+        public string Summary(bool zh)
+        {
+            string title=Heading(zh);
+            if (Step is MaaStep.Extracting or MaaStep.Installing or MaaStep.Verifying) return title;
+            return $"{title} · {Percent}% · {Detail(zh)}";
+        }
+
+        public Obj Payload()=>new() {
+            ["phase"]=Step.ToString().ToLowerInvariant(),["bytes"]=Bytes,["total_bytes"]=Total,
+            ["percent"]=Percent,["reused_bytes"]=Reused,["can_resume"]=Step==MaaStep.Saved
+        };
+
         public static MaaProgress? Saved(string dest)
         {
             if (WindowsArch=="" || !IsRegularLocal(dest) || Path.Exists(dest)) return null;
@@ -23,9 +50,93 @@ internal static partial class Cli
             try
             {
                 var bytes=MaaCache.SavedBytes(Path.GetDirectoryName(dest)!,asset);
-                return bytes is >0 ? new(MaaStep.Saved,bytes.Value,asset.Size,bytes.Value,true) : null;
+                return bytes is >0 ? new(MaaStep.Saved,bytes.Value,asset.Size,0,true) : null;
             }
             catch (IOException) { return null; } // A concurrent write can be in flight.
+        }
+    }
+
+    // Ephemeral, read-only telemetry for other clients in this Windows session.
+    // The existing on-disk claim is still the sole arbiter of installation.
+    // Nothing in this channel authorizes a write, resume, launch or ready state.
+    sealed class MaaTransferView : IDisposable
+    {
+        const int Length=64;
+        readonly MemoryMappedFile map;
+        readonly MemoryMappedViewAccessor view;
+        readonly byte[] frame=new byte[Length];
+        long next;
+        MaaStep? last;
+
+        static string Name(string root)=>@"Local\AASharp.MAA.1."+Convert.ToHexString(SHA256.HashData(
+            Encoding.UTF8.GetBytes(Path.GetFullPath(root).ToUpperInvariant()+"|"+MaaAsset(WindowsArch).Hash)));
+
+        public static MaaTransferView? Start(string root)
+        {
+            try { return new(root); }
+            // A reader can hold the previous mapping for a short time after
+            // its publisher exits. Never replace it or fail a new installation.
+            catch (IOException ex) when ((ex.HResult & 0xffff) is 80 or 183) { return null; }
+        }
+
+        public MaaTransferView(string root)
+        {
+            map=MemoryMappedFile.CreateNew(Name(root),Length,MemoryMappedFileAccess.ReadWrite);
+            try { view=map.CreateViewAccessor(0,Length,MemoryMappedFileAccess.Write); }
+            catch { map.Dispose(); throw; }
+        }
+
+        public void Publish(MaaProgress item)
+        {
+            long now=Environment.TickCount64;
+            if (item.Step==last && now<next && item.Bytes!=item.Total) return;
+            next=now+200;
+            last=item.Step;
+            BinaryPrimitives.WriteInt32LittleEndian(frame,(int)item.Step);
+            BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(4),item.Cached ? 1 : 0);
+            BinaryPrimitives.WriteInt64LittleEndian(frame.AsSpan(8),item.Bytes);
+            BinaryPrimitives.WriteInt64LittleEndian(frame.AsSpan(16),item.Total);
+            BinaryPrimitives.WriteInt64LittleEndian(frame.AsSpan(24),item.Reused);
+            // A racing reader can discard a torn frame. This checksum is not
+            // an authentication mechanism and conveys no installation result.
+            SHA256.HashData(frame.AsSpan(0,32),frame.AsSpan(32));
+            view.WriteArray(0,frame,0,Length);
+        }
+
+        public static MaaProgress? Read(string root)
+        {
+            string claim=Path.Combine(root,".maa-install.claim");
+            if (WindowsArch=="" || !IsRegularLocal(claim) || !File.Exists(claim)) return null;
+            try
+            {
+                using var map=MemoryMappedFile.OpenExisting(Name(root),MemoryMappedFileRights.Read);
+                using var view=map.CreateViewAccessor(0,Length,MemoryMappedFileAccess.Read);
+                byte[] frame=new byte[Length];
+                for (int attempt=0;attempt<3;attempt++)
+                {
+                    if (view.ReadArray(0,frame,0,Length)!=Length ||
+                        !SHA256.HashData(frame.AsSpan(0,32)).AsSpan().SequenceEqual(frame.AsSpan(32))) continue;
+                    var step=(MaaStep)BinaryPrimitives.ReadInt32LittleEndian(frame);
+                    int cache=BinaryPrimitives.ReadInt32LittleEndian(frame.AsSpan(4));
+                    long bytes=BinaryPrimitives.ReadInt64LittleEndian(frame.AsSpan(8));
+                    long total=BinaryPrimitives.ReadInt64LittleEndian(frame.AsSpan(16));
+                    long reused=BinaryPrimitives.ReadInt64LittleEndian(frame.AsSpan(24));
+                    if (cache is not (0 or 1) || total!=MaaAsset(WindowsArch).Size ||
+                        bytes<0 || bytes>total || reused<0 || reused>bytes || (cache==0 && reused!=0) ||
+                        !Enum.IsDefined(step) || step==MaaStep.Saved || (step==MaaStep.Copying && cache!=0) ||
+                        (step is MaaStep.Verifying or MaaStep.Extracting or MaaStep.Installing && bytes!=total))
+                        return null;
+                    return new(step,bytes,total,reused,cache!=0);
+                }
+            }
+            catch (IOException) { /* The installer may already have exited. */ }
+            return null;
+        }
+
+        public void Dispose()
+        {
+            view.Dispose();
+            map.Dispose();
         }
     }
 

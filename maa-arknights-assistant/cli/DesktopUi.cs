@@ -233,26 +233,14 @@ internal static partial class Cli
         public void Display(MaaProgress state)
         {
             if (pause.IsCancellationRequested || finished) return;
-            SetupText text=state.Step switch {
-                MaaStep.Connecting=>new("正在连接下载源","Connecting to the download server"),
-                MaaStep.Downloading=>new("正在下载 MAA","Downloading MAA"),
-                MaaStep.Verifying=>new("正在校验 MAA 安装包","Verifying the MAA package"),
-                MaaStep.Extracting=>new("正在解压 MAA","Extracting MAA"),
-                MaaStep.Installing=>new("正在完成安装","Finishing setup"),
-                _=>new("正在准备 MAA","Preparing MAA")
-            };
-            title.Text=text.Value;
+            title.Text=state.Heading(setupChinese);
             bool measure=state.Step is MaaStep.Connecting or MaaStep.Downloading;
             bar.Style=measure ? F.ProgressBarStyle.Continuous : F.ProgressBarStyle.Marquee;
             bar.Value=measure ? state.Percent : 0;
             percent.Text=measure ? $"{state.Percent}%" : "";
             pauseButton.Enabled=state.CanPause;
             if (!measure) detail.Text=setupChinese ? "安装完成后会自动打开 MAA。" : "MAA will open when setup finishes.";
-            else
-            {
-                string used=MaaProgress.Size(state.Reused);
-                detail.Text=state.Amount+(state.Reused==0 ? "" : setupChinese ? $"，沿用已下载的 {used}" : $" · {used} reused");
-            }
+            else detail.Text=state.Detail(setupChinese);
         }
     }
 
@@ -348,7 +336,14 @@ internal static partial class Cli
             }
             if (!Flag(maa,"registered"))
             {
-                if (tray || !ConfirmDependency(MaaProgress.Saved(DependencyFolder))) return 1;
+                if (tray) return 1;
+                if (MaaTransferView.Read(Path.GetDirectoryName(DependencyFolder)!) is {} pending)
+                {
+                    SetupMessage(new(pending.Summary(true)+"。请等待已启动的安装完成。",
+                        pending.Summary(false)+". Wait for the current setup to finish."));
+                    return 1;
+                }
+                if (!ConfirmDependency(MaaProgress.Saved(DependencyFolder))) return 1;
                 maa=InstallPrivateMaa();
                 if (!Flag(maa,"registered")) {
                     SetupMessage(SetupError(maa,DependencyFailure));

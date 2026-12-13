@@ -36,12 +36,16 @@ internal static partial class Cli
                 Require(expected==0 ? range==null : range?.From==expected && range.To==asset.Size-1,"range");
                 Require(request.RequestUri!.AbsoluteUri==$"{MaaReleaseRoot}/{SupportedMaa}/MAA-{SupportedMaa}-win-{WindowsArch}.zip");
                 Require(ClaimPrivateMaa(root)==null,"duplicate installer must wait");
+                var live=MaaTransferView.Read(root);
+                Require(live is {Step:MaaStep.Connecting} && live.Bytes==expected && live.Reused==expected &&
+                    live.Total==asset.Size,"missing live transfer");
                 return respond();
             }));
             int before=requests;
             var result=ProvisionPrivateMaa(dest,true,null,client);
             Require(!Flag(result,"ok") && requests==before+1 && !Path.Exists(dest),result.ToJsonString());
             Require(!File.Exists(Path.Combine(root,".maa-install.claim")) && !Directory.EnumerateDirectories(root,".maa-stage-*").Any());
+            Require(MaaTransferView.Read(root)==null);
             return result;
         }
         HttpResponseMessage Lost(long start)
@@ -102,6 +106,7 @@ internal static partial class Cli
             updates.Clear();
             var result=ProvisionPrivateMaa(target,true,null,client,state=>{
                 updates.Add(state);
+                Require(state==MaaTransferView.Read(paused),"progress differs between UI and status");
                 if (state.Step==MaaStep.Downloading) stop.Cancel();
             },stop.Token);
             Require(Str(result,"code")=="MAA_DOWNLOAD_PAUSED" && Str(result,"stage")=="maa" &&
@@ -157,7 +162,11 @@ internal static partial class Cli
         using var client=new HttpClient(probe){Timeout=TimeSpan.FromSeconds(60)};
         client.DefaultRequestHeaders.UserAgent.ParseAdd("AASharp/0.3");
         var updates=new List<MaaProgress>();
-        var result=ProvisionPrivateMaa(dest,true,null,client,updates.Add);
+        var result=ProvisionPrivateMaa(dest,true,null,client,state=>{
+            if (state.Step!=MaaStep.Downloading || state.Bytes==state.Total)
+                Require(MaaTransferView.Read(root)==state,"official archive progress");
+            updates.Add(state);
+        });
         Require(updates.Select(x=>x.Step).Distinct().SequenceEqual(new[] {MaaStep.Connecting,
             MaaStep.Downloading,MaaStep.Verifying,MaaStep.Extracting,MaaStep.Installing}));
         Require(updates.All(x=>x.Reused==asset.Size-TailProbe.Count && x.Total==asset.Size && x.Cached)

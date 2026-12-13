@@ -200,7 +200,21 @@ internal static partial class Cli
         // The first connection did not reach a server. Never retry an ambiguous receipt.
         if (action=="setup") {
             var ready=EnsureMaa(true,Str(p,"offline_maa") is {Length:>0} local ? local : null);
-            if (!Flag(ready,"ok")) return ready;
+            if (!Flag(ready,"ok"))
+            {
+#if !MAA_HOST
+                if (Str(ready,"code")=="MAA_INSTALL_BUSY" &&
+                    MaaTransferView.Read(Path.Combine(LocalPrograms,"AASharp")) is {} progress)
+                {
+                    var wait=Problem("MAA_INSTALL_BUSY",progress.Summary(true)+"。请稍后再查进度。","maa","check_status");
+                    wait["transfer"]=progress.Payload();
+                    return wait;
+                }
+                return SavedTransfer(ready);
+#else
+                return ready;
+#endif
+            }
         }
         var gui=Connected(launch:true,skipAutoRun:true);
         var status=WaitForDesktop();
