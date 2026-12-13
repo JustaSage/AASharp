@@ -162,6 +162,7 @@ def check(exe, root):
             elif name == "maa_updates":
                 assert {**tools[name], "description": spec["description"]} == spec
                 assert "resource_update" in tools[name]["description"]
+                assert "program_update" in tools[name]["description"] and "restart_pending" in tools[name]["description"]
                 assert tools[name]["annotations"]["readOnlyHint"]
             elif name == "maa_catalog":
                 native=contract(tools[name])

@@ -222,6 +222,8 @@ internal static partial class Cli
         {
             summary["restore_profile"]=Str(gui,"profile");
             summary["all_saved_profiles"]=!request.ContainsKey("profiles");
+            if (RotationUpdate(gui,items.OfType<Obj>().Select(item=>Str(item,"profile"))) is {} program)
+                summary["program_update"]=program;
         }
         if (scope=="all")
         {

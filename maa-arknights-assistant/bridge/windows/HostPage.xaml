@@ -183,6 +183,7 @@
           <StackPanel>
             <TextBlock Text="游戏资源" FontSize="16" FontWeight="SemiBold"/>
             <TextBlock x:Name="ResourceStatus" Margin="0,7,0,0" Opacity=".8" TextWrapping="Wrap"/>
+            <TextBlock x:Name="ProgramNotice" Margin="0,5,0,0" Visibility="Collapsed" TextWrapping="Wrap"/>
             <TextBlock x:Name="MirrorNotice" Margin="0,5,0,0" Opacity=".75" Visibility="Collapsed" TextWrapping="Wrap"/>
           </StackPanel>
           <Button x:Name="RetryResources" Grid.Column="1" Content="立即重试" Visibility="Collapsed"

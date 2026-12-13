@@ -21,9 +21,12 @@ class PlanBox(Mailbox):
         self.reads = []
         self.interrupt = ""
         self.native_profile = None
+        self.program = None
 
     def snapshot(self, name):
         gui = super().snapshot(name)
+        if self.program:
+            gui["program_update"] = dict(self.program, package="private", known_version=True)
         wake, award, fight = (r["settings"] for r in gui["tasks"][:3])
         fight.update(Series=2, StoneCount=3, MedicineCount=1)
         if self.mode in ("review-one", "review-thirty"):
@@ -149,6 +152,18 @@ class PlanBox(Mailbox):
     def review_cases(self):
         review = self.preview(ROTATE)["review"]
         assert review["state"] == "ready" and review["restore_profile"] == "默认"
+        self.program = dict(running_version="v6.23.3", state="restart_pending", target_version="v6.23.4")
+        updated = self.preview(ROTATE)["review"]
+        assert updated["state"] == review["state"] and len(updated["items"]) == len(review["items"])
+        for old_item, new_item in zip(review["items"], updated["items"]):
+            for key in ("profile", "tasks", "combat", "uses", "missing_allow", "state"):
+                assert old_item[key] == new_item[key]
+        assert updated["program_update"] == dict(self.program, known_version=True)
+        warning = self.command("plan", "--profiles", *PROFILES)
+        assert "Switching profiles can restart MAA" in warning and "v6.23.4" in warning
+        assert "program_update" not in self.preview({"scope":"current"})["review"]
+        assert "program_update" not in self.preview(dict(ROTATE,profiles=[self.profile]))["review"]
+        self.program = None
         assert review["today"]["matching_profiles"]==0 and not any("today" in i for i in review["items"])
         assert review["game_day"]["matching_profiles"]==0 and not review["game_day"]["unavailable_profiles"]
         assert all(item["game_day"]["reference_client"]=="Official" and not item["game_day"]["sources"]
@@ -774,6 +789,21 @@ class PlanBox(Mailbox):
                 self.mode="different-address"
                 rejected(one,"PLAN_CHANGED")
                 self.mode=""
+                old=json.loads(self.command("call","maa_plan",request))["start_request"]
+                self.program=dict(running_version="v6.23.3",state="restart_pending",target_version="v6.23.4")
+                pending=json.loads(self.command("call","maa_plan",request))
+                assert pending["review"]["program_update"]["target_version"]=="v6.23.4"
+                assert "program_update" not in pending["start_request"] and "private" not in str(pending)
+                refused=json.loads(self.command("call","maa_start",json.dumps(old),ok=False))
+                assert refused["code"]=="PLAN_CHANGED" and refused["reason"]=="pending_update_changed"
+                rejected(old,"PLAN_EXPIRED")
+                self.program["target_version"]="v6.23.5"
+                rejected(pending["start_request"],"PLAN_CHANGED")
+                future=json.loads(self.command("call","maa_plan",request))
+                assert not future["review"]["program_update"]["known_version"]
+                self.program=None
+                rejected(future["start_request"],"PLAN_CHANGED")
+                print("Pending update appeared, changed target or disappeared. Old reviews did not submit tasks.")
                 pair=json.loads(self.command("call","maa_plan",request))["start_request"]
                 self.mode="alt-login"
                 rejected(pair,"PLAN_CHANGED")

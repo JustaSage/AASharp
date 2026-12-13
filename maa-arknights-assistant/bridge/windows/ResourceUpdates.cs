@@ -2,6 +2,19 @@
 
 internal static partial class Gui
 {
+    internal static Obj? ProgramUpdate()
+    {
+        try
+        {
+            var assembly=System.Reflection.Assembly.GetEntryAssembly()?.GetName();
+            if (assembly?.Name!="MAA" || assembly.Version==null) return null;
+            var update=Get(Get(Factory,"Root"),"Update");
+            return AASharp.Cli.ProgramStatus(assembly.Version,Optional(update,"Name") as string,
+                Optional(update,"UpdatePackage") as string,AppContext.BaseDirectory);
+        }
+        catch (Exception) { return null; } // An optional read cannot stop a queue or a native update.
+    }
+
     static object UpdateSettings => Get(T("ViewModels.UI.SettingsViewModel"),"VersionUpdateSettings");
 
     internal static AASharp.ResourceView ResourceStatus()

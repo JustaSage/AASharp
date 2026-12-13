@@ -9,6 +9,46 @@ internal static partial class Cli
         {
             if (!valid) throw new InvalidOperationException(message);
         }
+        var running=new Version(6,23,3,0);
+        string folder=Str(gui,"maa_dir");
+        string name=$"MAAComponent-OTA-v6.23.3_v6.23.4-win-{WindowsArch}.zip";
+        string path=Path.Combine(folder,name);
+        Obj Read(string file,string target="v6.23.4")=>ProgramStatus(running,target,file,folder)!;
+        Check(Str(Read(""),"state")=="no_package" && Str(Read(name),"state")=="unverified",
+            "a version alone does not imply a queued update");
+        using (File.Create(path)) { }
+        Check(Str(Read(name),"state")=="unverified","empty download");
+        File.WriteAllText(path,"test presence only");
+        var local=Read(name);
+        Check(JsonNode.DeepEquals(local,Read(path)) && Flag(local,"known_version") &&
+            Str(local,"running_version")=="v6.23.3" && Str(local,"target_version")=="v6.23.4" &&
+            Str(local,"state")=="restart_pending" && !Json(local).Contains(".zip"),"local update at restart");
+        var summary=UpdateSummary(new Obj { ["program_update"]=local.DeepClone() });
+        Check(summary.Contains("v6.23.3") && summary.Contains("v6.23.4") && summary.Contains("next launch"),
+            "distinct running and pending versions");
+        foreach (string invalid in new[] { "../"+name,@"\\example\private\"+name, name+".temp",name+":private",
+            name.Replace("6.23.3","6.23.2"), name.Replace(WindowsArch,"other"), "https://private/"+name })
+        {
+            var problem=Read(invalid);
+            Check(Str(problem,"state")=="unverified" && !Json(problem).Contains("private"),"no unknown package paths");
+        }
+        File.Delete(path);
+        Check(Str(Read(name),"state")=="unverified","stale package state");
+        string full=$"MAA-v6.23.5-win-{WindowsArch}.zip";
+        File.WriteAllText(Path.Combine(folder,full),"future");
+        var future=Read(full,"v6.23.5");
+        Check(Str(future,"state")=="restart_pending" && !Flag(future,"known_version") &&
+            ProgramNotice(future,false).Contains("hasn't verified"),"no compatibility promise for a later version");
+        File.Delete(Path.Combine(folder,full));
+        var host=new Obj { ["profile"]="a",["program_update"]=future };
+        future["extra"]="private";
+        future["known_version"]=true;
+        Check(RotationUpdate(host,["a"])==null && RotationUpdate(host,["b"]) is {} note &&
+            !Json(note).Contains("private") && !Flag(note,"known_version"),"only a switch carries the normalized status");
+        future["target_version"]="v6.23.4 private";
+        Check(Str(ProgramReport(host),"state")=="unverified" && !Json(ProgramReport(host)!).Contains("private"),
+            "untrusted target");
+        Console.WriteLine("Pending restart: current and target versions, missing packages, unexpected names and future releases verified.");
         var now=DateTimeOffset.UtcNow;
         var pending=new ResourceView(now.AddDays(-3),"GitHub",true,false,true);
         var cleared=pending with { Pending=false };

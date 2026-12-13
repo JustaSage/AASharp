@@ -82,6 +82,10 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 
 当 `program_notice=mirror_requires_cdk` 时，MAA 提醒该更新源需要 CDK 才能更新程序。请单独查看游戏资源的 `state`。此提示不要求助手更改设置、索取凭据或点击对话框。
 
+开发版在线时，`maa_updates.program_update.running_version` 来自运行中的 MAA。`state=restart_pending` 表示 MAA 已登记较新版本且本机有对应名称的非空文件。`target_version` 是下次启动拟应用的版本，`known_version` 仅说明 AA# 是否已适配这个版本号，未证明文件完整或更新成功。`no_package` 表示未登记包，`unverified` 表示无法核对。没有这个字段时不要猜测。查询不会下载或重启。
+
+切换 Profile 可能重启 MAA。预览含 `review.program_update` 时先告诉用户。若 `maa_start` 返回 `PLAN_CHANGED` 且 `reason=pending_update_changed`，说明预览后待更新状态发生变化，未提交任务。先检查更新状态，再重新预览，不要复用旧的 `start_request`。
+
 普通 CLI 命令默认输出英文摘要，重定向和管道也保持该格式。脚本需要机器可读结果时显式传 `--json`。原生 `mcp` 始终使用标准输入输出传递 JSON-RPC，`mcp --config` 始终打印 JSON 配置，二者均不需要 `--json` 或 Python。
 
 从 Python 版 `mcp_server.py` 或旧版命令迁移时，先备份宿主配置，再替换同一个 `maa-gui` 条目，只保留一套同名工具。保留其他 MCP 服务和原有 MAA 文件。

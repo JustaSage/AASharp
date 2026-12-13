@@ -15,6 +15,8 @@ Windows AA# preview.10 起，在 MAA 的「AA# → 运行预览」中可选择�
 
 `--protect` 也能用于 `aa# plan` 和 `aa# plan --all`。以上选项只用于预览。`maa_start` 使用 `profiles` 范围时必须显式提供玩家选定的配置全名和顺序。禁止把全部配置的检查结果直接当作启动授权。
 
+切换到其他配置可能触发 MAA 重启。若 `review.program_update` 提示程序包待安装或无法核对，先用 `aa# updates` 或 `maa_updates` 查看正在运行和待生效的版本。预览后待更新状态因下载完成或包被替换而改变时，原预览失效，返回 `pending_update_changed`。确认新计划前不会提交任务。检查仅对比状态和版本号，不判断同名文件的内容是否改变。
+
 先读 `review.state`，再逐项看 `review.items`。每项会给出任务顺序、跳过的任务、作战次数上限、连战、需授权项目、其他可能的消耗和干扰运行的脚本或结束动作。`uses` 包含已授权的项目，`missing_allow` 只列仍需授权的项目。`issues` 和 `conflicts_with` 按配置说明问题，不返回唤醒登录名。某个配置无效时整批返回 `PROFILE_CONFLICT`，不会提供一份悄悄删减过的执行清单。
 
 | 状态 | 如何处理 |

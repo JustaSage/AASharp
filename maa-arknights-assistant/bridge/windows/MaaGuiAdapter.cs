@@ -457,6 +457,7 @@ internal static partial class Gui
         return new { ok=true, platform="windows", pid=Environment.ProcessId, idle=Idle && !busy,
             profile_restart_pending=restarting,
             native_run_tracking=tracking, plan_timers=timers,
+            program_update=ProgramUpdate(),
             resource_update=AASharp.Cli.ResourceReport(),
             injected_label=InjectionLabel.Status(),
             profile=Get(Get(Factory,"Root"),"Current"), client=Client, connection=Pc ? "PC":"adb",

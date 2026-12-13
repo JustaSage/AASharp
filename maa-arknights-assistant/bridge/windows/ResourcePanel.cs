@@ -97,6 +97,10 @@ namespace AASharp
             string text=version+message+channel;
             if (Property(Element("ResourceStatus"),"Text") as string!=text)
                 SetElement("ResourceStatus","Text",text);
+            var program=Element("ProgramNotice");
+            string info=ProgramNotice(Gui.ProgramUpdate(),Gui.AnnouncementLanguage.StartsWith("zh",StringComparison.OrdinalIgnoreCase));
+            if (Property(program,"Text") as string!=info) SetProperty(program,"Text",info);
+            SetVisibility(program,info!="");
             var hint=Element("MirrorNotice");
             if (mirrorNotice)
             {

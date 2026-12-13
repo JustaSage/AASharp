@@ -2,6 +2,65 @@ namespace AASharp;
 
 internal static partial class Cli
 {
+    // A saved update name can outlive its package. Only consider a local
+    // official-format file for the running version, architecture and target.
+    // Presence is evidence of a pending restart, not proof of package integrity.
+    static bool ProgramVersion(string value)=>Regex.IsMatch(value,@"\Av(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}\z");
+    internal static Obj? ProgramStatus(Version running,string? target,string? package,string folder)
+    {
+        if (running.Build<0 || running.Revision>0 || package==null) return null;
+        string current="v"+running.ToString(3);
+        if (!ProgramVersion(current)) return null;
+        var result=new Obj { ["running_version"]=current, ["state"]=package=="" ? "no_package" : "unverified" };
+        if (package=="" || target==null || !ProgramVersion(target) ||
+            Version.Parse(target[1..])<=Version.Parse(current[1..]) || WindowsArch=="") return result;
+        foreach (string name in new[]{ $"MAAComponent-OTA-{current}_{target}-win-{WindowsArch}.zip",
+            $"MAA-{target}-win-{WindowsArch}.zip" })
+        {
+            string local=Path.Combine(folder,name);
+            if (!string.Equals(package,name,StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(package,local,StringComparison.OrdinalIgnoreCase)) continue;
+            if (!IsRegularLocal(local) || !File.Exists(local) || new FileInfo(local).Length==0) return result;
+            return PendingProgram(current,target);
+        }
+        return result;
+    }
+
+    static Obj PendingProgram(string running,string target)=>new() {
+        ["running_version"]=running, ["state"]="restart_pending", ["target_version"]=target,
+        ["known_version"]=target==SupportedMaa
+    };
+
+    // Project only the public fields. Do not copy paths, URLs or unknown
+    // strings from a GUI into a preview, receipt or MCP response.
+    static Obj? ProgramReport(Obj gui)
+    {
+        if (gui["program_update"] is not Obj data || !ProgramVersion(Str(data,"running_version"))) return null;
+        string running=Str(data,"running_version"),target=Str(data,"target_version");
+        string state=Str(data,"state");
+        if (state=="restart_pending" && ProgramVersion(target) && Version.Parse(target[1..])>Version.Parse(running[1..]))
+            return PendingProgram(running,target);
+        return new Obj { ["running_version"]=running,["state"]=state=="no_package" ? state : "unverified" };
+    }
+
+    static Obj? RotationUpdate(Obj gui,IEnumerable<string> names)
+    {
+        if (!names.Any(name=>name!=Str(gui,"profile"))) return null;
+        var report=ProgramReport(gui);
+        return Str(report,"state")=="no_package" ? null : report;
+    }
+    static string ProgramNotice(Obj? report,bool zh)
+    {
+        if (report==null || Str(report,"state")=="no_package") return "";
+        if (Str(report,"state")!="restart_pending")
+            return zh?"有待核对的 MAA 更新包，请查看更新设置。":"Check the pending package in MAA Update Settings.";
+        string current=Str(report,"running_version"),target=Str(report,"target_version");
+        string message=zh?$"当前为 MAA {current}。下次启动时将尝试更新至 {target}。":
+            $"MAA {current} is running. The update to {target} is queued for the next launch.";
+        if (!Flag(report,"known_version")) message+=zh?"AA# 尚未验证目标版本。":" AA# hasn't verified the new version yet.";
+        return message;
+    }
+
     static readonly Regex UpdateRecord = new(
         @"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})\]\[(?:INF|WRN|ERR|FTL|DBG)\]\[(\w+)\] *<\d+> (.*)$");
     const string UpdateVersionPattern = @"""?v?\d+\.\d+\.\d+(?:[-+.][A-Za-z0-9.\-]+)*""?";

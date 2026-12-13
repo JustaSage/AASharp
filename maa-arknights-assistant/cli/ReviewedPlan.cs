@@ -12,6 +12,7 @@ internal static partial class Cli
     {
         public long Revision { get; init; }=QueueRevision;
         public ServiceDay.Interval? Dates { get; init; }
+        public string PendingUpdate { get; init; }="";
         public bool SameDay(DateTimeOffset now)=>Dates?.Contains(now)??true;
     }
     static readonly TimeSpan ReviewLifetime=TimeSpan.FromMinutes(15);
@@ -51,7 +52,8 @@ internal static partial class Cli
         var expected=request["expected_accounts"] as Arr;
         var stamp=new ReviewedPlan(before.LastRun,Pin(CanonicalPlan(fields)!),PlanTarget(gui,result,pins),
             expected==null ? "" : RosterPin(expected,Str(gui,"client")),expected?.Count ?? 0)
-            { Revision=before.Revision, Dates=GameClock.PreviewWindow(review) };
+            { Revision=before.Revision, Dates=GameClock.PreviewWindow(review),
+                PendingUpdate=review["program_update"]?.ToJsonString() ?? "" };
         if (!stamp.SameDay(DateTimeOffset.UtcNow)) return GameDayChanged();
         fields["plan_id"]=before.Window.Add(stamp);
         result["start_request"]=fields;
@@ -139,6 +141,15 @@ internal static partial class Cli
         window.Take(id);
         return Problem("PLAN_CHANGED","预览后任务、登录配置或设备已变化。请重新预览并确认。未提交任务。",
             "plan","preview_again");
+    }
+
+    static Obj ChangedUpdate(string id,ReviewWindow<ReviewedPlan> window)
+    {
+        window.Take(id);
+        var result=Problem("PLAN_CHANGED","待重启的 MAA 更新已变化。切换配置可能触发更新，请重新预览。未提交任务。",
+            "plan","preview_again");
+        result["reason"]="pending_update_changed";
+        return result;
     }
 
     static string SubmissionMark(string id) => Pin(JsonValue.Create(id)!);

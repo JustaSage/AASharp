@@ -558,6 +558,14 @@
 - **复用**　[KeyReservation.cs](maa-arknights-assistant/bridge/windows/KeyReservation.cs) 使用 CC0，单独处理共享集合的临时占用，不需要 MAA、WPF 或网络。[独立示例](tests/standalone/Program.cs)检查重复、并发、异常与多次释放。使用 MAA 内部状态的 [StartupUpdates.cs](maa-arknights-assistant/bridge/windows/StartupUpdates.cs) 仍按 AGPL 分发。
 - **下一步**　核对程序版本更新后首次启动、更新记录和用户看到的状态能否互相印证。未来 MAA 版本需要重新核对文件与启动行为。
 
+### 第 70 轮 · 切换配置前看清哪些更新在等重启
+
+- **问题**　游戏资源可立即重新加载，程序更新需要重启。旧版只看日志容易把下载完成和更新生效混在一起，恰好切换配置时还可能遇到程序重启。
+- **改进**　AA# 页、`aa# updates` 和 `maa_updates` 显示正在运行的程序版本和待更新目标。只在涉及切换的轮换预览里提示重启风险。提交前若待更新状态或版本发生变化，旧预览失效，原任务和授权保持不变。
+- **验证**　[诊断测试](tests/native-diagnostics/ResourceChecks.cs)覆盖缺件、空文件、异常名称、后续版本和隐私字段。[预览测试](tests/windows/check_plan.py)检查新增、改变、移除更新及旧请求失效。[真实更新测试](tests/windows/check_maa_ota.ps1)分别在下载完成与 MAA 自动重启后核对状态。
+- **复用**　[版本核对与展示](maa-arknights-assistant/cli/DiagnosticsUpdates.cs)和[轮换预览](maa-arknights-assistant/cli/PlanPreview.cs)采用 CC0，依赖 AA# 的 JSON 与路径工具。[读取 MAA 配置](maa-arknights-assistant/bridge/windows/ResourceUpdates.cs)仍按 AGPL 分发。
+- **下一步**　结合实际助手部署和双号日常反馈，核对接续、重启提示与跨版本的使用体验。切换后的队列执行结果仍须单独确认。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

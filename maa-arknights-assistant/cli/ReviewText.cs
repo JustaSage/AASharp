@@ -82,6 +82,8 @@ internal static partial class Cli
         if (Int(summary,"approval_count") is >0 and var approvals)
             head+=zh?$" · {approvals} 项需要授权":$" · {approvals} need approval";
         var lines=new List<string> { (zh?"仅预览 · ":"Preview only · ")+head };
+        if (summary["program_update"] is Obj program)
+            lines.Add((zh?"切换配置可能重启 MAA。":"Switching profiles can restart MAA. ")+ProgramNotice(program,zh));
         if (plan["remaining_request"]!=null)
         {
             if (summary["rotation"] is Obj saved)

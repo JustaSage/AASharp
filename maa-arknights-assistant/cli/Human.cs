@@ -170,6 +170,8 @@ internal static partial class Cli
             "DESKTOP_REQUIRED"=>"Open AA# from the Start menu.",
             "PLAN_REQUIRED" or "PLAN_ARGUMENTS"=>"Preview the task with maa_plan and use its start_request.",
             "PLAN_CHANGED" when Str(r,"reason")=="game_day_changed"=>"A selected profile changed game days. Check the new receipts with aa# plan --profiles before starting.",
+            "PLAN_CHANGED" when Str(r,"reason")=="pending_update_changed"=>
+                "The pending MAA update changed. Check the plan again before switching profiles.",
             "PLAN_CHANGED"=>"The tasks, account settings or device changed. Review them again before starting.",
             "PLAN_SUBMITTED"=>"This plan was already submitted. Run aa# status to check the original task.",
             "PLAN_EXPIRED"=>"This preview expired. Check aa# status before requesting a new one.",
@@ -421,7 +423,12 @@ internal static partial class Cli
         string program=Str(live,"program_notice")=="mirror_requires_cdk"
             ? "MirrorChyan needs a CDK for app updates. GitHub is also available in Update Settings."
             : StateName(Str(updates,"program","unknown"));
-        return $"MAA: {program}\nGame resources{version}{route}: {progress}";
+        var update=result["program_update"] as Obj;
+        string notice=ProgramNotice(update,false);
+        string app=notice!="" ? notice : update==null ? $"MAA: {program}" : program=="Unknown" ?
+            $"MAA {Str(update,"running_version")} is running." : $"MAA {Str(update,"running_version")} · {program}";
+        if (notice!="" && Str(live,"program_notice")=="mirror_requires_cdk") app+="\n"+program;
+        return $"{app}\nGame resources{version}{route}: {progress}";
     }
 
     static string PlanWarnings(Obj plan)

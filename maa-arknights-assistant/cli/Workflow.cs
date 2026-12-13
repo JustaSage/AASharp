@@ -111,6 +111,8 @@ internal static partial class Cli
         if (stamp!=null)
         {
             if (PlanTarget(gui,preview,pins)!=stamp.Target) return ChangedPlan(planId,window);
+            if (pins!=null && (RotationUpdate(gui,pins.Select(p=>p.Key))?.ToJsonString() ?? "")!=stamp.PendingUpdate)
+                return ChangedUpdate(planId,window);
             if (stamp.Expected>0) preview["expected_count"]=stamp.Expected;
         }
         if (preview["missing_allow"] is Arr {Count:>0} missing)

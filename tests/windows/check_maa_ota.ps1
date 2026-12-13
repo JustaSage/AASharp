@@ -124,6 +124,11 @@ try {
             $update = (Invoke-FixtureTool maa_updates).resource_update
             if ($timer.Elapsed.TotalSeconds -ge 180) { throw "Missing native update. Resource state $($update.state)." }
         } while ($timer.Elapsed.TotalSeconds -lt 15 -or $update.state -ne 'applied' -or !(Test-Path -LiteralPath $file))
+        $queued = (Invoke-FixtureTool maa_updates).program_update
+        if ($queued.running_version -ne $table.previous -or $queued.target_version -ne $table.current -or
+            $queued.state -ne 'restart_pending' -or !$queued.known_version) { throw 'MCP missed the pending update.' }
+        $message = & $exe --text updates
+        if ($LASTEXITCODE -or !($message -match 'v6\.23\.3.*v6\.23\.4.*next launch')) { throw 'Missing restart hint in the CLI.' }
         if ((Invoke-FixtureCli mcp --check --json).code -ne 'LOCAL_MCP_OK') { throw 'Lost the old host.' }
     } finally {
         try { Stop-FixtureHost } finally { Close-FixtureClient }
@@ -147,6 +152,10 @@ try {
         if ($process.WaitForExit(15000)) { throw "Early exit after MAA update. Code $($process.ExitCode)" }
         $check = Invoke-FixtureCli mcp --check --json
         $app = (Invoke-FixtureCli inventory --json).maa
+        $running = (Invoke-FixtureTool maa_updates).program_update
+        if ($running.running_version -ne $table.current -or $running.state -ne 'no_package' -or $running.target_version) {
+            throw 'MCP still reports the old pending package after relaunch.'
+        }
         $preview = (Invoke-FixtureRpc tools/call @{name='maa_self_update';arguments=@{view='rollback'}}).structuredContent
         if (!$check.desktop_online -or $check.last_game_check_verified -or $check.code -ne 'LOCAL_MCP_OK' -or
             !$app.registered -or !$app.auto_load -or $app.version -ne $table.current -or

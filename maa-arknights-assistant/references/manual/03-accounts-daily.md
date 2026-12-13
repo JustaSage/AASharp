@@ -34,6 +34,8 @@ Windows v6.23.3 的每份官方配置可以有自己的任务勾选、作战计�
 
 开发版 preview.10 的 `maa_status {"view":"brief"}` 在切换期间返回 `workflow.progress.handoff`。等待期间勿重复启动。接续后以 `rotation.confirmed` 和 `rotation.total` 核对整次进度。`profile_return.state=unconfirmed` 表示队列已完成，起始配置还需要核对。请在 MAA 查看当前配置，无需重跑。
 
+切换前若预览提示 MAA 有待生效的程序更新，告诉用户重启可能触发更新。可通过 `maa_updates` 查询运行版本和目标版本。若 `pending_update_changed` 使预览失效，先核对更新状态，再重新预览。
+
 ## WPF 切换账号的真实限制
 
 v6.23.3 的开始唤醒任务每项有一个 `AccountName` 和 `AccountSwitchEnabled`。移动端连接的官服、B 服、繁中、韩服支持该路径。Windows 的原生 PC 游戏连接不下发账号名，国际服和日服同样不走这条 WPF 切号路径。即使写入配置文件也不能使不支持的模式生效。
