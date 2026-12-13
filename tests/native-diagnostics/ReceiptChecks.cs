@@ -9,6 +9,15 @@ internal static partial class Cli
         {
             if (!success) throw new InvalidOperationException(message);
         }
+        using (var self=Process.GetCurrentProcess())
+        using (var unavailable=new Process())
+        {
+            string image=Environment.ProcessPath!;
+            Check(MatchMaaImage(self,image)==true && IsPrivateProcess(self,image) &&
+                MatchMaaImage(self,Path.Combine(Dir,Path.GetFileName(image)))==false &&
+                MatchMaaImage(unavailable,image)==null && !IsPrivateProcess(unavailable,image),
+                "unavailable identity is neither proof of absence nor a verified host");
+        }
         static Obj Batch(int index,DateTimeOffset at)
         {
             var end=at.ToUnixTimeMilliseconds()/1000d;

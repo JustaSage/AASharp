@@ -109,6 +109,23 @@ internal static partial class Cli
         return new(window.Entries,window.Limited || gap,check);
     }
 
+    // A leftover windows.lock is not evidence that MAA is running. Skip
+    // optional historical lookups only on a definite negative. An existing
+    // process is never a substitute for a verified bridge response.
+    static bool ReceiptHostOffline()
+    {
+        if (InMaaHost || DesktopOwner) return false;
+        try
+        {
+            if (ReceiptImage is not {Length:>0} exe) return false;
+            var processes=Process.GetProcessesByName("MAA");
+            try { return processes.All(p=>MatchMaaImage(p,exe)==false); }
+            finally { foreach (var p in processes) p.Dispose(); }
+        }
+        catch (Exception ex) when (DiagnosticReadError(ex) || ex is System.ComponentModel.Win32Exception)
+        { return false; }
+    }
+
     // Resolve archived names against a verified instance, without reading any
     // task settings. A matching label does not prove the same player logged in.
     static Dictionary<string,string> ReceiptNames(Obj job,ReceiptReport window,TimerRun[] timers)
@@ -121,8 +138,8 @@ internal static partial class Cli
         if (Str(job,"scope")=="profiles" && job["request"] is Obj request && request["profiles"] is Arr list &&
             window.Rows.Any(row=>row.Batch==Str(job,"id")))
             foreach (var node in list.OfType<JsonValue>()) if (node.TryGetValue<string>(out var name)) Add(name);
-        if (window.Rows.Any(row=>row.Detail.Scope=="profiles" && !names.ContainsKey(row.Detail.ProfileKey)) ||
-            timers.Any(row=>!names.ContainsKey(row.ProfileKey)))
+        if ((window.Rows.Any(row=>row.Detail.Scope=="profiles" && !names.ContainsKey(row.Detail.ProfileKey)) ||
+            timers.Any(row=>!names.ContainsKey(row.ProfileKey))) && !ReceiptHostOffline())
         {
             try
             {

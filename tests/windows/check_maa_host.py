@@ -159,6 +159,31 @@ def check(dotnet, mock, hook, exe, root):
     assert past["confirmed"]==0 and past["other_timer_runs"]==1 and past["limited"]
     assert not past["items"] and b"PRIVATE" not in snapshot.stdout
     assert journal.read_bytes()==before and not (ipc/"workflow.json").exists()
+    # A stale windows.lock is normal on exit. Check for attempted mailbox
+    # requests rather than imposing a machine-dependent cold-start limit.
+    assert (ipc/"windows.lock").exists()
+    journal.write_text(json.dumps(dict(schema=1,runs=[
+        dict(history_row("f",30),Result="completed",End=now_ms,Tasks=["Award"])])),encoding="utf-8")
+    before=journal.read_bytes()
+    def read_offline(*args,expected=0):
+        started=time.monotonic()
+        posted=False
+        with subprocess.Popen([str(exe),"--json",*args],env=env,cwd=ipc,
+                              stdout=subprocess.PIPE,stderr=subprocess.PIPE) as proc:
+            while proc.poll() is None and time.monotonic()-started<20:
+                if any(ipc.glob("request-*.json")):
+                    posted=True
+                time.sleep(.01)
+            out,err=proc.communicate(timeout=10)
+            assert not posted and proc.returncode==expected and not err, (args,posted,proc.returncode)
+            return json.loads(out)
+    assert not read_offline("schedule","--recent")["online"]
+    old=read_offline("status","--recent")
+    assert old["timer_confirmed"]==1 and "profile" not in old["items"][0]
+    assert read_offline("status","--game-day","official")["reference_client"]=="Official"
+    assert read_offline("status","--game-day",expected=1)["code"]=="GAME_CLOCK_REQUIRED"
+    assert journal.read_bytes()==before and not (ipc/"workflow.json").exists()
+    print("Closed host: stale lock, four offline history queries, no bridge request or workflow.",flush=True)
     journal.unlink()
     host_env = dict(env, MAA_GUI_BRIDGE="1", MAA_OLD_HOOKS="", DOTNET_STARTUP_HOOKS=str(hook),
                     AASHARP_HOST_EXE=str(exe), AASHARP_HOST_SHA256=hashlib.sha256(exe.read_bytes()).hexdigest())
@@ -218,6 +243,17 @@ def check(dotnet, mock, hook, exe, root):
             assert record["state"]=="completed" and record["profile"]=="test" and record["started_at"]<=record["ended_at"],record
             assert set(record["tasks"])=={"StartUp","Award","DepotMaintain"}
             assert not any(key in json.dumps(successful) for key in ["never-export-this","profile_key","account_name"])
+            # The same executable, mailbox and registration now have a live
+            # owner. Lookup must resume without caching the previous absence.
+            active_day=json.loads(subprocess.check_output([str(exe),"--json","status","--game-day"],
+                cwd=ipc,env=env,timeout=15))
+            assert active_day["reference_client"]=="Official" and active_day["client_source"]=="active_profile"
+            local=json.loads(subprocess.check_output([str(exe),"--json","status","--recent"],
+                cwd=ipc,env=env,timeout=15))
+            assert local["timer_confirmed"]==1 and local["items"][0]["profile"]=="test"
+            assert json.loads(subprocess.check_output([str(exe),"--json","schedule","--recent"],
+                cwd=ipc,env=env,timeout=15))["online"]
+            print("Reopened host: verified client, saved profile label and live timer status restored.",flush=True)
             assert timer_case("skipped")["runs"][0]["state"]=="unverified"
             assert timer_case("failed")["runs"][0]["state"]=="failed"
             assert timer_case("stopped")["runs"][0]["state"]=="stopped"

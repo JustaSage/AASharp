@@ -100,6 +100,8 @@ python -B tests/windows/check_hosted_flow.py (Get-Command dotnet).Source
 
 MAA 6.23.3 的加载顺序为 `libloader`、AA#、WPF 主窗口。只有选择了 Mirror 酱、未保存 CDK、开启启动检查和自动下载时，AA# 才在启动提示判断期间临时将视图模型中的更新源设为 GitHub。MAA 开始检查时同步恢复原值，不调用配置写入接口。升级 MAA 时要复核此事件顺序、更新源和完整性修复流程。
 
+`tests/windows/check_maa_host.py` 还会关闭测试宿主，留下真实产生的 `windows.lock`。离线运行 `schedule --recent`、`status --recent`、带参考服和不带参考服的 `status --game-day` 时检查不会向已退出的 MAA 投递请求。重新启动后再验证在线参考服、可核对的配置名和定时状态。验收依据是实际请求与回执，不依赖机器的启动耗时。
+
 验证[按游戏日看](maa-arknights-assistant/references/tasks.md#游戏刷新后完成了什么)时，独立示例检查固定偏移、闰日和边界。`tests/native-diagnostics` 在北京时间 03:10 对照官服和韩服，确保同一组 02:59 定时回执只在官服当前游戏日计入，原有本地日期结果保持两份。`check_host_page.ps1` 模拟跨过刷新点、同一分钟换服、参考服未知和旧查询晚返回。官方 MAA 隔离验收中，用开始于刷新前 5 分钟的模拟定时，对照面板、终端和 `maa_status` 的参考服、刷新时间、两类回执数量与跨日标记。核对两个同服测试配置的预览只显示一次刷新时间。
 
 验证[今日回执](maa-arknights-assistant/references/tasks.md#今天跑过哪些任务)和[近 24 小时](maa-arknights-assistant/references/tasks.md#合看近-24-小时)时，先运行 `tests/standalone` 的本地日期与去重测试，再运行 `tests/native-diagnostics` 检查摘要完整性、保留上限、毫秒边界和两种来源的同号记录。`check_plan.py` 在中断和接续之间启动两轮，`check_maa_host.py` 通过单文件 MCP 客户端核对多次模拟宿主切换与原生定时记录。`check_host_page.ps1` 用模拟时刻验证跨午夜、时区变化和回执到期。`check_managed_startup.ps1` 在隔离的官方 MAA 中各写入一份虚构的已结束队列和定时记录，对照页面与 MCP 结果，切回「只看今日 AA#」后应只剩一条。核对两份原文未变化再移除。整个过程不提交游戏任务。

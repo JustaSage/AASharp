@@ -87,7 +87,7 @@ internal static partial class Cli
         if (request.Count!=(chosen ? 2 : 1) || Str(request,"view")!="game_day")
             return Problem("STATUS_USAGE","游戏日只接受 view=game_day 和可选的参考服 client。");
         string client=Str(request,"client");
-        if (!chosen)
+        if (!chosen && !ReceiptHostOffline())
         {
             try { client=Str(Connected(activityOnly:true),"client"); }
             catch (Exception ex) when (DiagnosticReadError(ex) || ex is TimeoutException) { }

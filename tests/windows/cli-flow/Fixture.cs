@@ -51,6 +51,7 @@ internal static partial class Cli
     }
 
     // This executable cannot auto-launch MAA: its fixture contains no MAA.exe.
+    static string? ReceiptImage=>null; // The synthetic mailbox has no process image.
     static string AppPath() => Path.Combine(Dir, "gui", "MAA.exe");
     static Obj RegisterMaa(Obj candidate) => throw new InvalidOperationException("fixture must not register MAA");
 }

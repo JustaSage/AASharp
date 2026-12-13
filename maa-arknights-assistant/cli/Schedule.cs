@@ -10,6 +10,13 @@ internal static partial class Cli
 {
     static Obj Schedule(bool recentOnly=false)
     {
+        static Obj Saved(string exe)
+        {
+            var local=new Obj {["platform"]="windows",["maa_dir"]=Path.GetDirectoryName(exe)};
+            var recent=RecentSchedule(local,new Obj(),new Obj {["slots"]=new Arr()});
+            return new Obj {["ok"]=true,["view"]="recent",["online"]=false,["recent"]=recent};
+        }
+        if (recentOnly && ReceiptHostOffline() && AppPath() is {} registered) return Saved(registered);
         Obj gui;
         try { gui=Connected(); }
         catch (TimeoutException) when (recentOnly && !InMaaHost && !DesktopOwner)
@@ -18,9 +25,7 @@ internal static partial class Cli
             // an app. An unavailable host cannot prove a queue is still running.
             var exe=AppPath();
             if (exe==null) throw;
-            gui=new Obj {["platform"]="windows",["maa_dir"]=Path.GetDirectoryName(exe)};
-            var recent=RecentSchedule(gui,new Obj(),new Obj{["slots"]=new Arr()});
-            return new Obj {["ok"]=true,["view"]="recent",["online"]=false,["recent"]=recent};
+            return Saved(exe);
         }
         int pid=Int(gui,"pid");
         var raw=Rpc("schedule",new Obj {["pid"]=pid});

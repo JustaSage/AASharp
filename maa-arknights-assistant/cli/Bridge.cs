@@ -230,16 +230,19 @@ internal static partial class Cli
         }
     }
 
-    static bool IsPrivateProcess(Process process,string exe)
+    static bool IsPrivateProcess(Process process,string exe)=>MatchMaaImage(process,exe)==true;
+
+    static bool? MatchMaaImage(Process process,string exe)
     {
         try
         {
             using var self=Process.GetCurrentProcess();
-            return process.SessionId==self.SessionId &&
-                string.Equals(process.MainModule?.FileName,exe,StringComparison.OrdinalIgnoreCase);
+            if (process.SessionId!=self.SessionId) return false;
+            return process.MainModule?.FileName is {Length:>0} image
+                ? string.Equals(image,exe,StringComparison.OrdinalIgnoreCase) : null;
         }
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception
-                                  or NotSupportedException or ArgumentException) { return false; }
+                                  or NotSupportedException or ArgumentException) { return null; }
     }
 
     static Obj VerifiedApp(Obj gui,string? exe)
