@@ -19,7 +19,7 @@
     <EmbeddedResource Include="../../references/licensing.md" LogicalName="licensing.md" />
     <EmbeddedResource Include="../../references/notices/CC0-1.0.txt;../../references/notices/MAA-AGPL-3.0.txt"
                       LogicalName="notices/%(Filename)%(Extension)" />
-    <Compile Include="../../cli/*.cs" Exclude="../../cli/DesktopUi.cs;../../cli/Mcp.cs;../../cli/Examples.cs;../../cli/SourceZip.cs" />
+    <Compile Include="../../cli/*.cs" Exclude="../../cli/DesktopUi.cs;../../cli/Mcp.cs;../../cli/McpCheck.cs;../../cli/JsonLineRpc.cs;../../cli/Examples.cs;../../cli/SourceZip.cs" />
     <EmbeddedResource Include="../../cli/*.json;../../cli/*.ps1" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../references/manual/*.md" LogicalName="manual/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../SKILL.md" LogicalName="AA.Skill.md" />

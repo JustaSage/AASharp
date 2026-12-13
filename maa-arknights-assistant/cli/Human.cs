@@ -29,6 +29,8 @@ internal static partial class Cli
           aa# start           Run the current MAA task list
           aa# stop            Stop the current run
           aa# stop --run ID   Cancel only the specified AA# run
+          aa# mcp --check     Test local MCP and see if MAA is available
+          aa# mcp --config    Print the connection settings for your assistant
           aa# call maa_status Call an MCP tool once and print JSON
         """;
 
@@ -248,6 +250,7 @@ internal static partial class Cli
     static string Human(string action,Obj r)
     {
         if (action=="examples") return Str(r,"message","Could not load examples. Check your AA# installation.");
+        if (action=="mcp-check") return Str(r,"message","Could not check the local MCP connection.");
         if (action=="desktop-status" && r["readiness"] is Obj check)
         {
             if (Flag(check,"ready")) return "MAA is open. The last check confirmed the Arknights home screen.";

@@ -13,6 +13,7 @@ internal static partial class Cli
         ("cli/DailyTimeline.cs","Forecast daily schedules across midnight and clock changes"),
         ("cli/RunProgress.cs","Check which batch operations finished"),
         ("cli/RunTimeline.cs","Date ordered receipts across midnight and clock changes"),
+        ("cli/JsonLineRpc.cs","Check JSON-RPC requests and replies over two UTF-8 streams"),
         ("cli/SourceZip.cs","Package UTF-8 sources and compare archives without extracting them"),
         ("cli/ReviewWindow.cs","Expire and consume reviewed requests across clients"),
         ("bridge/windows/RemainingReview.cs","Confirm a reviewed batch only once"),

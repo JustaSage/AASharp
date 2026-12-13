@@ -6,6 +6,8 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
 using AASharp;
 
 // Built with the base class library alone. No launcher or task table.
@@ -13,6 +15,74 @@ static void Check(bool ok)
 {
     if (!ok) throw new InvalidOperationException("Standalone source check failed.");
 }
+
+// Two in-memory streams exercise the complete exchange, without launching a server.
+static async Task CheckRpc()
+{
+    const string first = """{"jsonrpc":"2.0","id":1,"result":{"text":"连接正常"}}""";
+    const string second = """{"jsonrpc":"2.0","id":2,"result":{"count":2}}""";
+    using var sent=new MemoryStream();
+    using var answers=new MemoryStream(Encoding.UTF8.GetBytes(first+"\r\n"+second+"\n"));
+    var rpc=new JsonLineRpc(answers,sent);
+    var parameters=new JsonObject { ["value"]="one\ntwo" };
+    var response=await rpc.CallAsync("read",parameters,default);
+    Check(response["text"]!.GetValue<string>()=="连接正常");
+    await rpc.NotifyAsync("ready",parameters,default);
+    Check((await rpc.CallAsync("list",new(),default))["count"]!.GetValue<int>()==2);
+    await rpc.ExpectEofAsync(default);
+    var lines=Encoding.UTF8.GetString(sent.ToArray()).Split('\n');
+    Check(lines.Length==4 && lines[3]=="" && parameters.Parent==null);
+    Check(JsonNode.Parse(lines[0])!["params"]!["value"]!.GetValue<string>()=="one\ntwo");
+    Check(!JsonNode.Parse(lines[1])!.AsObject().ContainsKey("id") && JsonNode.Parse(lines[2])!["id"]!.GetValue<int>()==2);
+
+    static async Task Reject(byte[] wire)
+    {
+        using var stream=new MemoryStream(wire);
+        var bad=new JsonLineRpc(stream,Stream.Null,128);
+        try { await bad.CallAsync("test",new(),default); Check(false); }
+        catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException) { }
+        bool refused=false;
+        try { await bad.NotifyAsync("do_not_send",new(),default); }
+        catch (InvalidOperationException) { refused=true; }
+        Check(refused);
+    }
+    foreach (string invalid in new[] {
+        first, first.Replace("\"id\":1","\"id\":1,\"id\":1")+"\n", second+"\n",
+        first.Replace("2.0","1.0")+"\n",first.Replace("\"id\":1","\"id\":\"1\"")+"\n",
+        first.Replace("\"text\":","\"text\":true,\"text\":")+"\n",
+        first.Replace("\"result\":","\"error\":null,\"result\":")+"\n",
+        new string(' ',128)+first+"\n", "not JSON\n","[]\n" })
+        await Reject(Encoding.UTF8.GetBytes(invalid));
+    var broken=Encoding.UTF8.GetBytes(first+"\n");
+    broken[Array.FindIndex(broken,b=>b>=128)]=0xff;
+    await Reject(broken);
+    const string note = """{"jsonrpc":"2.0","method":"progress","params":{}}"""+"\n";
+    using var mixed=new MemoryStream(Encoding.UTF8.GetBytes(note+first+"\n"+note));
+    rpc=new JsonLineRpc(mixed,Stream.Null,ignoreNotification:"progress");
+    Check((await rpc.CallAsync("read",new(),default))["text"]!.GetValue<string>()=="连接正常");
+    await rpc.ExpectEofAsync(default);
+    foreach (var invalid in new[] { note.Replace("\"params\"", "\"id\":null,\"params\""),
+                                    note.Replace("progress","other"),string.Concat(Enumerable.Repeat(note,33)) })
+    {
+        using var noise=new MemoryStream(Encoding.UTF8.GetBytes(invalid+first+"\n"));
+        try { await new JsonLineRpc(noise,Stream.Null,ignoreNotification:"progress").CallAsync("read",new(),default); Check(false); }
+        catch (InvalidDataException) { }
+    }
+    using var extra=new MemoryStream(Encoding.UTF8.GetBytes(first+"\nextra\n"));
+    rpc=new JsonLineRpc(extra,Stream.Null);
+    await rpc.CallAsync("read",new(),default);
+    try { await rpc.ExpectEofAsync(default); Check(false); }
+    catch (InvalidDataException) { }
+    try { await new JsonLineRpc(Stream.Null,Stream.Null).CallAsync("read",new(),new CancellationToken(true)); Check(false); }
+    catch (OperationCanceledException) { }
+    // The multibyte value straddles the internal read buffer.
+    string split=first.Replace("连接正常",new string('x',8191-first.IndexOf("连接正常",StringComparison.Ordinal))+"界");
+    using var chunked=new MemoryStream(Encoding.UTF8.GetBytes(split+"\n"));
+    rpc=new JsonLineRpc(chunked,Stream.Null,Encoding.UTF8.GetByteCount(split));
+    Check((await rpc.CallAsync("read",new(),default))["text"]!.GetValue<string>().EndsWith('界'));
+    Console.WriteLine("UTF-8 JSON-RPC replies, byte limits, cancellation and EOF checked.");
+}
+await CheckRpc();
 
 // Stable archives for source text. Comparison never opens the candidate as a ZIP.
 var bundle=SourceZip.Create(new Dictionary<string,byte[]> {

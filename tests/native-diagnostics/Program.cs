@@ -23,6 +23,48 @@ internal static partial class Cli
             if (!ok) throw new InvalidOperationException(msg);
         }
         Assert(Dir == root, "isolation");
+        var readyHost=new Obj { ["ok"]=true, ["host"]="MAA", ["tab_ready"]=true, ["authorized"]=true,
+            ["auto_load"]=true, ["private_maa"]=true, ["version"]=BuildVersion, ["pid"]=87965,
+            ["readiness"]=new Obj { ["code"]="VERIFIED", ["ready"]=true },
+            ["setup"]=new Obj { ["message"]="personal text", ["profile"]="private profile" } };
+        static Obj Report(Obj status) => McpReport("desktop","",status,new Obj { ["tool_count"]=28 });
+        var good=Report(readyHost);
+        Assert(Flag(good,"ok") && Flag(good,"transport_verified") && Flag(good,"last_game_check_verified") &&
+            !Flag(good,"external_client_checked") && !Json(good).Contains("87965") &&
+            !Json(good).Contains("personal text") && !Json(good).Contains("private profile"),"local control only");
+        foreach (var (property,value,expected) in new (string,JsonNode?,string)[] {
+            ("tab_ready",false,"BRIDGE_INCOMPLETE"),("authorized",false,"MCP_DISABLED"),
+            ("authorized",null,"DESKTOP_UNCONFIRMED"),("private_maa",false,"BRIDGE_UPDATE_REQUIRED"),
+            ("version","old version","BRIDGE_UPDATE_REQUIRED"),("auto_load",false,"BRIDGE_UPDATE_REQUIRED") })
+        {
+            var changed=readyHost.DeepClone().AsObject();
+            changed[property]=value;
+            var check=Report(changed);
+            Assert(Str(check,"code")==expected && !Flag(check,"ok") && Flag(check,"transport_verified") &&
+                !Flag(check,"last_game_check_verified"),"invalid desktop "+property);
+        }
+        var unavailable=new Obj { ["code"]="DESKTOP_REQUIRED",["ok"]=false };
+        foreach (bool online in new[] { false,true })
+        {
+            var check=(online ? readyHost : unavailable).DeepClone().AsObject();
+            foreach (string code in new[] { "PREPARING","RECEIPT_UNKNOWN","PERMISSION_DENIED" })
+            {
+                check["readiness"]=new Obj { ["code"]=code };
+                var pending=Report(check);
+                Assert(Str(pending,"next_action")==(code=="PERMISSION_DENIED" ? "review_host_policy" : "check_status") &&
+                    Flag(pending,"ok")== (online && code!="PERMISSION_DENIED") && !Flag(pending,"last_game_check_verified"),
+                    "MCP must not offer setup or retry "+code);
+            }
+        }
+        var unknown=Report(new Obj { ["ok"]=false, ["code"]="not a public code" });
+        Assert(unknown["desktop_online"]==null && !Json(unknown).Contains("not a public code"),"opaque status");
+        foreach (string code in new[]{"PERMISSION_DENIED","MCP_ENTRY_INVALID","MCP_CHECK_TIMEOUT","MCP_CHECK_FAILED"})
+        {
+            var failed=McpReport("launch",code);
+            Assert(!Flag(failed,"ok") && !Flag(failed,"transport_verified") && failed["desktop_online"]==null &&
+                failed["protocols"]==null && Str(failed,"message")!="","unverified MCP "+code);
+        }
+        Console.WriteLine("MCP local connection, privacy, pending receipts, disabled permissions and failure states OK");
         foreach (var (incoming,zh,en) in new[] {
             ("0.3.0-preview.10+other","版本号相同","Same AA# version"),
             ("0.3.0-preview.9","比这个安装包新","newer AA#"),

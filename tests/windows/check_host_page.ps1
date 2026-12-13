@@ -99,6 +99,9 @@ if ($FixtureBridge) {
         $pending = $reviewType.GetMethod('FromPlan').Invoke($null,[object[]]@($model,'test'))
         if (!$pending) { throw 'Missing confirmation object.' }
         $cli.GetField('hostPage',$flags).SetValue($null,$view)
+        $allowed = $cli.GetField('AllowMcp',$flags)
+        $allowed.SetValue($null,$true)
+        $cli.GetMethod('BindPageChoices',$flags).Invoke($null,@())
         $cli.GetField('previewRun',$flags).SetValue($null,'test')
         $cli.GetField('reviewedTail',$flags).SetValue($null,$pending)
         $cache = $cli.GetField('PageReviews',$flags).GetValue($null)
@@ -108,10 +111,8 @@ if ($FixtureBridge) {
         $cli.GetField('reviewedTailId',$flags).SetValue($null,$prior)
         $confirm = Get-PageControl ConfirmRemaining
         $button = Get-PageControl StartRemaining
-        $changed = $cli.GetMethod('ConfirmRemainingChanged',$flags)
         foreach ($choice in $true,$false,$true) {
             $confirm.IsChecked = $choice
-            $changed.Invoke($null,[object[]]@($confirm))
             if ($button.IsEnabled -ne $choice) { throw 'Confirmation and button disagree.' }
         }
         $event = $view.GetType().GetEvent('Unloaded')
@@ -122,7 +123,6 @@ if ($FixtureBridge) {
             (Get-PageControl PreviewOptions).Visibility -ne 'Visible' -or $null -ne $pending.Take('test',$true)) {
             throw 'A reviewed action survived navigation.'
         }
-        $cli.GetMethod('BindPreviewChoices',$flags).Invoke($null,@())
         if ($cache.Read($prior)) { throw 'The remaining-profile preview survived navigation.' }
         $scope = Get-PageControl PreviewScope
         $protect = Get-PageControl PreviewProtected
@@ -148,6 +148,33 @@ if ($FixtureBridge) {
         }
         if ($isolated.GetFileSystemInfos().Count) { throw 'Layout test should not write state.' }
         'Confirmation followed the checkbox. Unloading the page invalidated the review. No tasks submitted.'
+        $access = Get-PageControl Access
+        $peer = [Windows.Automation.Peers.CheckBoxAutomationPeer]::new($access)
+        $provider = $peer.GetPattern([Windows.Automation.Peers.PatternInterface]::Toggle)
+        $saved = $cli.GetMethod('AccessEnabled',$flags)
+        $accessFile = Join-Path $isolated.FullName 'mcp-access.json'
+        foreach ($value in $false,$true) {
+            $provider.Toggle()
+            if ($access.IsChecked -ne $value -or $allowed.GetValue($null) -ne $value -or
+                $saved.Invoke($null,@()) -ne $value) { throw 'Access UI, running host and saved permission differ.' }
+        }
+        $busy = [IO.File]::Open($accessFile,'Open','Read','Read')
+        try {
+            $provider.Toggle()
+            if ($access.IsChecked -or $allowed.GetValue($null) -or !(Get-PageControl Message).Text.Contains('未能保存')) {
+                throw 'Failed save did not disable the current session.'
+            }
+            $provider.Toggle()
+            if ($access.IsChecked -or $allowed.GetValue($null) -or !(Get-PageControl Message).Text.Contains('仍处于关闭')) {
+                throw 'An unsaved grant must stay off.'
+            }
+        } finally { $busy.Dispose() }
+        $provider.Toggle()
+        if (!$allowed.GetValue($null) -or !$saved.Invoke($null,@())) { throw 'Permission did not recover after unlock.' }
+        [IO.File]::Delete($accessFile)
+        [IO.File]::Delete((Join-Path $isolated.FullName 'host-access-error.txt'))
+        if ($isolated.GetFileSystemInfos().Count) { throw 'Unexpected state after the access test.' }
+        'WPF automation, restart preference, failed revocation save and failed grant checked.'
     } finally {
         $env:MAA_BRIDGE_DIR = $oldDir
         if (!$isolated.GetFileSystemInfos().Count) { $isolated.Delete($false) }

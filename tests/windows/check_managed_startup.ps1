@@ -157,7 +157,7 @@ function Assert-MirrorNotice {
     } while ([DateTime]::UtcNow -lt $deadline)
     throw 'MAA startup is still blocked by the MirrorChyan warning.'
 }
-function Start-FixtureHost([bool] $Wake) {
+function Start-FixtureHost([bool] $Wake,[switch] $ControlOff) {
     $options = @{FilePath=$maa; WorkingDirectory=(Split-Path -LiteralPath $maa); PassThru=$true; WindowStyle='Hidden'}
     if ($Wake) { $options.ArgumentList = @('--skip-startup-auto-run','--keep-awake','10') }
     $proc = Start-Process @options
@@ -169,6 +169,10 @@ function Start-FixtureHost([bool] $Wake) {
         Start-Sleep -Milliseconds 300
     } while ([DateTime]::UtcNow -lt $deadline)
     if (!$status.auto_load -or !$status.private_maa -or !$status.tab_ready -or $proc.Id -ne $status.pid) { throw 'AA# did not load.' }
+    if ($ControlOff) {
+        if ($status.authorized -ne $false) { throw 'A restarted MAA lost the disabled control setting.' }
+        return $proc.Id
+    }
     $plan = Invoke-FixtureTool maa_schedule
     if ($plan.recent.tracking -ne 'available' -or $plan.recent.runs.Count -ne 0) {
         throw 'The official host did not expose the timer observer, or mere startup was counted as a real run.'
@@ -195,6 +199,40 @@ function Find-FixtureControl([int] $ProcessId,[string] $Id,[int] $Seconds=20) {
         Start-Sleep -Milliseconds 300
     } while ([DateTime]::UtcNow -lt $deadline)
     if ($Seconds -gt 0) { throw "Missing $Id. Check the official announcement feed and the WPF fixture." }
+}
+function Open-FixtureTab([int] $hostId) {
+    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+    $label = [System.Windows.Automation.PropertyCondition]::new($element::NameProperty,'AA#')
+    foreach ($window in Get-FixtureWindows $hostId) {
+        $item = $window.FindFirst($desc,$label)
+        if (!$item) { continue }
+        if ($item.Current.ClassName -ne 'TabItem') { $item = $walker.GetParent($item) }
+        if ($item.Current.ClassName -eq 'TabItem') {
+            $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+            break
+        }
+    }
+    $setting = Find-FixtureControl $hostId HideAnnouncements
+    if ($setting.GetCurrentPattern($toggle).Current.ToggleState -ne 'On') { throw 'Tab and dialog disagree.' }
+}
+function Assert-FixtureControlAccess([int] $ProcessId) {
+    $PSNativeCommandUseErrorActionPreference = $false
+    $access = (Find-FixtureControl $ProcessId Access).GetCurrentPattern($toggle)
+    if ($access.Current.ToggleState -ne 'On') { throw 'Expected permission in the isolated fixture.' }
+    try {
+        $access.Toggle()
+        $off = & $exe --json mcp --check | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 1 -or $off.ok -or $off.code -ne 'MCP_DISABLED' -or !$off.transport_verified -or
+            !$off.desktop_online -or $off.mcp_allowed -ne $false -or $access.Current.ToggleState -ne 'Off') {
+            throw "Disabled access mismatch. Exit $LASTEXITCODE, $($off.code), switch $($access.Current.ToggleState)."
+        }
+        $script:offSetting = [IO.File]::ReadAllText((Join-Path $TestDir 'mcp-access.json'))
+        if (($script:offSetting | ConvertFrom-Json).enabled -ne $false) { throw 'Off setting was not saved.' }
+    } finally {
+        if ($access.Current.ToggleState -eq 'Off') { $access.Toggle() }
+    }
+    if (!(Invoke-FixtureTool maa_desktop_status).authorized) { throw 'Fixture access not restored.' }
+    Write-Output 'Local MCP verified both tool lists against MAA. Disabled control stayed off during the check.'
 }
 function Assert-FixturePreview([int] $ProcessId) {
     $invoke=[System.Windows.Automation.InvokePattern]::Pattern
@@ -324,6 +362,12 @@ try {
     }
     $hostId = $loaded.pid
     if ((Get-Process -Id $hostId).Path -ne $maa) { throw 'Wrong host.' }
+    $connection = Invoke-FixtureCli mcp --check --json
+    if ($connection.code -ne 'LOCAL_MCP_OK' -or !$connection.transport_verified -or
+        !$connection.desktop_online -or !$connection.mcp_allowed -or $connection.external_client_checked -or
+        $connection.last_game_check_verified -or $connection.protocols.tool_count -le 0) {
+        throw 'The MCP check confused a live desktop with a verified game or external connection.'
+    }
     $check = Find-FixtureControl $hostId AASharpHideAnnouncements 60
     if (!$check.Current.IsEnabled -or $check.GetCurrentPattern($toggle).Current.ToggleState -ne 'Off') { throw 'Unexpected default.' }
     $check.GetCurrentPattern($toggle).Toggle()
@@ -339,19 +383,8 @@ try {
     Start-Sleep -Seconds 4
     if ($CheckResourceUpdate) { Assert-ResourceUpdate -AfterRestart }
     if (Find-FixtureControl $hostId AASharpHideAnnouncements 0) { throw 'Hidden announcement reopened.' }
-    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
-    $label = [System.Windows.Automation.PropertyCondition]::new($element::NameProperty,'AA#')
-    foreach ($window in Get-FixtureWindows $hostId) {
-        $item = $window.FindFirst($desc,$label)
-        if (!$item) { continue }
-        if ($item.Current.ClassName -ne 'TabItem') { $item = $walker.GetParent($item) }
-        if ($item.Current.ClassName -eq 'TabItem') {
-            $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-            break
-        }
-    }
-    $setting = Find-FixtureControl $hostId HideAnnouncements
-    if ($setting.GetCurrentPattern($toggle).Current.ToggleState -ne 'On') { throw 'Tab and dialog disagree.' }
+    Open-FixtureTab $hostId
+    Assert-FixtureControlAccess $hostId
     Assert-FixturePreview $hostId
     # The first native tick is 30 seconds after initialization. The forecast
     # can report this minute even with all timers off. A tick is not a run.
@@ -369,6 +402,17 @@ try {
         throw 'Native timer clock was unavailable, stale, or counted as a run.'
     }
     Write-Output 'Read a live MAA timer tick without enabling a timer or recording a run.'
+    # The fixture must re-enable MCP to request a clean shutdown. Put back
+    # exactly what this instance saved when the box was off, then boot from it.
+    Stop-FixtureHost
+    [IO.File]::WriteAllText((Join-Path $TestDir 'mcp-access.json'),$script:offSetting)
+    $hostId = Start-FixtureHost $false -ControlOff
+    Open-FixtureTab $hostId
+    $access = (Find-FixtureControl $hostId Access).GetCurrentPattern($toggle)
+    if ($access.Current.ToggleState -ne 'Off') { throw 'Access and the restarted host disagree.' }
+    $access.Toggle()
+    if (!(Invoke-FixtureTool maa_desktop_status).authorized) { throw 'Fixture access not restored after restart.' }
+    Write-Output 'A second MAA process read the saved Off preference. Both the UI and the MCP endpoint agreed.'
     (Find-FixtureControl $hostId ShowAnnouncements).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $check = Find-FixtureControl $hostId AASharpHideAnnouncements
     if ($check.GetCurrentPattern($toggle).Current.ToggleState -ne 'On') { throw 'Manual view lost preference.' }

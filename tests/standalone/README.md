@@ -6,6 +6,7 @@ AA# preview.10 起可直接运行 `aa# examples --export` 获得本示例，也�
 
 要复测定时冲突，可加 `-- --check-clocks`。这会用固定种子生成 5,000 个本地日的计划，再按分钟模拟，核对下一动作、开始时的配置和同分钟优先顺序。测试使用自定义时区，不更改系统时间。
 
+- `maa-arknights-assistant/cli/JsonLineRpc.cs` 只依赖 .NET 基础库。向 `new JsonLineRpc(读取回复的流, 写入请求的流)` 提供两个流，顺序调用 `CallAsync` 或 `NotifyAsync`。每条回复必须是单行 UTF-8，默认上限 1 MiB，结果必须是与请求编号匹配的对象。默认拒绝主动推送。可将 `ignoreNotification` 设为允许略过的方法名，每次等待最多略过 32 条同名且不含编号的通知。调用者负责超时、关闭流和结束进程。失败后不再使用原通道。
 - `maa-arknights-assistant/cli/SourceZip.cs` 用 `SourceZip.Create` 将相对路径和 UTF-8 文件内容组成 ZIP。文件名按序排列，CRLF 统一为 LF，使用固定时间、文件属性和无压缩存储。`SourceZip.Matches(stream, expected)` 从流的当前位置比到末尾，最多读预期长度加一字节，不解压。用于比对已知内容，不验证签名。
 
 - `maa-arknights-assistant/cli/AccountsNames.cs` 校验显示名、拒绝重复或相互包含的名字、为掩码邮箱选择可区分的片段。调用 `AccountNames.Validate` 或 `AccountNames.Selectors` 时只传入界面已经显示的名字。示例使用合成数据。
@@ -19,6 +20,6 @@ AA# preview.10 起可直接运行 `aa# examples --export` 获得本示例，也�
 
 - `maa-arknights-assistant/cli/ReviewWindow.cs` 在进程内临时保存预览。`Add` 返回随机编号，`Read` 可重复核对，`Take` 最多成功一次。示例使用可控时钟检查过期、容量和并发提交。调用方应只存不可变的摘要，并在取出前自行验证权限与当前数据。
 
-全部示例可按 CC0-1.0 复用。`ReviewWindow.cs`、`RemainingReview.cs`、`RunProgress.cs`、`RunTimeline.cs`、`DailyTimeline.cs`、`QueueReview.cs`、`SourceZip.cs`、示例项目和测试采用 CC0-1.0。其他三个源文件还可选择 AGPL-3.0-only。压缩包中的 AGPL 全文供选择该许可的使用者查阅。完整 AA# 安装包有独立的发行许可。
+全部示例可按 CC0-1.0 复用。`ReviewWindow.cs`、`RemainingReview.cs`、`RunProgress.cs`、`RunTimeline.cs`、`DailyTimeline.cs`、`QueueReview.cs`、`JsonLineRpc.cs`、`SourceZip.cs`、示例项目和测试采用 CC0-1.0。其他三个源文件还可选择 AGPL-3.0-only。压缩包中的 AGPL 全文供选择该许可的使用者查阅。完整 AA# 安装包有独立的发行许可。
 
 在完整源码仓库中可用 Python 3.11 以上运行 `python tools/check_licenses.py --export-sample AA-reuse.zip`，目标文件须尚不存在。

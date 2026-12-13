@@ -10,6 +10,24 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 
 开发版 preview.10 的 `maa_start` 要求提供本次预览的编号。确认后直接把 `maa_plan` 返回的 `start_request` 作为参数，另加本次明确获准的 `allow`。两次调用可以来自不同客户端，需连接同一 MAA 宿主。缺少编号、设置变化、重复提交及回执不明的处理见[按确认过的计划启动](tasks.md#按确认过的计划启动)。
 
+## 接入自检
+
+开发版 preview.10 可在本机终端运行 `aa# mcp --check`，脚本加 `--json`。它启动与当前版本相符的 `maa-gui` 入口，分别核对逐请求协议信息和初始化会话的工具清单。只调用一次 `maa_desktop_status`，不会启动 MAA、写入连接器设置、重新截图或提交任务。整个检查最多等待 15 秒，失败时不重试。
+
+| 结果 | 含义和下一步 |
+| --- | --- |
+| `LOCAL_MCP_OK` | 本机 MCP 与 MAA 已连通，允许控制。到实际使用的助手里调用 `maa_desktop_status`，确认该助手能访问工具。 |
+| `DESKTOP_REQUIRED` | 本机工具能回应，MAA 尚未回应。若 `next_action=check_status` 先核对安装进度。否则可在确认 MAA 已关闭后打开 AA#。 |
+| `MCP_DISABLED` | MAA 已打开，本机控制处于关闭状态。用户可在「AA#」页查看授权。 |
+| `BRIDGE_INCOMPLETE` 或 `BRIDGE_UPDATE_REQUIRED` | 前者等 AA# 标签页加载，后者等任务空闲后退出 MAA 再从 AA# 打开。 |
+| `MCP_CLIENT_CHANGED` 或 `MCP_ENTRY_INVALID` | 前者需使用当前版本并更新助手配置。后者需核对安装记录。不会从旧入口转交操作。 |
+| `PERMISSION_DENIED` | 停止，查看宿主权限。不要切换通道。 |
+| `MCP_CHECK_FAILED` 或 `MCP_CHECK_TIMEOUT` | 按 `stage` 定位启动、握手、工具清单、状态查询或退出阶段。未确认连通。 |
+
+只有 `LOCAL_MCP_OK` 返回退出码 0。`transport_verified` 表示本机两种协议均已核对，`desktop_online` 和 `mcp_allowed` 分别表示桌面响应和控制开关，`null` 表示未知。`last_game_check_verified` 只反映上次游戏验收。无法从本机自检推断第三方助手是否导入配置，`external_client_checked` 始终为 `false`。
+
+## 手动接入
+
 以下步骤供手动接入的用户和开发者使用。将 `$exe` 设为已核验的 AA# Windows 可执行文件的完整路径。以下命令仅打印本机 MCP 配置，不修改宿主。从开发版 preview.10 起，终端与「AA#」页复制配置时都会核对当前版本的路径和完整文件哈希。即使从保留的旧版 preview.10 入口运行 `mcp --config`，也能得到当前安装的命令。安装记录损坏时不会输出可导入配置。
 
 ```powershell

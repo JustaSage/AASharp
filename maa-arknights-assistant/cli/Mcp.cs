@@ -14,7 +14,7 @@ internal static partial class Cli
     }
 
     // One UTF-8 JSON-RPC stream per process. A notification can never execute a tool.
-    sealed class NativeMcp : IDisposable
+    sealed partial class NativeMcp : IDisposable
     {
         const int RecordLimit = 1024 * 1024;
         const string Ns = "io.modelcontextprotocol/";

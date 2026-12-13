@@ -34,15 +34,15 @@ internal static partial class Cli
         stylet.GetType("Stylet.IViewAware",true)!.GetMethod("AttachView")!.Invoke(screen,[hostPage]);
         SetElement("Access","IsChecked",AllowMcp);
         SetElement("Version","Text","v"+BuildVersion.Split('+')[0]);
-        foreach(var button in new[]{"Copy","Access","Stop","Verify","Setup","Website","ShowAnnouncements","RetryResources",
-            "Preview","PreviewRemaining","ConfirmRemaining","StartRemaining","StartProtected","DismissPreview","TimerDetails","TimerHistory"})
+        foreach(var button in new[]{"Copy","Stop","Verify","Setup","Website","ShowAnnouncements","RetryResources",
+            "Preview","PreviewRemaining","StartRemaining","StartProtected","DismissPreview","TimerDetails","TimerHistory"})
         {
             object target=Element(button);
             var click=target.GetType().GetEvent("Click")!;
             click.AddEventHandler(target,Delegate.CreateDelegate(click.EventHandlerType!,
                 typeof(Cli).GetMethod(nameof(PageClicked),BindingFlags.NonPublic|BindingFlags.Static)!));
         }
-        BindPreviewChoices();
+        BindPageChoices();
         var unloaded=hostPage.GetType().GetEvent("Unloaded")!;
         unloaded.AddEventHandler(hostPage,Delegate.CreateDelegate(unloaded.EventHandlerType!,
             typeof(Cli).GetMethod(nameof(PageUnloaded),BindingFlags.NonPublic|BindingFlags.Static)!));

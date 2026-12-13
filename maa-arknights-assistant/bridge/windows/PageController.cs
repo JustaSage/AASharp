@@ -172,12 +172,35 @@ internal static partial class Cli
         SetVisibility(Element("PreviewBody"),false);
     }
 
-    static void ConfirmRemainingChanged(object sender) =>
+    static void ConfirmRemainingChanged(object? sender,EventArgs _) =>
         SetElement("StartRemaining","IsEnabled",reviewedTail?.Source==previewRun &&
             PageReviews.Read(reviewedTailId)?.Revision==QueueRevision &&
-            Property(sender,"IsChecked") is true && !startingReviewed && !SettingUp && !inspecting);
+            sender!=null && Property(sender,"IsChecked") is true && !startingReviewed && !SettingUp && !inspecting);
 
-    static void BindPreviewChoices()
+    static void AccessChanged(object? sender,EventArgs _)
+    {
+        if (sender==null) return;
+        bool enabled=Property(sender,"IsChecked") is true;
+        if (enabled==AllowMcp) return;
+        if (!enabled) reviewTarget=null;
+        try
+        {
+            SaveAccess(enabled);
+            pageMessage=AllowMcp?"已允许本机助手控制 MAA。":"已关闭新的控制请求，重启后仍生效。正在执行的任务不受影响。";
+        }
+        catch (Exception ex)
+        {
+            // SaveAccess revokes before saving and grants only after saving.
+            // Reflect the actual permission even if the settings file is busy.
+            SetElement("Access","IsChecked",AllowMcp);
+            pageMessage=enabled?"未能保存设置，本机控制仍处于关闭状态。":"本次已关闭控制。设置未能保存，重启后请重新核对。";
+            HostError("access",ex);
+        }
+        SetElement("Health","Text",AllowMcp?"已在 MAA 中运行":"MCP 控制已关闭");
+        SetElement("Message","Text",pageMessage);
+    }
+
+    static void BindPageChoices()
     {
         void Bind(string name,string kind,EventHandler handler)
         {
@@ -188,6 +211,10 @@ internal static partial class Cli
         Bind("PreviewScope","SelectionChanged",PreviewChoiceChanged);
         foreach (var kind in new[]{"Checked","Unchecked"})
         {
+            // Automation peers may toggle a WPF CheckBox without raising Click.
+            // Bind after the initial values have been loaded from disk.
+            Bind("Access",kind,AccessChanged);
+            Bind("ConfirmRemaining",kind,ConfirmRemainingChanged);
             Bind("PreviewProtected",kind,PreviewChoiceChanged);
             Bind("ConfirmProtected",kind,ConfirmProtectedChanged);
         }
@@ -375,9 +402,6 @@ internal static partial class Cli
                 case "PreviewRemaining":
                     if (previewRun!="") await ShowPlanPreview(previewRun);
                     break;
-                case "ConfirmRemaining":
-                    ConfirmRemainingChanged(sender);
-                    break;
                 case "StartRemaining":
                     await StartReviewed(false);
                     break;
@@ -393,11 +417,6 @@ internal static partial class Cli
                     ClearPreviewActions();
                     SetVisibility(Element("PreviewBody"),false);
                     SetElement("PreviewResult","Text","");
-                    break;
-                case "Access":
-                    SaveAccess(Property(sender,"IsChecked") is true);
-                    if (!AllowMcp) reviewTarget=null;
-                    pageMessage=AllowMcp?"已允许本机助手控制 MAA。":"已关闭新的控制请求，重启后仍生效。正在执行的任务不受影响。";
                     break;
                 case "Website":
                     using (Process.Start(new ProcessStartInfo("https://aasharp.io/"){UseShellExecute=true})) { }

@@ -16,6 +16,7 @@
     <Compile Include="../../maa-arknights-assistant/cli/DailyTimeline.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/RunProgress.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/RunTimeline.cs" />
+    <Compile Include="../../maa-arknights-assistant/cli/JsonLineRpc.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/SourceZip.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/ReviewWindow.cs" />
     <Compile Include="../../maa-arknights-assistant/bridge/windows/RemainingReview.cs" />

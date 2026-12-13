@@ -173,6 +173,8 @@ internal static partial class Cli
             if (args is ["--bundle-info"]) { Console.WriteLine(Json(BundleInfo())); return 0; }
             if (args[0] is "--text" or "--json") args=args[1..];
             else if (args[^1] is "--text" or "--json") args=args[..^1];
+            if (args is ["mcp","--check"]) return PrintResult("mcp-check",McpCheck(),machine);
+            if (args is ["mcp","--help"]) { Console.WriteLine(McpHelp); return 0; }
             if (args is ["examples",..]) return PrintResult("examples",ExampleCommand(args[1..]),machine);
             if (args is ["bootstrap",..])
             {

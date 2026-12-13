@@ -98,6 +98,8 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 
 直接运行 `aa#` 打开带 AA# 页的 MAA，`aa# plan` 预览任务，`aa# status` 查看进度，`aa# stop` 请求停止。默认显示英文摘要，脚本可加 `--json`。AI 助手通过 [MCP](maa-arknights-assistant/references/native-mcp.md) 调用功能，模拟器管理和任务执行由 AA# 负责。
 
+**开发版 preview.10** 遇到助手找不到工具时，在终端运行 `aa# mcp --check`。它会实际连接本机 MCP，核对工具清单并检查 MAA 是否允许控制。不会启动 MAA、导入配置或执行日常。本机检查通过后，在你使用的助手里调用 `maa_desktop_status` 确认接入。详见[接入自检](maa-arknights-assistant/references/native-mcp.md#接入自检)。
+
 Windows 安装包内含 C# CLI、MCP、MAA 内嵌页面、任务执行模块和识别资源。MAA 就绪后启动器退出。MCP 通过标准输入输出接入，客户端通过本机命名管道与 MAA 宿主通信，部分桥接操作使用本机文件。不监听网络端口。请勿共享桥接目录、截图、配置或原始日志。
 
 - [安装与验收](INSTALL.md) · [环境要求](maa-arknights-assistant/references/environment.md) · [MAA 手册](maa-arknights-assistant/references/manual/00-index.md) · [MuMu 保活回归记录](tests/windows/mumu-keepalive.md)
@@ -110,7 +112,7 @@ AA 取自 MaaArknightsAssistant，`#` 的灵感来自 LeagueSharp（L#）。AA# 
 
 ## 许可与复用
 
-**开发版 preview.10** 内置 10 个独立 C# 模块，包括跨日时间核对、定时冲突推演、资源检查、中断接续与源码打包。用 `aa# examples` 看清单，用 `aa# examples --export` 将源码、测试和许可保存到当前目录。也可以指定新文件名。
+**开发版 preview.10** 内置 11 个独立 C# 模块，包括跨日时间核对、定时冲突推演、资源检查、中断接续、JSON-RPC 通信与源码打包。用 `aa# examples` 看清单，用 `aa# examples --export` 将源码、测试和许可保存到当前目录。也可以指定新文件名。
 
 已有示例包时，可以和本机 AA# 内嵌的示例逐字节比对。核对无需 SDK，不解压也不执行文件。不同版本或重新打包的 ZIP 可能不同。此操作只核对内容，不能证明下载来源。
 

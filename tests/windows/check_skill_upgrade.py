@@ -25,6 +25,26 @@ def check(old, new):
                 raise AssertionError((args, proc.returncode, proc.stdout[:250], proc.stderr[:160]))
             return json.loads(proc.stdout)
 
+        def check_connection(exe, code, verified):
+            before = pointer.read_bytes()
+            proc = subprocess.run([str(exe), "mcp", "--check", "--json"], cwd=root, env=env,
+                                  capture_output=True, timeout=45)
+            assert proc.returncode == 1 and not proc.stderr and len(proc.stdout.splitlines()) == 1
+            report = json.loads(proc.stdout)
+            assert not report["ok"] and report["code"] == code, report
+            assert report["transport_verified"] is verified and not report["external_client_checked"], report
+            assert report["mcp_allowed"] is None and not report["last_game_check_verified"]
+            assert str(root) not in str(report) and "worker_pid" not in str(report)
+            if verified:
+                assert report["desktop_online"] is False and report["next_action"] == "open_desktop"
+                tools = Path(__file__).resolve().parents[2] / "maa-arknights-assistant/cli/McpTools.json"
+                assert report["protocols"]["tool_count"] == len(json.loads(tools.read_bytes()))
+                assert report["protocols"]["initialize"] and report["protocols"]["discover"]
+            else:
+                assert report["stage"] == "entry" and report["protocols"] is None and report["desktop_online"] is None
+            assert pointer.read_bytes() == before and not (root / "workflow.json").exists()
+            assert not (root / "Programs/AASharp/MAA").exists()
+
         for exe in (old, new):
             if run(exe, "--bundle-info").get("fixture") is not True:
                 raise ValueError("Use only builds published with -p:AASharpFixture=true")
@@ -86,10 +106,16 @@ def check(old, new):
             return command
 
         installed = active_path()
+        check_connection(installed, "DESKTOP_REQUIRED", True)
+        human = subprocess.run([str(installed), "mcp", "--check"], cwd=root, env=env,
+                               capture_output=True, timeout=45)
+        assert human.returncode == 1 and not human.stderr and b"Local MCP passed" in human.stdout
+        assert b"MAA has not replied" in human.stdout and b"{" not in human.stdout
         with MCP(installed, root, env) as client:
             status = client.call("desktop_status")
             assert status["code"] == "DESKTOP_REQUIRED" and status["guide_health"]["preserved"] == 1
             assert rollback()["restored"] == 2
+            check_connection(installed, "MCP_CLIENT_CHANGED", False)
             before = pointer.read_bytes()
             for operation in ("desktop_status", "plan", "start"):
                 result = client.call(operation)
@@ -129,6 +155,8 @@ def check(old, new):
         invalid = subprocess.run([str(installed),"mcp","--config"], env=env, cwd=root,
                                  capture_output=True, timeout=45)
         assert invalid.returncode != 0 and "mcpServers" not in json.loads(invalid.stdout)
+        check_connection(installed, "MCP_ENTRY_INVALID", False)
+        print("Local MCP verified both protocols offline. Stale and damaged entries stopped before launch.")
         print("Previous installer, three skill hosts, CRLF, user edits, deleted guide and two rollbacks passed.")
 
 

@@ -31,6 +31,8 @@ def check(executable):
         assert info["ok"] and info["runtime"] == "dotnet-single-file" and len(info["bridge_sha256"]) == 64
         help_text = run("--help").decode("utf-8")
         assert "aa# status" in help_text and "aa# stop" in help_text and "状态" not in help_text
+        assert "aa# mcp --check" in help_text and b"aa# mcp --config" in run("mcp","--help")
+        assert not json.loads(run("mcp","--check","other.exe","--json",code=1))["ok"]
         assert not run("catalog").lstrip().startswith(b"{")
         assert b"aa# help" in run("bogus", code=1)
         actions = json.loads(run("catalog", "--json"))["actions"]

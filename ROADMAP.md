@@ -222,6 +222,14 @@
 - **复用**　[整段示例校验](tests/windows/check_skill_client.ps1)按 CC0 提供，Markdown 提取和语法解析可独立使用。安装目录、工具和预期结果针对 AA#。
 - **下一步**　核对导出的 MCP 命令能否真正完成握手，并单独报告 MAA 是否在线。
 
+### 第 28 轮 · 验证本机 MCP 和实际控制权限
+
+- **问题**　复制配置只能证明 AA# 生成了命令。助手连不上时，用户很难判断是入口已过期、MAA 没有响应还是控制开关已关闭。实测还发现，通过辅助功能切换复选框时，WPF 只发出状态变化，旧版只听点击事件，导致开关和权限不一致。
+- **改进**　[`aa# mcp --check`](maa-arknights-assistant/references/native-mcp.md#接入自检)实际启动已核对的本机 MCP 命令，比较两种握手的完整工具定义，查询一次桌面状态并检查退出。它不改设置，不推测第三方连接状态。控制和接续确认都跟随勾选状态，关闭立即生效，开启需先保存。
+- **验证**　[跨版本测试](tests/windows/check_skill_upgrade.py)覆盖离线、旧入口和损坏记录。[WPF 测试](tests/windows/check_host_page.ps1)用自动化接口切换开关并锁住设置文件，核对保存失败时的权限。[官方 MAA 测试](tests/windows/check_managed_startup.ps1)核对在线、关闭、重新读取偏好和重启后的界面。
+- **复用**　[JsonLineRpc.cs](maa-arknights-assistant/cli/JsonLineRpc.cs) 是第 11 个独立 CC0 模块，提供有长度限制的单行 JSON-RPC 请求和回复核对。[示例](tests/standalone/Program.cs)覆盖分段 UTF-8、通知、错误编号、重复键和截断。AA# 专用握手逻辑见 [McpCheck.cs](maa-arknights-assistant/cli/McpCheck.cs)。桥接适配保留原许可。
+- **下一步**　把同一项检查放到 MAA 的「AA#」页，方便不使用终端的用户。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

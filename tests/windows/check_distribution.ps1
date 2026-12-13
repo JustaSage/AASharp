@@ -44,7 +44,7 @@ function Get-AAResourceHashes([string] $Path) {
 $cli = Get-AAProjectItems 'cli/AASharp.csproj' @("-p:RuntimeIdentifier=win-$Architecture", '-target:EmbedRuntimeNotices')
 $hostProject = Get-AAProjectItems 'bridge/windows/MaaGuiBridge.csproj'
 $service = Get-AAProjectItems 'bridge/service/AASharpHealth.csproj'
-$shared = @($cli.Items.Compile | Where-Object { $_.Filename -notin 'DesktopUi','Mcp','Examples','SourceZip' } | ForEach-Object FullPath)
+$shared = @($cli.Items.Compile | Where-Object { $_.Filename -notin 'DesktopUi','Mcp','McpCheck','JsonLineRpc','Examples','SourceZip' } | ForEach-Object FullPath)
 $expected = $shared + @(Get-ChildItem -LiteralPath "$source/bridge/windows" -File -Filter '*.cs' | ForEach-Object FullName)
 if (Compare-Object $expected @($hostProject.Items.Compile.FullPath)) { throw 'Bridge source boundary changed.' }
 if ($service.Properties.PackageLicenseExpression -ne 'CC0-1.0 OR AGPL-3.0-only' -or
