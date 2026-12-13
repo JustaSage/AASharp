@@ -136,7 +136,7 @@ AA# 负责启动 MAA、选择设备、识别游戏画面和执行任务。只调
 
 ## 日常
 
-- 查进度用 `maa_status {"view":"brief"}`。先看 `live` 和 `activity`。`live=false` 表示只有保存的记录，不能当作实时进度或接续依据。排障用 `maa_status {}`，安装进度用 `maa_desktop_status`。
+- 查进度用 `maa_status {"view":"brief"}`。先看 `live` 和 `activity`。`live=false` 表示只有保存的记录，不能当作实时进度或接续依据。`workflow.progress.handoff.state` 为 `waiting` 或 `stopping` 时稍后查状态，勿重启或重提。恢复配置待确认时，已完成的队列不用重跑。排障用 `maa_status {}`，安装进度用 `maa_desktop_status`。
 
 - Windows 全账号日常按勾选执行作战、基建、公招、商店和领奖，不含集成战略、仓库。玩家要求保护仓库时三个范围都可传 `preserve_inventory=true`，不与资源授权混用。例如 `{"scope":"all","stage":"1-7","preserve_inventory":true}`。保护模式公招只检查，商店不购物，跳过可能消耗库存交付订单的基建，不用药、源石或抽卡。指定目标时加 `expected_accounts`，完整脱敏名单必须一致。不要把示例关卡当成用户的选择。
 - 单项用 `task`，临时字段用 `overrides`，如 `{"scope":"all","overrides":{"Fight.IsEnable":false}}`。不要猜字段。用户要求的限制无法满足就停止。可用 `aa# plan --help --json` 查看 MCP 参数。

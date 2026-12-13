@@ -235,6 +235,16 @@ Windows 开发版 preview.10 可在「AA# → 当前任务」点「今日回执�
 
 `next_action=check_account` 时先核对游戏账号。`check_queue` 时先核对队列和实际消耗。记录缺损或互相矛盾时，AA# 可能无法标出具体步骤。核对提示不代表可以接续，不自动使用之前的授权。
 
+## 切换配置时 MAA 暂时离线
+
+轮换时 MAA 会重启。遇到「等待切换配置」或「等待恢复初始配置」，可稍后再查 `aa# status --brief`，不需要再开一次 MAA，也不需要让助手一直在线。只有这次切换被新宿主接受后，AA# 才会接着执行。
+
+助手读取 `workflow.progress.handoff`。这是一条已保存的请求，不能证明新宿主已上线、已登录某个账号或已执行游戏任务。
+
+- `phase=switch_profile` 时，`index` 是本轮的目标序号。已有 `rotation_index` 时按最初顺序说明。`phase=restore_profile` 时，所有队列都有完成回执，正在等待恢复**本轮开始时**的 MAA 配置，游戏账号不会因此切回。
+- `state=waiting` 表示仍在等待期。`expires_at` 是带 UTC 偏移的本地截止时间。`stopping` 表示已请求停止，须再查停止结果。`expired` 或 `unverified` 时，先核对 MAA 当前配置与任务记录，勿自动重试。
+- `live=false` 时，当前进程状态仍无法确认。离线、忙碌或仍在切换时都不能据此开始新的接续。旧版没有该字段时，仅按已知记录汇报。
+
 ## 中断后只继续剩余配置
 
 Windows AA# preview.10 起，先看 AA# 页的「当前任务」、`aa# status` 或 `maa_status` 的 `workflow.progress`。每份配置单独列出，`confirmed` 只统计有完整回执的队列。配置管理里的名字可能与游戏里的登录名不同。

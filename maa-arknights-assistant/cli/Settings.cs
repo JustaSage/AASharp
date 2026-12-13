@@ -84,6 +84,7 @@ internal static partial class Cli
     static Obj Present(Obj gui)
     {
         var output=gui.DeepClone().AsObject();
+        output.Remove("profile_restart_pending");
         output.Remove("logs");
         output.Remove("accounts");
         output["account_count"]=(gui["accounts"] as Arr)?.Count;

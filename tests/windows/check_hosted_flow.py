@@ -17,6 +17,8 @@ import threading
 
 class HostBox(Mailbox):
     def reply(self, request):
+        if self.mode == "offline" and request["action"] == "status":
+            return dict(ok=False, error="MAA 尚未就绪")
         if self.mode == "starting" and request["action"] == "status":
             self.mode = ""
             return dict(ok=False, error="MAA 尚未就绪")
@@ -60,16 +62,40 @@ class HostBox(Mailbox):
         public = self.call("status")["workflow"]
         assert public["state"] == "preparing" and first not in json.dumps(public), public
         assert public["progress"]["state"] == "running" and not public["progress"]["can_preview_remaining"]
+        wait=public["progress"]["handoff"]
+        assert wait["source"]=="saved_checkpoint" and wait["phase"]=="switch_profile" and wait["index"]==1
+        assert wait["state"]=="waiting" and wait["next_action"]=="check_status" and "expires_at" in wait
+        assert not any(k in public for k in ("hosted_origin","hosted_handoff","next_profile"))
+        self.mode="offline"
+        offline=self.call("status",{"view":"brief"},False)
+        assert not offline["live"] and offline["code"]=="LIVE_STATUS_UNVERIFIED"
+        assert offline["workflow"]["progress"]["handoff"]==wait
+        assert offline["next_action"]==offline["activity"]["next_action"]=="check_status"
+        assert not any(k in json.dumps(offline) for k in ("worker_pid","hosted_origin","hosted_handoff","next_profile",first))
+        for args in (["status"],["status","--brief"]):
+            result=subprocess.run([self.exe,"--text",*args],cwd=self.root,capture_output=True,encoding="utf-8",timeout=15)
+            assert result.returncode==1 and "Waiting for MAA to switch to profile 1" in result.stdout, result
+            assert "Open AA#" not in result.stdout and "Live status unavailable" in result.stdout
+        assert self.job==initial and self.token==first
+        self.mode=""
         assert self.host("a" * 64) == initial
         self.mode = "starting"
         mid = self.host(first)
         second = self.token
         assert second and mid["completed"] == [1] and mid["next_profile"] == PROFILES[1], mid
+        switching=self.call("status",{"view":"brief"})["workflow"]["progress"]
+        assert switching["confirmed"]==1 and switching["handoff"]["index"]==2
+        assert switching["handoff"]["state"]=="waiting" and not switching["can_preview_remaining"]
         assert self.host(first) == mid  # consumed ticket cannot take over the next profile
         restore = self.host(second)
         assert self.token and restore["completed"] == [1, 2] and restore["next_profile"] == "默认", restore
+        returning=self.call("status",{"view":"brief"})["workflow"]["progress"]
+        assert returning["confirmed"]==returning["total"]==2 and returning["state"]=="running"
+        assert returning["handoff"]["phase"]=="restore_profile" and returning["handoff"]["state"]=="waiting"
+        assert "index" not in returning["handoff"] and "默认" not in json.dumps(returning,ensure_ascii=False)
         done = self.host(self.token)
         assert done["state"] == "completed" and done["target"][2] == "默认", done
+        assert "handoff" not in self.call("status",{"view":"brief"})["workflow"]["progress"]
         assert len({j["worker_pid"] for j in (initial, mid, restore, done)}) == 4
         assert [r.get("mode", r["action"]) for r in self.requests] == [
             "switch_profile", "switch", "remaining", "switch_profile", "switch", "remaining", "switch_profile"]
@@ -82,6 +108,9 @@ class HostBox(Mailbox):
         checkpoint = self.host(self.token)
         assert checkpoint["completed"] == [1] and checkpoint["next_profile"] == PROFILES[1]
         assert self.call("stop",{"workflow_id":checkpoint["id"]})["state"] == "stopping"
+        cancelling=self.call("status",{"view":"brief"})
+        assert cancelling["workflow"]["progress"]["handoff"]["state"]=="stopping"
+        assert "stop_request" not in cancelling["activity"]
         stopped = self.host(self.token)
         assert stopped["state"] == "stopped" and stopped["completed"] == [1]
         stopped_id = stopped["id"]
@@ -123,6 +152,8 @@ class HostBox(Mailbox):
         path = self.root / "workflow.json"
         checkpoint["submission_pending"] = True
         path.write_text(json.dumps(checkpoint), encoding="utf-8")
+        invalid=self.call("status",{"view":"brief"})["workflow"]["progress"]
+        assert invalid["handoff"]["state"]=="unverified" and invalid["next_action"]=="check_run"
         assert self.host(self.token) == checkpoint
         checkpoint["hosted_handoff"]["expires"] = 1
         path.write_text(json.dumps(checkpoint), encoding="utf-8")

@@ -113,6 +113,14 @@ if ($FixtureBridge) {
         }
         (Get-PageControl RunDetails).Text = $rotationText
         foreach ($width in 720,872,1152) { Assert-Layout $width $review }
+        $rotation['handoff'] = [Text.Json.Nodes.JsonNode]::Parse(@'
+{"state":"waiting","phase":"restore_profile","expires_at":"2026-01-03T00:01:28.000+08:00","expires_day_offset":0}
+'@)
+        $waitingText = $cli.GetMethod('ProgressText',$flags).Invoke($null,[object[]]@($rotation,$true))
+        if (!$waitingText.Contains('等待 MAA 恢复初始配置') -or !$waitingText.Contains('今天 00:01:28') -or
+            !$waitingText.Contains('整次轮换已确认 2 / 2')) { throw "Restore and queue progress mixed $waitingText" }
+        (Get-PageControl RunDetails).Text = $waitingText
+        foreach ($width in 720,872,1152) { Assert-Layout $width $review }
         $reviewType = $assembly.GetType('AASharp.RemainingReview',$true)
         $json = @'
 {"ok":true,"scope":"profiles","hazards":[],"missing_allow":[],

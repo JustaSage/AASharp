@@ -133,6 +133,63 @@ internal static partial class Cli
         var live=DescribeProgress(running)!;
         Check(Int(live["rotation"],"confirmed")==3 && Str(live["items"]![0],"state")=="active" &&
             Int(live["items"]![0],"rotation_index")==4,"the active item retains its original position");
+        var writing=running.DeepClone().AsObject();
+        var savedAt=origin.AddMinutes(62).AddSeconds(1);
+        var deadline=savedAt.AddSeconds(ProfileHandoffSeconds);
+        writing["worker_pid"]=317;
+        writing["submission_pending"]=false;
+        writing["worker_birth"]=savedAt.UtcTicks;
+        writing["target"]=new Arr("windows",317,"Gamma","Official","adb","private device");
+        writing["hosted_origin"]=new Arr("windows",318,"private origin","Official","adb","private device");
+        writing["next_profile"]="Delta";
+        writing["hosted_handoff"]=new Obj { ["mac"]=new string('a',64),["folder"]="private path",
+            ["version"]=BuildVersion,["expires"]=deadline.ToUnixTimeMilliseconds()/1000d };
+        Obj Transfer(Obj data,DateTimeOffset moment) =>
+            SavedHandoff(data,ReadProgress(data)!.Value,live["items"]!.AsArray(),moment)!;
+        string savedBytes=Json(writing);
+        var waiting=Transfer(writing,savedAt);
+        Check(Str(waiting,"state")=="waiting" && Str(waiting,"phase")=="switch_profile" &&
+            Int(waiting,"index")==1 && Int(waiting,"rotation_index")==4 &&
+            Str(Transfer(writing,deadline.AddMilliseconds(-1)),"state")=="waiting" &&
+            Str(Transfer(writing,deadline),"state")=="expired" &&
+            HandoffText(waiting,true).Contains("第 4 份配置") &&
+            !Json(waiting).Contains("private") && !Json(waiting).Contains("mac") &&
+            Json(writing)==savedBytes,"read-only transfer window at the exact deadline");
+        foreach (var edit in new Action<Obj>[] {
+            data=>data["next_profile"]="unexpected",
+            data=>data["worker_pid"]=0,
+            data=>data["worker_birth"]=null,
+            data=>data["target"]![2]="Delta",
+            data=>data["hosted_handoff"]!["expires"]=long.MaxValue,
+            data=>data["hosted_handoff"]!["version"]="different",
+            data=>data["hosted_handoff"]!["mac"]="?",
+            data=>data["submission_pending"]=true,
+            data=>data["receipt"]=Key(777),
+            data=>data.Remove("hosted_origin")
+        })
+        {
+            var changed=writing.DeepClone().AsObject();
+            edit(changed);
+            var rejected=Transfer(changed,savedAt);
+            Check(Str(rejected,"state")=="unverified" && rejected["index"]==null &&
+                rejected["phase"]==null && Str(rejected,"next_action")=="check_run",
+                "never infer a clean switch from a contradictory or incomplete checkpoint");
+        }
+        var conflict=new Obj { ["id"]=Str(writing,"id"),["state"]="preparing",
+            ["worker_pid"]=317,["progress"]=new Obj { ["handoff"]=waiting } };
+        var switching=new Obj { ["pid"]=317,["profile_restart_pending"]=true,["idle"]=false };
+        Check(Str(ActivityReport(conflict,switching),"state")=="workflow" && Str(waiting,"state")=="waiting",
+            "a restart acknowledged by the matching host keeps the queue busy");
+        switching["pid"]=318;
+        var otherHost=conflict.DeepClone().AsObject();
+        Check(Str(ActivityReport(otherHost,switching),"next_action")=="check_run",
+            "a different GUI cannot confirm a saved restart");
+        switching["pid"]=317;
+        switching["run"]=new Obj { ["state"]="running" };
+        Check(Str(ActivityReport(conflict.DeepClone().AsObject(),switching),"next_action")=="check_run",
+            "a running queue overrides the expected gap");
+        Check(Str(ActivityReport(conflict,new Obj { ["idle"]=false }),"next_action")=="check_run" &&
+            Str(waiting,"state")=="unverified","unrelated busy GUI must not imply a clean handoff");
 
         void Unavailable(Obj data)
         {

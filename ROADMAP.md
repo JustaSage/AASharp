@@ -486,6 +486,14 @@
 - **复用**　[RemainingProfiles.cs](maa-arknights-assistant/cli/RemainingProfiles.cs) 和 [ReviewText.cs](maa-arknights-assistant/cli/ReviewText.cs) 采用 CC0，依赖 AA#。独立的[一次性确认](maa-arknights-assistant/bridge/windows/RemainingReview.cs)和[批次核对](maa-arknights-assistant/cli/BatchSequence.cs)也可通过 `aa# examples --export` 取用。合并程序仍为 AGPL。
 - **下一步**　让重新连接的助手分清「切换下一份配置」「还原初始配置」和「需要核对的中断」。
 
+### 第 61 轮 · 看懂 MAA 重启期间的进度
+
+- **问题**　旧 MAA 接受切换后仍会显示忙碌。重启间隙查状态又可能提示重新打开 AA#。队列都已完成时，玩家也不清楚还在等什么。
+- **改进**　区分等待下一份配置、等待恢复本轮初始配置和停止待确认。显示截止时间。切换记录与实时状态分开。原进程确认重启后仍禁止新任务。其他进程忙碌或记录矛盾时要求核对。
+- **验证**　[模拟 MAA 宿主](tests/windows/check_maa_host.py)复现了重启中误报忙碌，修复后完整与精简查询一致，停止阻止了下一项。[跨进程测试](tests/windows/check_hosted_flow.py)覆盖暂时离线、恢复初始配置、停止和不确定的提交。[边界测试](tests/native-diagnostics/RotationChecks.cs)核对精确到期、调换顺序及无关进程。
+- **复用**　独立模块 [RunProgress.cs](maa-arknights-assistant/cli/RunProgress.cs) 的 `HasOpenStep` 与[示例](tests/standalone/Program.cs)采用 CC0。[HandoffReport.cs](maa-arknights-assistant/cli/HandoffReport.cs) 同为 CC0，依赖 AA#。MAA 桥接适配文件 [Profiles.cs](maa-arknights-assistant/bridge/windows/Profiles.cs) 与 [MaaGuiAdapter.cs](maa-arknights-assistant/bridge/windows/MaaGuiAdapter.cs) 及合并程序保留 AGPL。
+- **下一步**　切换结束后保留可核对的结果，让后来连接的助手也能区分恢复失败和任务失败。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

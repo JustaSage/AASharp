@@ -131,6 +131,9 @@ internal static partial class Cli
             "completed"=>"上次任务已完成","failed"=>"上次任务失败，请在主页核对日志",
             "needs_attention"=>"需要确认上次执行结果","stopping"=>"正在停止","stopped"=>"已停止",_=>"空闲" };
         var report=DescribeProgress(job,PageReceiptNames);
+        if (state=="preparing" && report?["handoff"] is Obj pending)
+            status=Str(pending,"state")=="waiting" ?
+                Str(pending,"phase")=="restore_profile"?"等待恢复初始配置":"等待切换配置" : "需要核对配置切换";
         if (state=="completed" && UnconfirmedRun(report)) status="需要确认上次执行结果";
         if (active && Int(job,"total")>0 && Int(job,"index")>0)
             status+=$"  ·  {(report?["rotation"]!=null?"本次接续 ":"")}{Int(job,"index")} / {Int(job,"total")}";

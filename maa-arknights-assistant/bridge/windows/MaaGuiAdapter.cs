@@ -423,12 +423,13 @@ internal static partial class Gui
     static object Snapshot(bool withTimers,bool activityOnly)
     {
         bool tracking=WatchNativeRuns();
+        bool restarting=profileRestartPending && busy && Idle && Get(State,"Idle") is true && runState!="running";
         if (activityOnly)
         {
             // The host needs this identity to verify the current receipt.
             // Do not inspect the queue settings, capture engine, logs or timers.
             return new { ok=true, platform="windows", pid=Environment.ProcessId,
-                idle=Idle && !busy, profile=ActiveProfile, client=Client,
+                idle=Idle && !busy, profile_restart_pending=restarting, profile=ActiveProfile, client=Client,
                 connection=Pc ? "PC":"adb", address=Get(Connect,"Address"),
                 maa_dir=AppContext.BaseDirectory, run=new {id=runId,state=runState} };
         }
@@ -454,6 +455,7 @@ internal static partial class Gui
         }
         string dir = AppContext.BaseDirectory;
         return new { ok=true, platform="windows", pid=Environment.ProcessId, idle=Idle && !busy,
+            profile_restart_pending=restarting,
             native_run_tracking=tracking, plan_timers=timers,
             resource_update=AASharp.Cli.ResourceReport(),
             injected_label=InjectionLabel.Status(),

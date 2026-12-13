@@ -227,6 +227,8 @@ internal static partial class Cli
         if (result["workflow"]?["progress"] is not Obj progress)
             return Flag(result,"live") ? activity : "Live status unavailable. No saved AA# progress.";
         if (progress["items"] is not Arr items) return activity+"\n"+ProgressText(progress,false);
+        if (progress["handoff"] is Obj handoff)
+            activity=(Flag(result,"live")?"":"Live status unavailable. Saved request · ")+HandoffText(handoff,false);
         string when=MomentText(progress["timeline"],"updated",false);
         int total=Int(progress,"total"),check=items.Count(i=>Str(i,"state")=="check");
         string units=Str(progress,"scope")=="profiles" ? (total==1?"profile":"profiles") : (total==1?"account":"accounts");
@@ -254,6 +256,8 @@ internal static partial class Cli
     {
         var gui=r["gui"] as Obj ?? r;
         var job=r["workflow"] as Obj;
+        if (job?["progress"] is Obj switching && switching["handoff"] is Obj)
+            return ProgressText(switching,false);
         switch (Str(r["activity"],"state"))
         {
             case "maa_busy": return "MAA is busy. AA# has no active run.";
@@ -332,7 +336,8 @@ internal static partial class Cli
         if (action=="status" && Str(r,"view")=="brief") return HumanBrief(r);
         if (action=="status" && Str(r,"view") is "today" or "recent" or "game_day") return ReceiptText(r,false);
         if (action=="status" && !Flag(r,"ok") && r["workflow"]?["progress"] is Obj progress)
-            return HumanFailure(action,r)+"\n"+ProgressText(progress,false);
+            return (progress["handoff"] is Obj ? "Live status unavailable. Showing saved AA# records." :
+                HumanFailure(action,r))+"\n"+ProgressText(progress,false);
         if (!Flag(r,"ok")) return HumanFailure(action,r);
         static string Instances(JsonNode? n) => n?["instances"] is Arr rows
             ? $"MuMu: {rows.Count} found, {rows.Count(x=>Str(x,"state")=="running")} running."

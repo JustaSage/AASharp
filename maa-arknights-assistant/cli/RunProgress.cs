@@ -30,6 +30,10 @@ public static class RunProgress
     {
         /// <summary>Evidence for the item at Check, never permission to repeat it.</summary>
         public StepReview? ReviewStep { get; init; }
+        /// <summary>True when an item has an outstanding submission, received
+        /// at least one step receipt or awaits its final completion record.
+        /// Active alone may also mean preparation before the first step.</summary>
+        public bool HasOpenStep { get; init; }
         public int FirstUnstarted => Math.Max(Completed, Math.Max(Active, Check)) + 1;
         public bool AtBoundary => !Running && Check == 0 && Completed > 0 && Completed < Total;
 
@@ -86,6 +90,6 @@ public static class RunProgress
         // Once the host accepts a submission it may consume resources even if
         // the caller never receives its ID. A clean boundary is stricter than idle.
         return new Report(total, count, running && current > count ? current : 0,
-            !running && partial ? current : 0, running) { ReviewStep=step };
+            !running && partial ? current : 0, running) { ReviewStep=step, HasOpenStep=partial };
     }
 }

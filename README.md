@@ -92,6 +92,8 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 
 **两个号都跑完了吗？** 早班已完成，晚班接续后也完成，AA# 页会显示整次轮换完成 2 / 2 份，本次接续完成 1 / 1 份。终端用 `aa# status --brief` 看 `Rotation` 和 `This run`，用 `aa# status` 按最初的顺序核对两份配置各自的任务和完成时间。接续记录不全时，只报告本轮结果。
 
+**为什么显示已完成，还在等 MAA？** 切换配置时 MAA 会重启。最后一份队列完成后，AA# 还会尝试恢复本轮开始时的配置。看到[等待恢复](maa-arknights-assistant/references/tasks.md#切换配置时-maa-暂时离线)时稍后再查即可，无需重跑队列。
+
 支持本机 MCP 的助手可以通过 `maa_status` 查询进度，通过 `maa_wait_event` 补读告警。默认连续 10 分钟没有可识别进展时提醒一次，提醒不会自动停止任务。最近 512 条事件保存在本机。能否主动显示通知取决于助手的 MCP 支持。详见[任务参数与停止](maa-arknights-assistant/references/tasks.md)和[故障排查](maa-arknights-assistant/references/manual/05-troubleshooting.md)。
 
 ## 升级与卸载

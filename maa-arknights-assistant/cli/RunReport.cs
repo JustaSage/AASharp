@@ -105,7 +105,7 @@ internal static partial class Cli
         record[key+"_day_offset"]=time.DayOffset;
     }
 
-    static string MomentText(JsonNode? record,string key,bool zh,bool showOffset=false)
+    static string MomentText(JsonNode? record,string key,bool zh,bool showOffset=false,bool seconds=false)
     {
         if (!DateTimeOffset.TryParseExact(Str(record,key+"_at"),LocalInstant,CultureInfo.InvariantCulture,
             DateTimeStyles.None,out var local)) return "";
@@ -113,7 +113,9 @@ internal static partial class Cli
             0=>zh?"今天":"Today", -1=>zh?"昨天":"Yesterday",
             _=>local.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)
         };
-        return day+" "+local.ToString(showOffset || TimeZoneInfo.Local.IsAmbiguousTime(local) ? "HH:mm zzz":"HH:mm",CultureInfo.InvariantCulture);
+        string format=seconds?"HH:mm:ss":"HH:mm";
+        if (showOffset || TimeZoneInfo.Local.IsAmbiguousTime(local)) format+=" zzz";
+        return day+" "+local.ToString(format,CultureInfo.InvariantCulture);
     }
 
     static RunTimeline.Window? WorkflowTimes(Obj job,DateTimeOffset now,Dictionary<int,int>? last)
@@ -207,6 +209,11 @@ internal static partial class Cli
             ["next_action"]=next, ["can_preview_remaining"]=continuation };
         if (scope=="profiles" && job.ContainsKey("continued_from"))
             result["rotation"]=RotationProgress(job,report,items,lookup,includeEarlier);
+        if (SavedHandoff(job,report,items,DateTimeOffset.UtcNow) is {} handoff)
+        {
+            result["handoff"]=handoff;
+            result["next_action"]=Str(handoff,"next_action");
+        }
         return result;
     }
 
@@ -232,6 +239,21 @@ internal static partial class Cli
             RunProgress.Activity.Unavailable=>("unavailable","check_status"),
             _=>("unverified","check_run")
         };
+        if (job["progress"] is Obj current && current["handoff"] is Obj handoff)
+        {
+            // A busy GUI is not proof of a successful handoff. Keep live
+            // observation and the saved request distinct.
+            bool restarting=Flag(gui,"profile_restart_pending") && Int(gui,"pid")>0 &&
+                Int(gui,"pid")==Int(job,"worker_pid") && Str(gui?["run"],"state")!="running" &&
+                Str(handoff,"state")=="waiting";
+            if (idle==false && state!="stopping" && restarting) state="workflow";
+            else if (idle==false && state!="stopping")
+            {
+                handoff["state"]="unverified";
+                handoff["next_action"]="check_run";
+            }
+            current["next_action"]=next=Str(handoff,"next_action","check_run");
+        }
         var report=new Obj { ["state"]=state, ["workflow_active"]=active, ["next_action"]=next };
         if (active && RunId(id))
         {
@@ -267,7 +289,8 @@ internal static partial class Cli
         if (gui==null)
         {
             result["code"]="LIVE_STATUS_UNVERIFIED";
-            result["message"]="无法核对实时状态，仅显示保存的 AA# 记录。";
+            result["message"]="无法核对实时状态，仅显示保存的 AA# 记录。"+
+                (brief["progress"]?["handoff"] is Obj info ? HandoffText(info,true) : "");
             result["next_action"]=Str(activity,"next_action","check_status");
         }
         return result;
@@ -288,7 +311,8 @@ internal static partial class Cli
                 receipt.Remove("confirmed_time");
             }
         // Only the in-process worker may use the saved request and handoff data.
-        foreach (var key in new[]{"profile_pins","profile_phases","profile_host","queue_pin","roster_pin","plan_submission","hosted_handoff","request"})
+        foreach (var key in new[]{"profile_pins","profile_phases","profile_host","queue_pin","roster_pin","plan_submission",
+            "hosted_handoff","hosted_origin","next_profile","request"})
             job.Remove(key);
         return job;
     }
@@ -331,6 +355,8 @@ internal static partial class Cli
         var clock=progress["timeline"];
         bool offsets=Flag(clock,"offset_changed");
         var lines=new List<string>();
+        var handoff=progress["handoff"] as Obj;
+        if (handoff!=null) lines.Add(HandoffText(handoff,zh));
         var rotation=progress["rotation"] as Obj;
         if (rotation!=null) lines.Add(RotationText(rotation,zh));
         bool combat=false;
@@ -341,7 +367,10 @@ internal static partial class Cli
                 name=zh?$"第 {Int(item,"index")} 个账号":$"Account {Int(item,"index")}";
             if (name=="" && !single) name=(zh?"第 ":"Queue ")+Int(item,"index")+(zh?" 份":"");
             string detail=earlier ? (zh?"接续前已完成":"completed earlier") : Str(item,"state") switch {
-                "completed"=>zh?"已完成":"completed", "active"=>zh?"处理中":"in progress",
+                "completed"=>zh?"已完成":"completed",
+                "active" when handoff!=null=>Str(handoff,"state")=="waiting" ? (zh?"等待切换配置":"waiting for profile") :
+                    (zh?"切换结果待核对":"profile change unconfirmed"),
+                "active"=>zh?"处理中":"in progress",
                 "check"=>zh?"结果待核对，请勿重跑":"check result before retrying", _=>zh?"尚未开始":"not started" };
             if (item?["completed_tasks"] is Arr tasks)
             {

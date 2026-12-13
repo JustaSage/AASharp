@@ -99,6 +99,7 @@ Windows preview.10 支持 `maa_status {"view":"brief"}`。适合回答「两个�
 - `live=true` 表示可核对当前 MAA 宿主。先看 `activity.state`，再看 `workflow.progress` 和各项的 `confirmed_at`。停止本轮仍使用 `activity.stop_request`。此查询不验证游戏画面。
 - 接续后，`workflow.progress.confirmed` 和 `total` 只统计本轮。`progress.rotation.state=tracked` 时，用 `rotation.confirmed` 和 `rotation.total` 回答整次轮换的进度，已包含本轮。`unavailable` 时只报本轮，不能按同名配置拼接其他任务。
 - `LIVE_STATUS_UNVERIFIED` 时，工具返回 `ok=false`、`live=false`。即使 `structuredContent.workflow` 保留已核实的旧回执，也不能据此推断当前游戏状态或直接接续。
+- `workflow.progress.handoff` 表示有一条[切换配置的记录](tasks.md#切换配置时-maa-暂时离线)。`source=saved_checkpoint` 只说明已请求切换。`state=waiting` 或 `stopping` 时可稍后再查，保留原工作流编号，勿重新启动或提交。`phase=restore_profile` 时，队列完成和配置还原须分别报告。若 `live=false`，仍须说明实时状态未核实。
 - 某份队列显示 `check` 时看[`review_step`](tasks.md#中断后该核对哪一步)。按 `next_action` 提醒玩家核对账号或任务结果。即使 `switch_confirmed=true`，也不能将后续队列报告为成功。
 - 精简结果不含设备地址、任务设置、截图信息、日志、原始回执或安装进度。需要查看接续前的队列或完整诊断时用 `maa_status {}`。将 `progress.rotation.earlier` 与 `progress.items` 按 `rotation_index` 合看。[配置名缺失时按原序号报告](tasks.md#查看各账号的完成清单)。终端对应 `aa# status --brief` 和 `aa# status`，加 `--json` 可保留结构化的逐号记录。
 

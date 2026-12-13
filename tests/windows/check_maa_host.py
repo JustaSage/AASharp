@@ -418,6 +418,16 @@ def check(dotnet, mock, hook, exe, root):
             checkpoint = current()
             assert checkpoint["id"] == key and checkpoint["next_profile"] == "夜班 / B"
             assert checkpoint["hosted_handoff"] and not checkpoint["completed"]
+            held=mcp.call("status",view="brief")
+            frame=held["workflow"]["progress"]["handoff"]
+            assert frame["phase"]=="switch_profile" and frame["state"]=="waiting" and frame["index"]==1,held
+            assert frame["source"]=="saved_checkpoint" and frame["next_action"]=="check_status"
+            assert held["live"] and held["activity"]["state"]=="workflow" and "profile_restart_pending" not in json.dumps(held)
+            full=mcp.call("status")
+            assert not full["gui"]["idle"] and "profile_restart_pending" not in full["gui"]
+            assert full["workflow"]["progress"]["handoff"]==frame
+            assert not any(k in json.dumps(held) for k in ("hosted_handoff","hosted_origin","next_profile","mac","worker_pid"))
+            assert current()==checkpoint and len(runs())==5
             wrong = mcp.call("stop",workflow_id="0"*32)
             assert wrong["code"] == "WORKFLOW_CHANGED" and not (ipc / ("cancel-" + key)).exists()
             stop = mcp.call("stop",workflow_id=key)

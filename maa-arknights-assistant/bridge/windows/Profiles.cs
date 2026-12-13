@@ -97,6 +97,10 @@ internal static partial class Gui
         return new ProfileSwitch(from,target,req.GetProperty("expires").GetDouble(),start,restart);
     }
 
+    // A restart temporarily owns the bridge even with an idle native queue.
+    // Status may describe this interval, but it must not allow a new action.
+    static bool profileRestartPending;
+
     internal static bool RestartWithProfile(ProfileSwitch req)
     {
         // Publish the acknowledgement first. Recheck after it on the GUI
@@ -106,9 +110,11 @@ internal static partial class Gui
         try {
             if (Call(Factory,"SwitchConfig",req.Target) is not true) return false;
             busy=true;
+            profileRestartPending=true;
             req.Restart.Invoke(null,[req.Start,"MAA GUI bridge"]);
             return true;
         } catch {
+            profileRestartPending=false;
             busy=false;
             if (ActiveProfile==req.Target) Call(Factory,"SwitchConfig",req.From);
             throw;

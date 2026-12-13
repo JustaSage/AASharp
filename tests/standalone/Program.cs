@@ -466,13 +466,16 @@ Check(clean is { AtBoundary:true, FirstUnstarted:2 } && clean.Value.State(1)==Ru
 Check(RunProgress.Assess(batch,[1],prefix,2,"b",true,false,false) is {AtBoundary:false,Check:2});
 Check(RunProgress.Assess(batch,[1],[..prefix,new(2,"load","c",true)],2,"c",false,false,false)
     is {AtBoundary:false,Check:2,FirstUnstarted:3});
-Check(RunProgress.Assess(batch,[1],prefix,2,"b",false,true,false) is {AtBoundary:false,Active:2});
+Check(RunProgress.Assess(batch,[1],prefix,2,"b",false,true,false) is {AtBoundary:false,Active:2,HasOpenStep:false});
+Check(RunProgress.Assess(batch,[1],prefix,2,"b",true,true,false) is {AtBoundary:false,Active:2,HasOpenStep:true});
+Check(RunProgress.Assess(batch,[1],prefix,2,"x",false,true,false) is {AtBoundary:false,Active:2,HasOpenStep:true});
 Check(RunProgress.Assess(batch,[1],prefix,2,"x",false,false,false) is {AtBoundary:false,Check:2});
 Check(RunProgress.Assess(batch,[1],prefix,2,"b",true,false,false) is
     {ReviewStep:{ Operation:"load",Confirmed:0,Reason:RunProgress.Gap.SubmissionUnknown }});
 Check(RunProgress.Assess(batch,[1],prefix,2,"x",false,false,false) is
     {ReviewStep:{ Operation:"load",Confirmed:0,Reason:RunProgress.Gap.ResultUnknown }});
 RunProgress.Receipt[] half=[..prefix,new(2,"load","c",true)];
+Check(RunProgress.Assess(batch,[1],half,2,"c",false,true,false) is {Active:2,HasOpenStep:true});
 Check(RunProgress.Assess(batch,[1],half,2,"c",false,false,false) is
     {ReviewStep:{ Operation:"save",Confirmed:1,Reason:RunProgress.Gap.BetweenOperations }});
 Check(RunProgress.Assess(batch,[1],half,2,"c",true,false,false) is
