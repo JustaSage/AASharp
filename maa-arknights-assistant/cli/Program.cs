@@ -157,7 +157,6 @@ internal static partial class Cli
         {
             if (args is ["_finish-uninstall", var token]) return FinishUninstall(token);
             if (args is ["mcp"]) return RunMcp();
-            if (args is ["mcp","--config"]) { machine=true; Console.WriteLine(Json(McpConfig())); return 0; }
             if (args is ["_work", var key])
             {
                 Require(Regex.IsMatch(key, @"\A[a-f0-9]{32}\z"), "无效任务 ID");
@@ -168,14 +167,38 @@ internal static partial class Cli
                 return RunDesktop(args.Length==2, args.Length==0 && Path.GetFileName(Self).StartsWith("AASharp-Setup",StringComparison.OrdinalIgnoreCase));
             if (args is ["uninstall"] or ["uninstall","--quiet"])
                 return UninstallInteractive(args.Length==2);
-            if (args is ["--help"] or ["-h"] or ["help"]) { Console.WriteLine(HumanHelp); return 0; }
-            if (args is ["--version"] or ["version"] or ["-V"]) { Console.WriteLine("AA# " + BuildVersion); return 0; }
-            if (args is ["--licenses"]) { PrintLicenses(); return 0; }
-            if (args is ["--bundle-info"]) { Console.WriteLine(Json(BundleInfo())); return 0; }
+            // Keep no-argument desktop startup and internal commands above
+            // this point. Removing a format flag must never open an application.
             if (args[0] is "--text" or "--json") args=args[1..];
             else if (args[^1] is "--text" or "--json") args=args[..^1];
+            if (args is ["mcp","--config"]) { machine=true; Console.WriteLine(Json(McpConfig())); return 0; }
+            if (args is ["--help"] or ["-h"] or ["help"])
+            {
+                Console.WriteLine(machine ? Json(Catalog()) : HumanHelp);
+                return 0;
+            }
+            if (args is ["--version"] or ["version"] or ["-V"])
+            {
+                Console.WriteLine(machine ? Json(new Obj { ["ok"]=true, ["version"]=BuildVersion }) : "AA# "+BuildVersion);
+                return 0;
+            }
+            if (args is ["--licenses"] && !machine) { PrintLicenses(); return 0; }
+            if (args is ["--bundle-info"]) { Console.WriteLine(Json(BundleInfo())); return 0; }
+            if (args is ["help" or "-h" or "--help",var topic]) args=[topic,"--help"];
+            if (args is [var command,"--help" or "-h"])
+            {
+                if (command=="examples") return PrintResult("examples",ExampleCommand([]),machine);
+                if (LocalTopic(command) is {} usage)
+                {
+                    Console.WriteLine(machine ? Json(new Obj { ["ok"]=true, ["command"]=command, ["usage"]=usage }) : usage);
+                    return 0;
+                }
+                Require(Actions.Contains(command) || ManagementActions.Contains(command),"请使用 aa# help 查看用法");
+                using var session = new NativeMcp();
+                Console.WriteLine(session.ToolHelp(command,machine));
+                return 0;
+            }
             if (args is ["mcp","--check"]) return PrintResult("mcp-check",McpCheckAsync().GetAwaiter().GetResult(),machine);
-            if (args is ["mcp","--help"]) { Console.WriteLine(McpHelp); return 0; }
             if (args is ["examples",..]) return PrintResult("examples",ExampleCommand(args[1..]),machine);
             if (args is ["bootstrap",..])
             {
@@ -192,12 +215,6 @@ internal static partial class Cli
                 Environment.SetEnvironmentVariable("MAA_SKILL_MCP_CALL", "1");
                 using var session = new NativeMcp();
                 return PrintResult("call",session.Once(args[1],ParsePayload(args.Length==3 ? args[2] : "{}")),true);
-            }
-            if (args is [var command, "--help"] && (Actions.Contains(command) || ManagementActions.Contains(command)))
-            {
-                using var session = new NativeMcp();
-                Console.WriteLine(session.ToolHelp(command,machine));
-                return 0;
             }
             if (args is ["install","--upgrade"]) args=["install","{\"upgrade\":true}"];
             if (args is ["install","--terminal"]) args=["install","{\"terminal\":true}"];

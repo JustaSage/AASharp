@@ -3,38 +3,68 @@ namespace AASharp;
 
 internal static partial class Cli
 {
-    const string HumanHelp = """
-        AA# for Arknights
+    // The overview and topic pages share the same names and descriptions.
+    static readonly (string Usage,string Summary)[] QuickCommands=[
+        ("","Open MAA with AA#"),
+        ("bootstrap","Finish installation and check the game screen"),
+        ("setup","Set up MAA and the emulator"),
+        ("setup --resume","Continue after a prompt"),
+        ("verify","Check the game screen"),
+        ("desktop-status","Check setup progress"),
+        ("schedule","See MAA timers, wake times and conflicts"),
+        ("schedule --recent","Review timer outcomes over the past 24 hours"),
+        ("updates","Check MAA and game resource updates"),
+        ("plan","Review tasks, limits and approvals before starting"),
+        ("plan --all","Preview the same tasks for every saved account"),
+        ("plan --profiles","Review all MAA profiles or name them in order"),
+        ("plan --remaining","Review unstarted profiles after an interruption"),
+        ("plan --protect","Preview with inventory protection for this run"),
+        ("profiles","List profiles and wake-up settings"),
+        ("status","Check the connection and current progress"),
+        ("status --brief","Show activity and confirmed counts"),
+        ("status --today","See AA# completions for the local calendar day"),
+        ("status --recent","See AA# and MAA timer completions over 24 hours"),
+        ("examples","List reusable C# examples"),
+        ("examples --export","Save a CC0 source ZIP"),
+        ("examples --verify FILE.zip","Check a ZIP against this build without extracting it"),
+        ("start","Run the current MAA task list"),
+        ("stop","Stop the current queue"),
+        ("stop --run ID","Cancel only the specified AA# run"),
+        ("mcp --check","Check the local MCP connection to MAA"),
+        ("mcp --config","Print the settings to import in your assistant"),
+        ("call maa_status","Call one MCP tool and print JSON")
+    ];
 
-          aa#                 Open MAA with AA#
-          aa# bootstrap       Finish installation and check the game screen
-          aa# setup           Set up MAA and the emulator
-          aa# setup --resume  Continue after a prompt
-          aa# verify          Check the game screen
-          aa# desktop-status  Check setup progress
-          aa# schedule        See MAA timers, wake times and conflicts
-          aa# schedule --recent Check timer outcomes from the past 24 hours
-          aa# updates         See MAA and game resource update status
-          aa# plan            Check tasks, limits and approvals without starting
-          aa# plan --all      Preview the same tasks for every saved account
-          aa# plan --profiles Check all MAA profiles or name them in order
-          aa# plan --remaining Preview unstarted profiles after an interruption
-          aa# plan --protect  Preview with inventory protection for this run
-          aa# profiles        List MAA profile names and wake-up settings
-          aa# status          Check connection and progress
-          aa# status --brief  Show activity and confirmed counts
-          aa# status --today  See today's AA# receipts across runs
-          aa# status --recent See AA# and MAA timer completions over the past 24 hours
-          aa# examples        List reusable C# examples and export a CC0 ZIP
-          aa# examples --verify FILE.zip
-                              Compare with this build without extracting files
-          aa# start           Run the current MAA task list
-          aa# stop            Stop the current run
-          aa# stop --run ID   Cancel only the specified AA# run
-          aa# mcp --check     Test local MCP and see if MAA is available
-          aa# mcp --config    Print the connection settings for your assistant
-          aa# call maa_status Call an MCP tool once and print JSON
-        """;
+    static string CommandRows(string? topic=null,int column=25)
+    {
+        var rows=QuickCommands.Where(r=>topic==null || r.Usage==topic ||
+            r.Usage.StartsWith(topic+" ",StringComparison.Ordinal));
+        return string.Join("\n",rows.Select(r=>{
+            string text="  aa# "+r.Usage;
+            return (text.Length<=column-2 ? text.PadRight(column) : text+"\n"+new string(' ',column))+r.Summary;
+        }));
+    }
+
+    static string HumanHelp=>"AA# for Arknights\n\n"+CommandRows()+
+        "\n\nTry aa# help status or aa# help plan. Use --json for scripts.";
+
+    static string? LocalTopic(string topic)=>topic switch
+    {
+        "mcp"=>McpHelp,
+        "bootstrap"=>CommandRows(topic,31)+"\n"+
+            "  aa# bootstrap --status       Check progress without starting setup\n"+
+            "  aa# bootstrap --install-only Install AA# and open MAA\n"+
+            "  aa# bootstrap --queue        Hand setup to AA# and return early",
+        "call"=>CommandRows(topic)+"\n  aa# call maa_status '{\"view\":\"recent\"}'\n"+
+            "Use - in place of JSON to read arguments from standard input.",
+        "install"=>"  aa# install              Install for this user\n"+
+            "  aa# install --terminal   Also add the command to the user PATH\n"+
+            "  aa# install --upgrade    Upgrade an existing installation",
+        "uninstall"=>"  aa# uninstall    Open the uninstaller for this user",
+        "open" or "desktop"=>"  aa# open    Open MAA with AA# and skip automatic tasks on this launch",
+        "version"=>"  aa# --version    Show the version of this executable",
+        _=>null
+    };
 
     // Convenience forms only apply to previews. Never infer an execution
     // request, a login list, or consent from a human-readable command.

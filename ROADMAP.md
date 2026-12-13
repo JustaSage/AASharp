@@ -310,6 +310,14 @@
 - **复用**　模板和测试按 CC0 提供。可复用带阶段标记的错误处理、只在确认启动后写入和一次性回执检查。安装路径、命令与 MCP 字段属于 AA#。
 - **下一步**　用豆包的真实安装过程核对不同宿主展示的提示，继续区分本机检查、助手实际连接与游戏验收。
 
+### 第 39 轮 · 在终端直接查到能用的命令
+
+- **问题**　在发布格式的单文件程序中，`aa# help status`、`aa# --text help` 和 `aa# --version --json` 都返回错误。原有状态帮助只显示参数名 `view`，无法据此找到近 24 小时的入口。
+- **改进**　[总览与分项帮助](maa-arknights-assistant/cli/Human.cs)共用命令说明。`aa# help status` 直接列出四种用法。`aa# help plan` 展示指定配置顺序和只预览剩余配置的方法。脚本可用 `aa# --version --json` 查询本程序版本。
+- **验证**　[单文件测试](tests/windows/check_cli_bundle.py)在空目录核对帮助、选项和版本格式。[MCP 测试](tests/windows/check_cli_mcp.py)比对六个命令的工具定义。帮助查询不执行任务。
+- **复用**　命令清单、文字排版和参数测试均可按 CC0 复用，双授权文件保留原有选项，见 [Human.cs](maa-arknights-assistant/cli/Human.cs) 与 [Program.cs](maa-arknights-assistant/cli/Program.cs)。命令按英文展示，安装器语言和桌面设置不受影响。
+- **下一步**　继续根据真实安装和双账号使用反馈核对提示能否指导下一步操作。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

@@ -32,6 +32,27 @@ def check(executable):
         help_text = run("--help").decode("utf-8")
         assert "aa# status" in help_text and "aa# stop" in help_text and "状态" not in help_text
         assert "aa# mcp --check" in help_text and b"aa# mcp --config" in run("mcp","--help")
+        assert run("--text","help").decode("utf-8")==help_text and "aa# help status" in help_text
+        assert json.loads(run("--version","--json"))=={"ok":True,"version":info["version"]}
+        assert json.loads(run("--json","version"))["version"]==info["version"]
+        assert json.loads(run("--json","--help"))["actions"]==json.loads(run("catalog","--json"))["actions"]
+        text=run("help","status")
+        assert text==run("status","--help")==run("--text","status","-h")
+        assert all(b"aa# status "+opt in text for opt in (b"--brief",b"--recent",b"--today"))
+        assert b"aa# schedule --recent" in text and b"Options: view" not in text
+        assert b"aa# status --recent" in run("help","schedule")
+        plan=run("--help","plan")
+        assert b"--remaining" in plan and b'--profiles "Main" "Alt" --protect' in plan
+        assert b"aa# stop --run ID" in run("stop","-h")
+        assert b"aa# bootstrap --status" in run("help","bootstrap")
+        assert b"aa# mcp --config" in run("help","mcp")
+        schema=json.loads(run("status","--help","--json"))
+        assert schema==json.loads(run("--json","help","status")) and schema["name"]=="maa_status"
+        assert schema["inputSchema"]["properties"]["view"]["enum"]==["brief","today","recent"]
+        assert not json.loads(run("help","unknown","--json",code=1))["ok"]
+        assert not json.loads(run("--json",code=1))["ok"]
+        assert list(work.iterdir())==[exe] and not (home/"mailbox").exists()
+        print("Offline help, topic aliases, version formats and MCP tool definitions matched.")
         assert not json.loads(run("mcp","--check","other.exe","--json",code=1))["ok"]
         assert not run("catalog").lstrip().startswith(b"{")
         assert b"aa# help" in run("bogus", code=1)

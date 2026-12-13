@@ -34,6 +34,8 @@ class Client:
         bundle = json.loads(subprocess.check_output([str(exe), "--bundle-info"], cwd=root, env=env, timeout=20))
         assert bundle.get("fixture"), "Publish with -p:AASharpFixture=true for mock mailboxes"
         config = json.loads(subprocess.check_output([str(exe), "mcp", "--config"], cwd=root, env=env, timeout=20))
+        for options in (["--json","mcp","--config"],["mcp","--config","--json"]):
+            assert json.loads(subprocess.check_output([str(exe), *options],cwd=root,env=env,timeout=20))==config
         entry = config["mcpServers"]["maa-gui"]
         assert Path(entry["command"]) == exe and entry["args"] == ["mcp"]
         self.proc = subprocess.Popen([str(exe), "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -203,6 +205,9 @@ def check(exe, root):
         assert not once("call", "maa_confirm_agreement", '{"accept":"true"}')["ok"]
         assert not once("call", "maa_unknown")["ok"]
         assert once("start", "--help", "--json") == tools["maa_start"]
+        for topic in ("start","status","plan","stop","setup","schedule"):
+            assert once("help",topic,"--json")==tools["maa_"+topic]
+        assert not (root/"workflow.json").exists() and not list(root.glob("request-*.json"))
         c.call(3, "docs", query="应用保活")
         answer = c.receive(3)["result"]
         assert not answer["isError"] and "触控增强" in answer["structuredContent"]["hits"][0]["section"]

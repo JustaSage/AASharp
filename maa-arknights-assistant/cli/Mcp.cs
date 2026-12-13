@@ -45,11 +45,19 @@ internal static partial class Cli
             var tool=FindTool("maa_"+command.Replace('-','_'));
             if (tool==null) return machine ? Json(Catalog()) : HumanHelp;
             if (machine) return Json(tool);
-            var parameters=tool["inputSchema"]?["properties"]?.AsObject().Select(x=>x.Key) ?? [];
-            string usage=parameters.Any() ? $"aa# {command} [JSON or -]\nOptions: {string.Join(", ",parameters)}" : $"aa# {command}";
-            if (command is "start" or "plan") usage+="\nAll saved accounts: aa# "+command+" '{\"scope\":\"all\"}'";
-            if (command=="plan") usage="aa# plan [--protect]\naa# plan --all [--protect]\naa# plan --profiles [\"Main\" \"Alt\"] [--protect]\naa# plan [JSON or -]\n"+
-                "Review all profiles or name them in order. No account scan or tasks are started.";
+            string usage=CommandRows(command);
+            if (usage=="")
+            {
+                var parameters=tool["inputSchema"]?["properties"]?.AsObject().Select(x=>x.Key) ?? [];
+                usage=parameters.Any() ? $"aa# {command} [JSON or -]\nOptions: {string.Join(", ",parameters)}" : $"aa# {command}";
+            }
+            if (command=="plan") usage+="\n\n  aa# plan --profiles \"Main\" \"Alt\" --protect\n"+
+                "Preview these profiles in order. This does not scan accounts or run tasks.\n"+
+                "Combine --protect with --all or --profiles. Use --remaining on its own.";
+            if (command=="status") usage+="\n\nUse aa# schedule --recent for timer failures and skips.";
+            if (command=="schedule") usage+="\n\nUse aa# status --recent to include completed AA# queues.";
+            if (command=="stop") usage+="\n\nUse --run ID to avoid stopping a different queue.";
+            if (command=="start") usage+="\n\nReview aa# plan before starting. For custom requests use aa# start [JSON or -].";
             return usage+"\nUse --json for the full tool schema.";
         }
         readonly Queue<long> calls = new();
