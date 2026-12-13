@@ -551,6 +551,23 @@ var longDay=new DateTimeOffset(2026,11,1,23,59,0,TimeSpan.FromHours(-5));
 var firstMinute=longDay.AddHours(-24).AddMinutes(-59);
 Check(ReceiptBook.Today(new[]{morning with {When=firstMinute}},longDay,seasonal,2).Entries.Count==1);
 Check(ReceiptBook.Recent(new[]{morning with {When=firstMinute}},longDay,TimeSpan.FromDays(1),2).Entries.Count==0);
+
+// A service resets once per day on its own clock. The device can cross
+// midnight or repeat an hour without changing the service date.
+var serviceOffset=TimeSpan.FromMinutes(345);
+var resetTime=new TimeOnly(4,15,10).Add(TimeSpan.FromTicks(1));
+var resetAt=new DateTimeOffset(2028,3,1,4,15,10,serviceOffset).AddTicks(1);
+var beforeReset=ServiceDay.At(resetAt.AddTicks(-1).ToUniversalTime(),serviceOffset,resetTime);
+var afterReset=ServiceDay.At(resetAt.ToOffset(TimeSpan.FromHours(-7)),serviceOffset,resetTime);
+Check(beforeReset.Date==new DateOnly(2028,2,29) && beforeReset.Next.EqualsExact(resetAt));
+Check(afterReset.Date==new DateOnly(2028,3,1) && afterReset.Start.EqualsExact(resetAt));
+Check(!beforeReset.Contains(resetAt) && beforeReset.Contains(resetAt.AddTicks(-1)) &&
+    afterReset.Contains(resetAt.ToUniversalTime()) && !afterReset.Contains(afterReset.Next));
+Check(afterReset.Next-afterReset.Start==TimeSpan.FromDays(1));
+var repeatedHour=ServiceDay.At(earlier,TimeSpan.FromHours(-7),new TimeOnly(4,0));
+Check(repeatedHour.Contains(later) && repeatedHour.Contains(earlier));
+var yearEnd=ServiceDay.At(new DateTimeOffset(2027,1,1,0,0,0,TimeSpan.Zero),TimeSpan.Zero,new TimeOnly(4,0));
+Check(yearEnd.Date==new DateOnly(2026,12,31) && yearEnd.Next.Year==2027);
 // The scheduler and manual runs can both issue record 7. One bad snapshot
 // must neither double count the good source nor pick a winner for record 8.
 (string Source,int Number,string Result)[] observations=[

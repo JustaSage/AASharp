@@ -17,6 +17,7 @@
     <Compile Include="../../maa-arknights-assistant/cli/RunProgress.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/RunTimeline.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/ReceiptBook.cs" />
+    <Compile Include="../../maa-arknights-assistant/cli/ServiceDay.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/SelectionOrder.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/LatestSnapshot.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/VerifiedTransfer.cs" />

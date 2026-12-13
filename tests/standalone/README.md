@@ -19,6 +19,7 @@ AA# preview.10 起可直接运行 `aa# examples --export` 获得本示例，也�
 - `maa-arknights-assistant/cli/DailyTimeline.cs` 推演本地时间的每日计划。输入时段、优先顺序、配置名、当前时刻和提前分钟数，返回下一次发生时刻、预计的活动配置和抢占关系。还可传入定时器上次检查的本地分钟 `lastVisited` 和 `TimeZoneInfo` 时区，用 `StartClock`、`PrepareClock` 区分已检查、回拨、缺失或重复的分钟。只对按本地分钟递增检查的调度器传入 `lastVisited`。带 `out` 参数的重载还会返回最早生效的切换或开始动作，供手动任务开始前提醒。示例包含自定义夏令时规则，无需修改系统时间。
 - `maa-arknights-assistant/cli/RunProgress.cs` 核对任意顺序批处理。输入每项预期操作、完成序号、已确认回执及最后提交状态，`Assess` 返回逐项状态和可核对的中断位置。序号从 1 起，缺少证据或顺序矛盾时返回 `null`。`AtBoundary` 只说明完成进度，不代表授权。`Observe` 用当前忙碌状态与运行回执区分外部操作、执行中、步骤之间和无法核对的情况。传入运行回执前应先核对目标。
 - `maa-arknights-assistant/cli/RunTimeline.cs` 将提交、更新和回执时间投影到指定时区。`RunTimeline.Project(first, last, checkpoints, now, zone)` 接收 `DateTimeOffset`，按实际先后校验，再返回本地时间和相对今天的天数。空缺的时间保留为空，顺序矛盾时返回 `null`。`RunTimeline.CompareActivity` 可判断另一段活动与指定时刻的先后或交叠关系。即使本地时间回拨，也按实际时间比较。示例覆盖跨年、夏令时和没有结束时间的记录。
+- `maa-arknights-assistant/cli/ServiceDay.cs` 计算固定 UTC 偏移下的一天。例如 `var day = ServiceDay.At(now, TimeSpan.FromHours(8), new TimeOnly(4, 0));`。`day.Date` 是上次刷新所在的服务日期。`day.Contains(at)` 包含 `Start`，不包含 `Next`，可用于预约或历史筛选。查询回执时再排除 `at > now`。服务端本身实行夏令时时请改用具名时区规则。测试见 `beforeReset`。
 - `maa-arknights-assistant/cli/ReceiptBook.cs` 按批次和序号合并已确认的回执。给 `Entry<T>` 传入批次标识、从 1 开始的序号、确认时刻和可按值比较的明细。`Today` 按指定时区的日历日选取，`Recent` 按实际时长保留。完全重复的记录只算一次，同一位置有冲突时双方均不计入。`Rejected` 标记异常，`TruncatedAt` 给出受容量限制而省略的最新时刻。调用方先限制输入规模，并自行核对来源和成功条件。
   `ReceiptBook.ConsistentBy` 也能单独使用。给它一批记录、分组键和相等条件。例如手动任务与定时任务都能产生编号 7，按 `(来源, 编号)` 分组可分别保留。相同编号出现矛盾结果时整组不计入，并用 `out bool rejected` 提醒调用方。见 `Program.cs` 中的 `observations`。
 - `maa-arknights-assistant/bridge/windows/RemainingReview.cs` 用基础类库检查剩余配置清单。按 `Program.cs` 中的 JSON 示例构造预览，`FromPlan` 保存一份副本，`Take` 最多取出一次。它不调用任何任务接口。调用方仍需在提交时复核真实目标。
@@ -33,6 +34,6 @@ AA# preview.10 起可直接运行 `aa# examples --export` 获得本示例，也�
 
 `ReceiptBook.Compare` 可把计划同已核对的回执比较。先由调用方筛选同一对象和来源，再传入计划顺序、每份回执的时间和操作列表。返回交集、匹配的回执数、最近一次匹配的时刻和缺少明细的数量。重复操作在同一份回执内只算一次。传 `null` 表示明细不明，空列表表示明细已知且为空。示例见 `Program.cs` 的 `receiptMatch`。
 
-全部示例可按 CC0-1.0 复用。`ReviewWindow.cs`、`RemainingReview.cs`、`RunProgress.cs`、`RunTimeline.cs`、`ReceiptBook.cs`、`SelectionOrder.cs`、`LatestSnapshot.cs`、`VerifiedTransfer.cs`、`McpProgress.cs`、`DailyTimeline.cs`、`QueueReview.cs`、`JsonLineRpc.cs`、`SourceZip.cs`、示例项目和测试采用 CC0-1.0。其他三个源文件还可选择 AGPL-3.0-only。压缩包中的 AGPL 全文供选择该许可的使用者查阅。完整 AA# 安装包有独立的发行许可。
+全部示例可按 CC0-1.0 复用。`ReviewWindow.cs`、`RemainingReview.cs`、`RunProgress.cs`、`RunTimeline.cs`、`ReceiptBook.cs`、`ServiceDay.cs`、`SelectionOrder.cs`、`LatestSnapshot.cs`、`VerifiedTransfer.cs`、`McpProgress.cs`、`DailyTimeline.cs`、`QueueReview.cs`、`JsonLineRpc.cs`、`SourceZip.cs`、示例项目和测试采用 CC0-1.0。其他三个源文件还可选择 AGPL-3.0-only。压缩包中的 AGPL 全文供选择该许可的使用者查阅。完整 AA# 安装包有独立的发行许可。
 
 在完整源码仓库中可用 Python 3.11 以上运行 `python tools/check_licenses.py --export-sample AA-reuse.zip`，目标文件须尚不存在。

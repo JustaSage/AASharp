@@ -48,7 +48,7 @@ internal static partial class Cli
         var active=Timer(12,now) with {End=null,Result="running",Tasks=[]};
         Saved(edge,Timer(10,floor.AddMilliseconds(-1)),same,active,same);
         var bytes=File.ReadAllBytes(TimerFile);
-        Obj Snapshot(DateTimeOffset at)=>ReceiptView(second,at,TimeZoneInfo.Utc,true);
+        Obj Snapshot(DateTimeOffset at)=>ReceiptView(second,at,TimeZoneInfo.Utc,ReceiptPeriod.Recent);
         var rolling=Snapshot(now);
         var listed=rolling["items"]!.AsArray();
         Check(Int(rolling,"confirmed")==4 && Int(rolling,"aa_confirmed")==2 &&
@@ -60,7 +60,7 @@ internal static partial class Cli
             listed[1]!["completed_tasks"]!.AsArray().Count==1 && listed[1]!["index"]==null &&
             Int(listed[2],"confirmed_day_offset")==-1,"equal IDs and times must not collapse independent queues");
         Check(Int(Snapshot(now.AddMilliseconds(1)),"confirmed")==3 &&
-            Int(ReceiptView(second,now,TimeZoneInfo.Utc,false),"confirmed")==1,"exact rolling expiry, stable calendar view");
+            Int(ReceiptView(second,now,TimeZoneInfo.Utc,ReceiptPeriod.Today),"confirmed")==1,"exact rolling expiry, stable calendar view");
         Check(!Json(rolling).Contains("PRIVATE") && !Json(rolling).Contains(same.ProfileKey) &&
             !Json(rolling).Contains(same.Id) && bytes.SequenceEqual(File.ReadAllBytes(TimerFile)) &&
             ReceiptText(rolling,true).Contains("MAA 定时") && ReceiptText(rolling,false).Contains("Past 24 hours"),
@@ -76,6 +76,52 @@ internal static partial class Cli
         Check(Int(Snapshot(now),"confirmed")==2 && Flag(Snapshot(now),"limited"),"corrupt timer storage preserves AA# history");
         File.Delete(TimerFile);
         Console.WriteLine("Rolling history: both sources, exact expiry, equal IDs, duplicate and conflicting snapshots OK");
+
+        // Same instant, three distinct reference clocks. No machine-local
+        // midnight or daylight-saving adjustment may shift a service reset.
+        var east=TimeSpan.FromHours(8);
+        var opening=new DateTimeOffset(2027,1,1,4,0,0,east);
+        foreach (var (client,hours) in new[] {("Official",8),("Bilibili",8),("txwy",8),
+            ("YoStarEN",-7),("YoStarJP",9),("YoStarKR",9)})
+        {
+            var reset=opening.AddHours(8-hours);
+            var clock=GameClock.For(client,reset)!;
+            var old=GameClock.For(client,reset.AddMilliseconds(-1))!;
+            Check(clock.Day.Start==reset && clock.Day.Start.Hour==4 && clock.Day.Start.Offset==TimeSpan.FromHours(hours) &&
+                old.Day.Next==reset && old.Day.Date==new DateOnly(2026,12,31),client+" reset");
+        }
+        Check(GameClock.For("unsupported",opening)==null && GameClock.For("",opening)==null,"no guessed server");
+        var localZone=TimeZoneInfo.CreateCustomTimeZone("Local",east,"Local","Local");
+        Obj Game(Obj data,DateTimeOffset at,string client="Official",TimeZoneInfo? zone=null)=>
+            ReceiptView(data,at,zone??localZone,ReceiptPeriod.GameDay,GameClock.For(client,at));
+        var evening=Batch(190,opening.AddHours(-4).AddMinutes(-2));
+        var last=Batch(191,opening.AddMilliseconds(-1));
+        CarryReceipts(evening,last,opening);
+        var early=Game(last,opening.AddMilliseconds(-1));
+        Check(Int(early,"aa_confirmed")==2 && Str(early,"game_date")=="2026-12-31" &&
+            Int(early["items"]![1],"confirmed_day_offset")==-1,"keep pre-midnight queue on same service day");
+        var fresh=Batch(192,opening);
+        CarryReceipts(last,fresh,opening);
+        var newTimer=Timer(15,opening);
+        Saved(Timer(14,opening.AddMilliseconds(-1)),newTimer,
+            Timer(16,opening.AddMilliseconds(-1)) with {Result="failed",Tasks=[]},
+            Timer(17,opening) with {Result="stopped",Tasks=[]});
+        bytes=File.ReadAllBytes(TimerFile);
+        var atReset=Game(fresh,opening);
+        Check(Int(atReset,"confirmed")==2 && Int(atReset,"aa_confirmed")==1 && Int(atReset,"timer_confirmed")==1 &&
+            Int(atReset,"other_timer_runs")==1 && !Flag(atReset,"limited") &&
+            Str(atReset,"since")==Str(atReset,"as_of") && Str(atReset,"game_date")=="2027-01-01" &&
+            Str(atReset,"next_reset_at")=="2027-01-02T04:00:00.000+08:00","include exact reset with zero elapsed time");
+        Check(Int(Game(fresh,opening,"YoStarJP"),"confirmed")==4 &&
+            Int(Game(fresh,opening,"YoStarEN"),"confirmed")==5,"different clocks filter same receipts");
+        var remote=Game(fresh,opening,"Official",TimeZoneInfo.Utc);
+        Check(Str(remote,"since")=="2026-12-31T20:00:00.000+00:00" && Str(remote,"server_offset")=="+08:00" &&
+            Str(remote,"game_date")=="2027-01-01" && Int(remote,"confirmed")==2 &&
+            !Json(remote).Contains("PRIVATE") && !Json(remote).Contains(newTimer.ProfileKey) &&
+            ReceiptText(remote,true).Contains("下次刷新") && ReceiptText(remote,false).Contains("Game day") &&
+            bytes.SequenceEqual(File.ReadAllBytes(TimerFile)),"display local dates and protect private data");
+        File.Delete(TimerFile);
+        Console.WriteLine("Game day: all six reference clocks, cross-year midnight, exact 04:00 and independent receipts OK");
         var previous=second;
         for (int i=3;i<134;i++)
         {
@@ -152,6 +198,8 @@ internal static partial class Cli
         foreach (string view in new[]{"today","recent"})
             Check(Flag(Invoke("status",new Obj { ["view"]=view }),"ok") && File.ReadAllBytes(Job).SequenceEqual(before),
                 "a historical query must not reconcile or mark an unattended worker");
+        Check(Flag(Invoke("status",new Obj { ["view"]="game_day",["client"]="Official" }),"ok") &&
+            File.ReadAllBytes(Job).SequenceEqual(before),"game day cannot change a detached worker");
         File.Delete(Job);
         Console.WriteLine("AA# receipts: local dates, 128-item limit, expiry, integrity, missing evidence and read-only query OK");
     }

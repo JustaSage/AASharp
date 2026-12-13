@@ -500,6 +500,9 @@ class PlanBox(Mailbox):
         try:
             detached=self.call("status",{"view":"today"})
             assert detached["ok"] and not any(i.get("profile")==PROFILES[0] for i in detached["items"])
+            assert self.call("status",{"view":"game_day"},success=False)["code"]=="GAME_CLOCK_REQUIRED"
+            offline=self.call("status",{"view":"game_day","client":"Official"})
+            assert offline["ok"] and offline["client_source"]=="explicit" and "private unrelated host" not in json.dumps(offline)
             assert "private unrelated host" not in json.dumps(detached)
             bad=json.loads(saved)
             bad["prior_receipts"]={"entries":[{"name":"PRIVATE"}]}
@@ -571,6 +574,17 @@ class PlanBox(Mailbox):
                 "allow","request","workflow_id",stopped["id"]))
             text=self.command("status","--recent")
             assert "Past 24 hours" in text and "MAA timer · " in text and "AA# · " in text
+            self.reads.clear()
+            game=json.loads(self.command("--json","status","--game-day"))
+            assert game["reference_client"]=="Official" and game["client_source"]=="active_profile"
+            assert game["server_offset"]=="+08:00" and game["view"]=="game_day"
+            since,as_of,reset=(datetime.fromisoformat(game[k]) for k in ("since","as_of","next_reset_at"))
+            assert since<=as_of<reset and reset-since==timedelta(days=1)
+            assert game["items"]==[r for r in recent["items"] if datetime.fromisoformat(r["confirmed_at"])>=since]
+            assert game["limited"] and timer.read_bytes()==before
+            text=self.command("status","--game-day","YoStarKR")
+            assert "Game day" in text and "YoStarKR" in text and "UTC+09:00" in text
+            assert "other servers" in text
             result=self.preview(ROTATE)
             first,second=result["review"]["items"]
             assert result["runs"]==base["runs"] and result["missing_allow"]==base["missing_allow"]==["stone"]

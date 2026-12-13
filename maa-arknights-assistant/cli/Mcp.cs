@@ -54,7 +54,9 @@ internal static partial class Cli
             if (command=="plan") usage+="\n\n  aa# plan --profiles \"Main\" \"Alt\" --protect\n"+
                 "Preview these profiles in order. This does not scan accounts or run tasks.\n"+
                 "Combine --protect with --all or --profiles. Use --remaining on its own.";
-            if (command=="status") usage+="\n\nUse aa# schedule --recent for timer failures and skips.";
+            if (command=="status") usage+="\n\nGame day uses the active profile's 04:00 server reset. To choose a clock offline, use"+
+                "\naa# status --game-day Official (or Bilibili, txwy, YoStarEN, YoStarJP, YoStarKR)."+
+                "\nUse aa# schedule --recent for timer failures and skips.";
             if (command=="schedule") usage+="\n\nUse aa# status --recent to include completed AA# queues.";
             if (command=="stop") usage+="\n\nUse --run ID to avoid stopping a different queue.";
             if (command=="start") usage+="\n\nReview aa# plan before starting. For custom requests use aa# start [JSON or -].";

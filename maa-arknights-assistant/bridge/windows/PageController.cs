@@ -494,7 +494,8 @@ internal static partial class Cli
             SetElement("TodayRefresh","IsEnabled",false);
             var data=request.Input;
             string? result;
-            try { result=await Task.Run(()=>ReceiptText(ReceiptView(data.Job,data.Now,data.Zone,data.Recent),true)); }
+            try { result=await Task.Run(()=>ReceiptText(ReceiptView(data.Job,data.Now,data.Zone,
+                data.Recent ? ReceiptPeriod.Recent : ReceiptPeriod.Today),true)); }
             catch (Exception) { result=null; }
             if (TodayReads.Finish(request,out var next))
             {

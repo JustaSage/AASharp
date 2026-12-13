@@ -80,6 +80,8 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 
 **今天跑过哪些任务？** 展开「AA# → 当前任务 → [今日回执](maa-arknights-assistant/references/tasks.md#今天跑过哪些任务)」，或用 `aa# status --today`。上午跑完「早班」，晚上接着跑「晚班」，两轮都能看到。面板打开时会随完成进度和本地日期自动刷新。
 
+**游戏刷新后跑过什么？** 用 [`aa# status --game-day`](maa-arknights-assistant/references/tasks.md#游戏刷新后完成了什么) 合看 AA# 和 MAA 定时。凌晨 00:10 仍能查到前一晚的队列，服务器时间 04:00 起算新一天。离线可指定参考服，例如 `aa# status --game-day Official`。只按完成时间筛选，可能包含其他服。
+
 **昨晚到现在呢？** 在回执里点「[合看近 24 小时](maa-arknights-assistant/references/tasks.md#合看近-24-小时)」，或用 `aa# status --recent`。昨晚 AA# 领奖、凌晨 MAA 定时作战，会按各自的完成时间列出。配置名和账号序号只用于核对。要看定时是否跳过或中断，另查 `aa# schedule --recent`。
 
 看到「结果待核对」时，先按[中断提示](maa-arknights-assistant/references/tasks.md#中断后该核对哪一步)检查。切号未确认时，先看游戏里登录的是谁。切号已确认但作战结果未知时，再看 MAA 日志和实际消耗。
@@ -124,7 +126,7 @@ AA 取自 MaaArknightsAssistant，`#` 的灵感来自 LeagueSharp（L#）。AA# 
 
 ## 许可与复用
 
-**开发版 preview.10** 内置 16 个独立 C# 模块，包括[MCP 进度通知](maa-arknights-assistant/cli/McpProgress.cs)、[大文件断点续传与整包校验](maa-arknights-assistant/cli/VerifiedTransfer.cs)、[只显示最新查询结果](maa-arknights-assistant/cli/LatestSnapshot.cs)、[按勾选顺序编号](maa-arknights-assistant/cli/SelectionOrder.cs)、[按本地日期合并回执](maa-arknights-assistant/cli/ReceiptBook.cs)、跨日时间核对、定时冲突推演、资源检查、中断接续、JSON-RPC 通信与源码打包。用 `aa# examples` 看清单，用 `aa# examples --export` 将源码、测试和许可保存到当前目录。也可以指定新文件名。
+**开发版 preview.10** 内置 17 个独立 C# 模块，包括[固定时区的每日刷新](maa-arknights-assistant/cli/ServiceDay.cs)、[MCP 进度通知](maa-arknights-assistant/cli/McpProgress.cs)、[大文件断点续传与整包校验](maa-arknights-assistant/cli/VerifiedTransfer.cs)、[只显示最新查询结果](maa-arknights-assistant/cli/LatestSnapshot.cs)、[按勾选顺序编号](maa-arknights-assistant/cli/SelectionOrder.cs)、[按本地日期合并回执](maa-arknights-assistant/cli/ReceiptBook.cs)、跨日时间核对、定时冲突推演、资源检查、中断接续、JSON-RPC 通信与源码打包。用 `aa# examples` 看清单，用 `aa# examples --export` 将源码、测试和许可保存到当前目录。也可以指定新文件名。
 
 已有示例包时，可以和本机 AA# 内嵌的示例逐字节比对。核对无需 SDK，不解压也不执行文件。不同版本或重新打包的 ZIP 可能不同。此操作只核对内容，不能证明下载来源。
 

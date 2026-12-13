@@ -82,6 +82,8 @@ path = [
   "maa-arknights-assistant/cli/Program.cs",
   "maa-arknights-assistant/cli/QueueReview.cs",
   "maa-arknights-assistant/cli/ReceiptBook.cs",
+  "maa-arknights-assistant/cli/ServiceDay.cs",
+  "maa-arknights-assistant/cli/GameClock.cs",
   "maa-arknights-assistant/cli/RemainingProfiles.cs",
   "maa-arknights-assistant/cli/ProvisionGame.cs",
   "maa-arknights-assistant/cli/ProvisionLocations.cs",

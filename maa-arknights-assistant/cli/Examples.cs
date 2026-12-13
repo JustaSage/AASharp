@@ -14,6 +14,7 @@ internal static partial class Cli
         ("cli/RunProgress.cs","Check which batch operations finished"),
         ("cli/RunTimeline.cs","Date ordered receipts across midnight and clock changes"),
         ("cli/ReceiptBook.cs","Merge batches and count confirmed receipts by local day"),
+        ("cli/ServiceDay.cs","Find the last and next daily reset at a fixed UTC offset"),
         ("cli/SelectionOrder.cs","Build an ordered selection from numbered checkboxes"),
         ("cli/LatestSnapshot.cs","Refresh a view without publishing stale results"),
         ("cli/VerifiedTransfer.cs","Resume HTTPS downloads and verify the entire file"),

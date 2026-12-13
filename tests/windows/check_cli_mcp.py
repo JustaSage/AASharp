@@ -131,7 +131,10 @@ def check(exe, root):
                 assert "Award" in tools[name]["inputSchema"]["properties"]["task"]["description"]
             elif name == "maa_status":
                 native = contract(tools[name])
-                assert native["inputSchema"]["properties"].pop("view") == {"type":"string","enum":["brief","today","recent"]}
+                assert native["inputSchema"]["properties"].pop("view") == {"type":"string","enum":["brief","today","recent","game_day"]}
+                assert native["inputSchema"]["properties"].pop("client") == {"type":"string","enum":[
+                    "Official","Bilibili","txwy","YoStarEN","YoStarJP","YoStarKR"]}
+                assert "view=game_day" in tools[name]["description"]
                 assert native == contract(spec) and "view=brief" in tools[name]["description"]
                 assert "view=today" in tools[name]["description"] and "view=recent" in tools[name]["description"]
                 assert all(word in tools[name]["description"] for word in ("review_step","check_account","check_queue"))
@@ -195,6 +198,13 @@ def check(exe, root):
         assert recent["ok"] and recent["view"] == "recent" and not recent["items"]
         assert recent["confirmed"] == recent["aa_confirmed"] == recent["timer_confirmed"] == 0
         assert not any(k in recent for k in ("activity","workflow","setup","gui"))
+        missing = once("call","maa_status",'{"view":"game_day"}')
+        assert not missing["ok"] and missing["code"]=="GAME_CLOCK_REQUIRED"
+        game = once("call","maa_status",'{"view":"game_day","client":"YoStarEN"}')
+        assert game["ok"] and game["view"]=="game_day" and game["reference_client"]=="YoStarEN"
+        assert game["client_source"]=="explicit" and game["server_offset"]=="-07:00"
+        assert game["items"]==[] and game["confirmed"]==0 and game["since"]<=game["as_of"]
+        assert not any(k in game for k in ("activity","workflow","setup","gui"))
         assert not (root/"timer-history-v1.json").exists()
         assert not (root/"workflow.json").exists()
         assert compact["activity"]["state"] == "unavailable" and "gui" not in compact
@@ -222,6 +232,9 @@ def check(exe, root):
                            ("status", {"view":"future"}), ("status", {"view":1}),
                            ("status", {"view":"recent","allow":["stone"]}),
                            ("status", {"view":"brief","allow":["stone"]}),
+                           ("status", {"view":"game_day","client":"wrong"}),
+                           ("status", {"view":"recent","client":"Official"}),
+                           ("status", {"client":"Official"}),
                            ("confirm_agreement", {}), ("confirm_agreement", {"accept":"yes"}),
                            ("setup", {"offline_maa":"blocked"}), ("setup", {"host":"blocked"}),
                            ("connect", {"provider":"blocked"}), ("self_update", {"apply":True}),

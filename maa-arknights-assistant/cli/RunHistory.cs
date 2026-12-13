@@ -95,12 +95,12 @@ internal static partial class Cli
             ["checksum"]=DiagnosticHash(JsonSerializer.Serialize(data)) };
     }
 
-    static ReceiptReport ReadReceiptWindow(Obj job,DateTimeOffset now,TimeZoneInfo zone,bool recent=false)
+    static ReceiptReport ReadReceiptWindow(Obj job,DateTimeOffset now,TimeZoneInfo zone,TimeSpan? age=null)
     {
         var source=ReceiptSnapshot(job,now,out bool check);
-        var window=recent ? ReceiptBook.Recent(source.Entries,now,TimeSpan.FromHours(24),ReceiptLimit) :
+        var window=age is {} period ? ReceiptBook.Recent(source.Entries,now,period,ReceiptLimit) :
             ReceiptBook.Today(source.Entries,now,zone,ReceiptLimit);
-        bool gap=source.Gap is {} at && (recent ? now-at<=TimeSpan.FromHours(24) : RunTimeline.At(at,now,zone).DayOffset==0);
+        bool gap=source.Gap is {} at && (age.HasValue ? now-at<=age.Value : RunTimeline.At(at,now,zone).DayOffset==0);
         return new(window.Entries,window.Limited || gap,check);
     }
 
@@ -130,17 +130,24 @@ internal static partial class Cli
         return names;
     }
 
-    static Obj ReceiptStatus(bool recent)=>ReceiptView(Current(),DateTimeOffset.UtcNow,TimeZoneInfo.Local,recent);
+    enum ReceiptPeriod { Today, Recent, GameDay }
 
-    static Obj ReceiptView(Obj job,DateTimeOffset now,TimeZoneInfo zone,bool recent)
+    static Obj ReceiptView(Obj job,DateTimeOffset now,TimeZoneInfo zone,ReceiptPeriod period,GameClock? clock=null)
     {
         // Both stored sources and the wire timestamps have millisecond precision.
-        // Use exactly the same inclusive cutoff for them at the 24-hour boundary.
-        if (recent) now=DateTimeOffset.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds());
+        // Compare the inclusive cutoff in absolute time, even on a DST change.
+        bool combined=period!=ReceiptPeriod.Today;
+        if (combined) now=DateTimeOffset.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds());
+        DateTimeOffset? since=period switch {
+            ReceiptPeriod.Today=>null, ReceiptPeriod.Recent=>now.AddHours(-24),
+            ReceiptPeriod.GameDay when clock!=null && clock.Day.Contains(now)=>clock.Day.Start,
+            _=>throw new ArgumentException("回执时间范围已改变，请重新查询")
+        };
         var local=TimeZoneInfo.ConvertTime(now,zone);
-        var window=ReadReceiptWindow(job,now,zone,recent);
+        var window=ReadReceiptWindow(job,now,zone,now-since);
         bool timerLimited=false;
-        TimerRun[] observed=recent ? ReviewTimerWindow(now,out timerLimited) : [];
+        TimerRun[] observed=since is {} start ? ReviewTimerWindow(now,out timerLimited)
+            .Where(t=>(t.End??t.Start)>=start.ToUnixTimeMilliseconds()).ToArray() : [];
         var timers=observed.Where(t=>t.Result=="completed" && t.End!=null).ToArray();
         var names=ReceiptNames(job,window,timers);
         var rows=new List<(DateTimeOffset At,Obj Row)>();
@@ -152,7 +159,7 @@ internal static partial class Cli
             SetMoment(row,"confirmed",RunTimeline.At(entry.When,now,zone));
             if (names.TryGetValue(entry.Detail.ProfileKey,out string? name)) row["profile"]=name;
             if (entry.Detail.Kinds!="") row["completed_tasks"]=AccountStrings(entry.Detail.Kinds.Split(','));
-            if (recent) row["source"]="aa_workflow";
+            if (combined) row["source"]="aa_workflow";
             rows.Add((entry.When,row));
         }
         // Keep independent receipts even when the same profile, tasks and
@@ -167,13 +174,15 @@ internal static partial class Cli
             rows.Add((end,row));
         }
         var items=new Arr(rows.OrderByDescending(r=>r.At).Select(r=>(JsonNode?)r.Row).ToArray());
-        var result=new Obj { ["ok"]=true,["view"]=recent?"recent":"today",
+        var result=new Obj { ["ok"]=true,["view"]=period==ReceiptPeriod.GameDay?"game_day":combined?"recent":"today",
             ["as_of"]=local.ToString(LocalInstant,CultureInfo.InvariantCulture),
             ["runs"]=batches.Count,["confirmed"]=items.Count,["limited"]=window.Limited || timerLimited,
             ["check_latest"]=window.Check,["items"]=items };
-        if (recent)
+        if (since is {} from)
         {
-            result["since"]=TimeZoneInfo.ConvertTime(now.AddHours(-24),zone).ToString(LocalInstant,CultureInfo.InvariantCulture);
+            if (period==ReceiptPeriod.GameDay)
+                foreach (var field in clock!.Describe(zone)) result[field.Key]=field.Value!.DeepClone();
+            else result["since"]=TimeZoneInfo.ConvertTime(from,zone).ToString(LocalInstant,CultureInfo.InvariantCulture);
             result["aa_confirmed"]=window.Rows.Count;
             result["timer_confirmed"]=timers.Length;
             result["other_timer_runs"]=observed.Length-timers.Length;
@@ -189,20 +198,29 @@ internal static partial class Cli
     static string ReceiptText(Obj report,bool zh)
     {
         var lines=new List<string>();
-        bool recent=Str(report,"view")=="recent";
+        bool game=Str(report,"view")=="game_day",combined=game || Str(report,"view")=="recent";
         int runs=Int(report,"runs"),count=Int(report,"confirmed");
         string Clock(JsonNode record,string key)
         {
             var at=DateTimeOffset.ParseExact(Str(record,key),LocalInstant,CultureInfo.InvariantCulture);
-            string format=(recent?"MM-dd ":"")+(TimeZoneInfo.Local.IsAmbiguousTime(at) ? "HH:mm zzz" : "HH:mm");
+            string format=(combined?"MM-dd ":"")+(TimeZoneInfo.Local.IsAmbiguousTime(at) ? "HH:mm zzz" : "HH:mm");
             return at.ToString(format,CultureInfo.InvariantCulture);
         }
         string date=Str(report,"date"),asOf=Clock(report,"as_of");
-        if (recent)
+        if (combined)
         {
             int aa=Int(report,"aa_confirmed"), timers=Int(report,"timer_confirmed"), other=Int(report,"other_timer_runs");
-            lines.Add(zh ? $"近 24 小时 · 截至 {asOf} · 已确认 {count} 份队列（AA# {aa}，MAA 定时 {timers}）" :
-                $"Past 24 hours as of {asOf} · Confirmed queues: {count} (AA# {aa}, MAA timers {timers})");
+            string range=zh?"近 24 小时":"Past 24 hours";
+            if (game)
+            {
+                string client=Str(report,"reference_client"),next=Clock(report,"next_reset_at");
+                string day=Str(report,"game_date"),offset=Str(report,"server_offset");
+                lines.Add(zh ? $"游戏日 {day} · 按 {client} 04:00（UTC{offset}）划分 · 下次刷新在本机 {next}" :
+                    $"Game day {day} · {client} 04:00 (UTC{offset}) · Next reset at {next} local time");
+                range=zh?$"本机 {Clock(report,"since")} 起":$"Since {Clock(report,"since")} local time";
+            }
+            lines.Add(zh ? $"{range} · 截至 {asOf} · 已确认 {count} 份队列（AA# {aa}，MAA 定时 {timers}）" :
+                $"{range} as of {asOf} · Confirmed queues: {count} (AA# {aa}, MAA timers {timers})");
             if (other!=0) lines.Add(zh ? $"另有 {other} 次 MAA 定时未确认完成，详见定时记录。" :
                 $"Other MAA timer runs without confirmed completion: {other}. See aa# schedule --recent.");
         }
@@ -227,10 +245,12 @@ internal static partial class Cli
                 : zh?"任务明细缺失":"Task details unavailable";
             string time=Clock(row,"confirmed_at");
             string group=runs>1 && Str(row,"scope")=="all" ? zh?$"第 {run} 组 · ":$"Group {run} · " : "";
-            string source=!recent?"":timer?(zh?"MAA 定时 · ":"MAA timer · "):"AA# · ";
+            string source=!combined?"":timer?(zh?"MAA 定时 · ":"MAA timer · "):"AA# · ";
             lines.Add($"{time} · {source}{group}{who} · {tasks}");
         }
-        if (recent) lines.Add(zh?"仅列已确认完成的回执。未列出也可能已运行。":
+        if (game) lines.Add(zh?"仅按完成时间筛选，可能包含其他服的回执。":
+            "Filtered by completion time only. Receipts from other servers may appear.");
+        if (combined) lines.Add(zh?"仅列已确认完成的回执。未列出也可能已运行。":
             "Only confirmed completions are listed. Missing receipts do not rule out a run.");
         else lines.Add(zh?"不含 MAA 原生定时。未列出也可能已运行。":
             "Native MAA timers are separate. Missing receipts do not rule out a run.");

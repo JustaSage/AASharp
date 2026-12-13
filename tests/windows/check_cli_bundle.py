@@ -38,7 +38,8 @@ def check(executable):
         assert json.loads(run("--json","--help"))["actions"]==json.loads(run("catalog","--json"))["actions"]
         text=run("help","status")
         assert text==run("status","--help")==run("--text","status","-h")
-        assert all(b"aa# status "+opt in text for opt in (b"--brief",b"--recent",b"--today"))
+        assert all(b"aa# status "+opt in text for opt in (b"--brief",b"--recent",b"--today",b"--game-day"))
+        assert b"04:00" in text and b"YoStarEN" in text
         assert b"aa# schedule --recent" in text and b"Options: view" not in text
         assert b"aa# status --recent" in run("help","schedule")
         plan=run("--help","plan")
@@ -49,7 +50,7 @@ def check(executable):
         assert b"aa# mcp --config" in run("help","mcp")
         schema=json.loads(run("status","--help","--json"))
         assert schema==json.loads(run("--json","help","status")) and schema["name"]=="maa_status"
-        assert schema["inputSchema"]["properties"]["view"]["enum"]==["brief","today","recent"]
+        assert schema["inputSchema"]["properties"]["view"]["enum"]==["brief","today","recent","game_day"]
         assert not json.loads(run("help","unknown","--json",code=1))["ok"]
         assert not json.loads(run("--json",code=1))["ok"]
         assert list(work.iterdir())==[exe] and not (home/"mailbox").exists()

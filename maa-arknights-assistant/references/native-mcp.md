@@ -99,11 +99,16 @@ Windows preview.10 支持 `maa_status {"view":"brief"}`。适合回答「两个�
 
 按 `confirmed_at`、`profile`（如有）和 `completed_tasks`（如有）说明[今日回执](tasks.md#今天跑过哪些任务)。`limited=true` 表示存在缺失、异常或超出保留上限。`check_latest=true` 时先核对最近一轮。这里的 `ok=true` 仅表示查询成功，不代表已连上 MAA、所有账号都执行过或可以自动接续。查原生定时另用 `maa_schedule {"view":"recent"}`。
 
+问「从游戏刷新到现在」时，调用 [`maa_status {"view":"game_day"}`](tasks.md#游戏刷新后完成了什么)。默认读取当前配置的参考服，`client_source=active_profile`。离线或指定参考服时可用 `{"view":"game_day","client":"Official"}`，此时 `client_source=explicit`。遇到 `GAME_CLOCK_REQUIRED` 时先确认参考服，勿自行猜测。
+
+- 说明 `reference_client`、`server_offset` 和 `game_date`。`since` 是本次刷新，`as_of` 是查询时刻，`next_reset_at` 是下次刷新，三者含各自的本地 UTC 偏移。查询包含从 `since` 到 `as_of` 的已确认回执，两端均计入。参考服只定义时间范围，其他服也可能出现。
+- 游戏日与近 24 小时的计数和来源字段相同。按证据回答，勿自行推断每个账号的游戏内完成状态。
+
 询问「昨晚到现在，自动和定时加起来跑了什么」时，调用 [`maa_status {"view":"recent"}`](tasks.md#合看近-24-小时)。按 `since` 到 `as_of` 的连续 24 小时回答，两个时间都含本地 UTC 偏移。只问今天时按本地日期筛选，不把昨晚的记录计入。
 
 - `items` 按 `confirmed_at` 倒序。`source` 为 `aa_workflow` 或 `maa_native_timer`。`profile`、`completed_tasks` 缺失时保留未知。定时行没有 AA# 的 `run`、`index` 或 `scope`。
 - `confirmed` 等于 `aa_confirmed` 加 `timer_confirmed`。`runs` 只统计 AA# 轮次。`other_timer_runs` 是另有记录、尚未核对为完成的定时数量。要查运行中、停止、失败或跳过的原因，用 `maa_schedule {"view":"recent"}`。
-- 两个回执查询都不启动 MAA，不更改工作流。`limited`、`check_latest` 的处理与今日回执相同。未看到回执不能证明没执行过。
+- 三种回执查询都不启动 MAA，不更改工作流。`limited`、`check_latest` 的处理与今日回执相同。未看到回执不能证明没执行过。
 
 ## 查看安装进度
 

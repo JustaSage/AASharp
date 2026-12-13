@@ -24,6 +24,7 @@ internal static partial class Cli
         ("status --brief","Show activity and confirmed counts"),
         ("status --today","See AA# completions for the local calendar day"),
         ("status --recent","See AA# and MAA timer completions over 24 hours"),
+        ("status --game-day [client]","See completions since the last server reset"),
         ("examples","List reusable C# examples"),
         ("examples --export","Save a CC0 source ZIP"),
         ("examples --verify FILE.zip","Check a ZIP against this build without extracting it"),
@@ -154,6 +155,7 @@ internal static partial class Cli
             "DEPOT_UNVERIFIED" or "NO_PROTECTED_TASKS"=>ReviewIssue(code,false)+".",
             "BUSY"=>"A task is in progress. Run aa# status to check it.",
             "MCP_DISABLED"=>"Enable local MCP control in AA#.",
+            "GAME_CLOCK_REQUIRED"=>"Choose a reference clock. Run aa# status --game-day followed by Official, Bilibili, txwy, YoStarEN, YoStarJP or YoStarKR.",
             "DESKTOP_REQUIRED"=>"Open AA# from the Start menu.",
             "PLAN_REQUIRED" or "PLAN_ARGUMENTS"=>"Preview the task with maa_plan and use its start_request.",
             "PLAN_CHANGED"=>"The tasks, account settings or device changed. Review them again before starting.",
@@ -322,7 +324,7 @@ internal static partial class Cli
         }
         if (action=="plan" && r["review"] is Obj) return ReviewText(r,false);
         if (action=="status" && Str(r,"view")=="brief") return HumanBrief(r);
-        if (action=="status" && Str(r,"view") is "today" or "recent") return ReceiptText(r,false);
+        if (action=="status" && Str(r,"view") is "today" or "recent" or "game_day") return ReceiptText(r,false);
         if (action=="status" && !Flag(r,"ok") && r["workflow"]?["progress"] is Obj progress)
             return HumanFailure(action,r)+"\n"+ProgressText(progress,false);
         if (!Flag(r,"ok")) return HumanFailure(action,r);
