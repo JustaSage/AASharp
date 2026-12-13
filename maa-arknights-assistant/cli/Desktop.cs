@@ -137,7 +137,7 @@ internal static partial class Cli
         }
     }
 
-    static Obj InvokeModel(string action,Obj p)
+    static Obj InvokeModel(string action,Obj p,CancellationToken cancellation=default)
     {
         // The transport exposes task state, not the native installation or IPC details.
         static void Trim(JsonNode? value)
@@ -150,18 +150,18 @@ internal static partial class Cli
                 obj.Remove(key);
             foreach(var pair in obj) Trim(pair.Value);
         }
-        var reply=CallModel(action,p);
+        var reply=CallModel(action,p,cancellation);
         Trim(reply);
         return reply;
     }
 
-    static Obj CallModel(string action,Obj p)
+    static Obj CallModel(string action,Obj p,CancellationToken cancellation=default)
     {
         // A reviewed submission belongs to the host that produced the preview.
         // Never start a new host to retry a request with an uncertain outcome.
         if (action=="start" && p.ContainsKey("plan_id")) return DesktopRequest(action,p);
         if (action is "setup" or "start" or "connect" or "repair" or "configure" or "accounts" or "plan" or "profiles")
-            return CallHost(action,p,true);
+            return CallHost(action,p,true,cancellation);
         if (action=="desktop-status") return ObserveDesktop(p);
         if (action is "verify" or "confirm_agreement") return DesktopRequest(action,p);
         // These operations observe the MAA instance that owns the job. The MCP
@@ -193,13 +193,16 @@ internal static partial class Cli
         return result;
     }
 
-    static Obj CallHost(string action,Obj p,bool launch)
+    static Obj CallHost(string action,Obj p,bool launch,CancellationToken cancellation=default)
     {
+        cancellation.ThrowIfCancellationRequested();
         var result=DesktopRequest(action,p);
         if (!launch || Str(result,"code")!="DESKTOP_REQUIRED") return result;
         // The first connection did not reach a server. Never retry an ambiguous receipt.
         if (action=="setup") {
-            var ready=EnsureMaa(true,Str(p,"offline_maa") is {Length:>0} local ? local : null);
+            cancellation.ThrowIfCancellationRequested();
+            var ready=ProvisionPrivateMaa(Path.GetDirectoryName(PrivateMaaExe)!,true,
+                Str(p,"offline_maa") is {Length:>0} local ? local : null,pause:cancellation);
             if (!Flag(ready,"ok"))
             {
 #if !MAA_HOST
@@ -216,10 +219,13 @@ internal static partial class Cli
 #endif
             }
         }
+        cancellation.ThrowIfCancellationRequested();
         var gui=Connected(launch:true,skipAutoRun:true);
         var status=WaitForDesktop();
         if (!Flag(status,"ok") || Str(status,"host")!="MAA" || Int(status,"pid")!=Int(gui,"pid"))
             return Problem("BRIDGE_UPDATE_REQUIRED","请在空闲时退出旧版 MAA，再打开 AA#。","host","open_desktop",true);
+        // A cancellation can stop a future handoff, never rewind an accepted one.
+        cancellation.ThrowIfCancellationRequested();
         return DesktopRequest(action,p);
     }
 

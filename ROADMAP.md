@@ -374,6 +374,14 @@
 - **复用**　[VerifiedTransfer.cs](maa-arknights-assistant/cli/VerifiedTransfer.cs) 的可选超时重载和时钟示例按 CC0 提供。依赖 .NET 基础库，使用 [CancelAfter](https://learn.microsoft.com/en-us/dotnet/api/system.threading.cancellationtokensource.cancelafter?view=net-10.0) 重新计时，不依赖 AA# 和 Windows。合并发行物沿用 AGPL。
 - **下一步**　继续核对不同助手的进程生命周期，在真实部署时区分下载中断与客户端失去回复。
 
+### 第 47 轮 · 准备 MAA 时，同一条 MCP 连接仍能查进度
+
+- **问题**　同一连接上，`maa_setup` 会挡住后面的心跳、取消和进度查询。用临时安装锁可稳定复现心跳在准备请求之后返回。
+- **改进**　[MCP 输入循环](maa-arknights-assistant/cli/Mcp.cs)可在一项准备进行时继续接收查询，按 ID 返回。重复准备和冲突动作不会加入等待队列。正常 EOF 与明确取消分开处理。[宿主交接](maa-arknights-assistant/cli/Desktop.cs)在提交前检查取消，不重放已交接的操作。
+- **验证**　[隔离客户端测试](tests/windows/cli-flow/SetupConnectionCases.cs)先扣住模拟宿主的回复，直到客户端收到心跳和进度。检查协议的两种调用形式、数字与字符串 ID、重复 ID、第二次准备、关闭 MAA、进度暂缺、正常 EOF 与明确取消。无须真实设备。
+- **复用**　MCP 接入与测试按 CC0 提供，依赖 AA# 的授权、安装和状态逻辑，交接代码保留原文件的许可。[使用说明](maa-arknights-assistant/references/native-mcp.md#查看安装进度)列出取消边界。合并发行物沿用 AGPL。
+- **下一步**　核对一次只能发出一项工具请求的助手是否也能收到进度。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

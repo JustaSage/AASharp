@@ -122,6 +122,10 @@ Windows preview.10 的 `maa_desktop_status` 可附带 `guide_health`。AA# 每�
 | `MCP_DISABLED` | 请用户在 AA# 页检查本机控制授权。 |
 | `VERIFIED` 且 `ready=true` | 当前宿主上次验收通过。`verified_at` 是 UTC Unix 毫秒时间戳。要确认现在的游戏画面，另行使用 `maa_verify`。 |
 
+同一条 stdio 连接上，即使 `maa_setup` 还没有返回，也可以发送 `ping`、`maa_desktop_status` 和 `maa_status`。根据各自的 JSON-RPC 请求 ID 接收响应，返回顺序可能与发出顺序不同。第二次准备、关闭 MAA、切换账号或启动任务等冲突操作会收到 `BUSY`，不会排队执行。`maa_stop` 仍可停止已有的任务队列。
+
+关闭标准输入时，AA# 会继续处理已受理的那一次准备，直到交接完成或失败。此处指正常 EOF，宿主强制结束进程可能中断下载。要明确取消正在等待的准备请求，使用同一请求 ID 的 [MCP 取消通知](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation)。下载期间可以保留可核对的部分。已开始的解压会安全收尾，已经交给 MAA 的动作无法撤回。再次连接后先用 `maa_desktop_status` 核对，不要重提。
+
 **安装 MAA 时**，即使顶层为 `DESKTOP_REQUIRED`，也先看 `readiness`。如果 `next_action=check_status`，等待后再查即可。`readiness.transfer` 只在有可核对的下载或安装进度时出现。它与游戏任务的 `workflow.progress` 分开。
 
 | 字段 | 含义 |

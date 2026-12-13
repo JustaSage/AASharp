@@ -64,6 +64,10 @@ internal static partial class Cli
         readonly object writer = new();
         readonly CancellationTokenSource closing = new();
         readonly Dictionary<string, (Task Task, CancellationTokenSource Cancel)> waits = new();
+        // Setup can spend minutes preparing a first installation. Keep the
+        // input loop free for an independent status call, ping or cancellation.
+        // Only the input loop changes this slot. The runner owns its reply.
+        (string Id,Task Run,CancellationTokenSource Cancel)? setup;
         string? legacy;
         bool initialized;
         volatile int threshold = -1;
@@ -160,7 +164,7 @@ internal static partial class Cli
             }
         }
 
-        Obj Call(Obj tool, Obj args, bool structured, CancellationToken cancellation)
+        Obj Call(Obj tool, Obj args, bool structured, CancellationToken cancellation,bool duringSetup=false)
         {
             string action = Str(tool,"name")[4..] switch {
                 "self_update" => "self-update", "desktop_status" => "desktop-status", var name => name
@@ -189,7 +193,27 @@ internal static partial class Cli
                 else
                 {
                     Validate(tool["inputSchema"]!.AsObject(), args);
-                    data = action == "wait_event" ? Poll(args, cancellation) : InvokeModel(action, args);
+                    if (duringSetup && action is not ("desktop-status" or "status" or "stop" or "wait_event" or
+                        "docs" or "catalog" or "settings" or "schedule" or "updates" or "diagnose" or "doctor"))
+                        data=Problem("BUSY","本连接正在准备 MAA。请查询安装进度，未提交本次操作。","setup","check_status");
+                    else data = action == "wait_event" ? Poll(args, cancellation) : InvokeModel(action,args,cancellation);
+                    // A query can land before the first progress frame or just
+                    // after the archive is installed. Do not suggest reopening
+                    // the app while this connection still owns the request.
+                    if (duringSetup && action=="desktop-status" && setup is {} active && !active.Run.IsCompleted &&
+                        !active.Cancel.IsCancellationRequested && Str(data,"code")=="DESKTOP_REQUIRED" &&
+                        Str(data["readiness"],"code") is "DESKTOP_REQUIRED" or "MAA_DOWNLOAD_SAVED" or
+                            "MAA_DOWNLOAD_FAILED" or "MAA_DOWNLOAD_TIMEOUT")
+                    {
+                        var brief=Preparing("maa");
+                        brief.Remove("ok");
+                        brief["ready"]=false;
+                        data["readiness"]=brief;
+                        data["next_action"]="check_status";
+                        data["requires_user"]=false;
+                        data["message"]="本连接的准备请求正在处理，请稍后再查进度。";
+                        data["error"]=data["message"]!.DeepClone();
+                    }
                 }
                 if (action=="screenshot" && Flag(data,"ok"))
                 {
@@ -254,6 +278,11 @@ internal static partial class Cli
 
         Obj? Handle(Obj req)
         {
+            if (setup is {} done && done.Run.IsCompleted)
+            {
+                done.Cancel.Dispose();
+                setup=null;
+            }
             string method = Str(req,"method");
             if (Str(req,"jsonrpc")!="2.0" || method=="") return Error(null,-32600,"Invalid request");
             var p = req.ContainsKey("params") ? req["params"] as Obj : new Obj();
@@ -267,12 +296,19 @@ internal static partial class Cli
                     threshold=3;
                     Observe();
                 }
-                if (method=="notifications/cancelled" && p["requestId"] is JsonValue key &&
-                    waits.TryGetValue(key.ToJsonString(), out var pending)) pending.Cancel.Cancel();
+                if (method=="notifications/cancelled" && p["requestId"] is JsonValue key)
+                {
+                    string cancelled=key.ToJsonString();
+                    if (waits.TryGetValue(cancelled,out var pending)) pending.Cancel.Cancel();
+                    if (setup is {} active && active.Id==cancelled) active.Cancel.Cancel();
+                }
                 return null;
             }
             if (req["id"] is not JsonValue id || (!id.TryGetValue<string>(out _) && !id.TryGetValue<long>(out _)))
                 return Error(null,-32600,"Invalid id");
+            string requestId=id.ToJsonString();
+            if (setup?.Id==requestId || (waits.TryGetValue(requestId,out var wait) && !wait.Task.IsCompleted))
+                return Error(id,-32600,"Duplicate pending id");
             if (p==null || meta==null) return Error(id,-32602,"Invalid params");
             bool modern = meta.ContainsKey(Ns+"protocolVersion");
             if (modern)
@@ -315,6 +351,17 @@ internal static partial class Cli
                     var args = p.ContainsKey("arguments") ? p["arguments"] as Obj : new Obj();
                     if (tool==null || args==null) return Error(id,-32602,"Unknown tool or invalid arguments");
                     bool structured = string.CompareOrdinal(version,"2025-06-18")>=0;
+                    if (Str(tool,"name")=="maa_setup" && setup==null)
+                    {
+                        var cancel=new CancellationTokenSource();
+                        var task=Task.Run(()=>{
+                            var response=Call(tool,args,structured,cancel.Token);
+                            if (cancel.IsCancellationRequested) return;
+                            try { Send(Reply(id,response,modern,method)); } catch (IOException) { }
+                        });
+                        setup=(requestId,task,cancel);
+                        return null;
+                    }
                     if (Str(tool,"name")=="maa_wait_event" && Int(args,"timeout",1)!=0)
                     {
                         foreach (string expired in waits.Where(x => x.Value.Task.IsCompleted).Select(x => x.Key).ToArray())
@@ -333,7 +380,7 @@ internal static partial class Cli
                         }),cancel));
                         return null;
                     }
-                    result=Call(tool,args,structured,closing.Token);
+                    result=Call(tool,args,structured,closing.Token,duringSetup:setup!=null);
                     break;
                 default: return Error(id,-32601,"Method not found");
             }
@@ -386,6 +433,13 @@ internal static partial class Cli
         public void Dispose()
         {
             closing.Cancel();
+            // An orderly EOF is not an explicit cancellation. As with the
+            // synchronous transport, finish the single accepted setup once.
+            if (setup is {} pending)
+            {
+                try { pending.Run.GetAwaiter().GetResult(); }
+                finally { pending.Cancel.Dispose(); }
+            }
             Task.WaitAll(waits.Values.Select(w=>w.Task).ToArray(),TimeSpan.FromSeconds(4));
             foreach (var w in waits.Values) w.Cancel.Dispose();
             alerts?.Wait(TimeSpan.FromSeconds(4));

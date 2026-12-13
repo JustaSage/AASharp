@@ -198,6 +198,12 @@ internal static partial class Cli
             progress.Publish(item with {Step=MaaStep.Connecting});
             progress.Publish(item);
             Expect(item,BootstrapStatus(Offline()));
+            foreach (bool cancel in new[]{false,true})
+            {
+                using var child=Reader("mcp");
+                try { CheckSetupConnection(child,progress,item,cancel); }
+                finally { if (!child.HasExited) child.Kill(); }
+            }
             var busy=CallHost("setup",new(),true);
             Require(Str(busy,"code")=="MAA_INSTALL_BUSY" && Str(busy,"next_action")=="check_status" &&
                 JsonNode.DeepEquals(busy["transfer"],item.Payload()),"setup ignored concurrent download");
