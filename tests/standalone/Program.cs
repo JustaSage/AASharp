@@ -263,6 +263,13 @@ var longDay=new DateTimeOffset(2026,11,1,23,59,0,TimeSpan.FromHours(-5));
 var firstMinute=longDay.AddHours(-24).AddMinutes(-59);
 Check(ReceiptBook.Today(new[]{morning with {When=firstMinute}},longDay,seasonal,2).Entries.Count==1);
 Check(ReceiptBook.Recent(new[]{morning with {When=firstMinute}},longDay,TimeSpan.FromDays(1),2).Entries.Count==0);
+var receiptMatch=ReceiptBook.Compare<string>(["Build","Inspect","Build","Print"],
+    [(boundary,["inspect","Build","Build"]),(afterMidnight,["Other"]),(afterMidnight,null),
+        (beforeMidnight,["Inspect"])],StringComparer.OrdinalIgnoreCase);
+Check(receiptMatch.Matches==2 && receiptMatch.LastMatch==boundary && receiptMatch.MissingDetails==1 &&
+    receiptMatch.Common.SequenceEqual(new[]{"Build","Inspect"}));
+Check(ReceiptBook.Compare<string>(["A"],[(boundary,["a"]),(boundary,[])]) is
+    { Matches:0,LastMatch:null,MissingDetails:0,Common.Count:0 });
 
 // A spring jump can remove a switch without removing the start two minutes later.
 var spring=new DateTime(2026,3,8,1,57,50);

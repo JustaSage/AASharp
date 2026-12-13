@@ -16,6 +16,33 @@ public static class ReceiptBook
         public bool Limited => Rejected || TruncatedAt!=null;
     }
 
+    public sealed record Overlap<T>(IReadOnlyList<T> Common,int Matches,DateTimeOffset? LastMatch,int MissingDetails);
+
+    /// <summary>Compare one plan to independently verified receipts in the selected window.
+    /// Each matching receipt counts once. Its operation types are returned in plan order.
+    /// Pass null for missing detail, an empty sequence for a known empty result.</summary>
+    public static Overlap<T> Compare<T>(IEnumerable<T> planned,
+        IEnumerable<(DateTimeOffset When,IEnumerable<T>? Operations)> receipts,IEqualityComparer<T>? comparer=null)
+        where T:notnull
+    {
+        var order=planned.Distinct(comparer).ToArray();
+        var selected=new HashSet<T>(order,comparer);
+        var common=new HashSet<T>(comparer);
+        int count=0,missing=0;
+        DateTimeOffset? latest=null;
+        foreach (var (at,operations) in receipts)
+        {
+            if (operations==null) { missing++; continue; }
+            bool match=false;
+            foreach (var kind in operations)
+                if (selected.Contains(kind)) { common.Add(kind); match=true; }
+            if (!match) continue;
+            count++;
+            if (!latest.HasValue || at>latest) latest=at;
+        }
+        return new(Array.AsReadOnly(order.Where(common.Contains).ToArray()),count,latest,missing);
+    }
+
     /// <summary>Count by the local calendar date of each receipt, including repeated hours.</summary>
     public static Window<T> Today<T>(IEnumerable<Entry<T>> source,DateTimeOffset now,TimeZoneInfo zone,int capacity)
     {

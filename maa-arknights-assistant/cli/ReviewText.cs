@@ -73,6 +73,14 @@ internal static partial class Cli
         if (Int(summary,"approval_count") is >0 and var approvals)
             head+=zh?$" · {approvals} 项需要授权":$" · {approvals} need approval";
         var lines=new List<string> { (zh?"仅预览 · ":"Preview only · ")+head };
+        if (summary["today"] is Obj today)
+        {
+            int matches=Int(today,"matching_profiles");
+            if (matches>0)
+                lines.Add(zh?$"今天有 {matches} 份同名配置完成过同类任务。请核对实际账号，预览保留原队列。":
+                    $"Similar tasks completed today under {matches} profile {(matches==1?"name":"names")}. Check the account. The plan is unchanged.");
+            if (Flag(today,"limited")) lines.Add(zh?"今日回执可能不全。":"Today's records may be incomplete.");
+        }
         if (plan["remaining_request"]!=null)
             lines.Add(zh?"仅包含上次尚未开始的配置，资源授权需重新确认。":"Only unstarted profiles. Previous approvals do not carry over.");
         if (summary["timer_history"] is Obj history)
@@ -127,6 +135,21 @@ internal static partial class Cli
             if (tasks.Length>0)
                 title+=string.Join(zh?" → ":" > ",tasks.Select(code=>ReviewLabel(code,zh)));
             lines.Add(title.TrimEnd());
+            if (item["today"] is Arr past)
+                foreach (var record in past.OfType<Obj>())
+                {
+                    string source=Str(record,"source")=="aa_workflow" ? "AA#" : zh?"MAA 定时":"Native MAA timers";
+                    int count=Int(record,"count");
+                    if (count>0)
+                    {
+                        string tasksDone=Labels(ReviewValues(record["matching_tasks"]));
+                        string last=MomentText(record,"last_match",zh);
+                        lines.Add(zh?$"   {source} · 已完成过 {tasksDone} · {count} 份回执，最近 {last}":
+                            $"   {source} · {tasksDone} · {count} matching {(count==1?"receipt":"receipts")} · Latest {last}");
+                    }
+                    if (Int(record,"unknown")>0) lines.Add(zh?$"   {source} · 今天有回执缺少任务明细，请核对。":
+                        $"   {source} · Some receipts today have no task details.");
+                }
             if (item["timer_activity"] is Obj recent)
             {
                 string when=MomentText(recent,"started",zh);

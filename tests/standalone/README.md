@@ -21,6 +21,8 @@ AA# preview.10 起可直接运行 `aa# examples --export` 获得本示例，也�
 
 - `maa-arknights-assistant/cli/ReviewWindow.cs` 在进程内临时保存预览。`Add` 返回随机编号，`Read` 可重复核对，`Take` 最多成功一次。示例使用可控时钟检查过期、容量和并发提交。调用方应只存不可变的摘要，并在取出前自行验证权限与当前数据。
 
+`ReceiptBook.Compare` 可把计划同已核对的回执比较。先由调用方筛选同一对象和来源，再传入计划顺序、每份回执的时间和操作列表。返回交集、匹配的回执数、最近一次匹配的时刻和缺少明细的数量。重复操作在同一份回执内只算一次。传 `null` 表示明细不明，空列表表示明细已知且为空。示例见 `Program.cs` 的 `receiptMatch`。
+
 全部示例可按 CC0-1.0 复用。`ReviewWindow.cs`、`RemainingReview.cs`、`RunProgress.cs`、`RunTimeline.cs`、`ReceiptBook.cs`、`DailyTimeline.cs`、`QueueReview.cs`、`JsonLineRpc.cs`、`SourceZip.cs`、示例项目和测试采用 CC0-1.0。其他三个源文件还可选择 AGPL-3.0-only。压缩包中的 AGPL 全文供选择该许可的使用者查阅。完整 AA# 安装包有独立的发行许可。
 
 在完整源码仓库中可用 Python 3.11 以上运行 `python tools/check_licenses.py --export-sample AA-reuse.zip`，目标文件须尚不存在。

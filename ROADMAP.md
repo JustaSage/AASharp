@@ -262,6 +262,14 @@
 - **复用**　[ReceiptBook.cs](maa-arknights-assistant/cli/ReceiptBook.cs) 是第 12 个独立的 CC0 模块，可按批次和序号去重、检查冲突并按本地日期或时长筛选。[RunHistory.cs](maa-arknights-assistant/cli/RunHistory.cs) 处理 AA# 数据。MAA 适配与合并发行物保留原许可。
 - **下一步**　在开始前的预览里就提醒同名配置今天完成过的任务，保留原计划，由玩家决定如何处理。
 
+### 第 33 轮 · 开始前看见同类任务的回执
+
+- **问题**　一份配置可能早上经 AA# 执行，中午又由 MAA 定时启动。晚上预览时，用户要逐条翻记录才能知道任务有没有重复。
+- **改进**　[预览官方配置](maa-arknights-assistant/references/tasks.md#今天有同类任务吗)会按来源标注同名配置今天完成的同类任务、回执数和最近时间。只比较本次有效任务，不把唤醒算作重复。接续时保留中断后的定时观察范围。提醒不改变执行顺序、任务和授权。
+- **验证**　[模拟宿主](tests/windows/check_maa_host.py)核对跨重启后的两个来源，保护仓库时过滤库存任务。[预览测试](tests/windows/check_plan.py)核对不同配置、重复回执、仅唤醒、失败定时、损坏记录和两份配置各自的资源授权。
+- **复用**　CC0 [ReceiptBook.Compare](maa-arknights-assistant/cli/ReceiptBook.cs) 比较已核实的操作与计划，支持自定义比较规则。来源、时区、范围和展示留给调用方，见[独立示例](tests/standalone/Program.cs)。
+- **下一步**　让桌面用户在 AA# 页点选本轮的配置和顺序，单独预览，确认后按保护仓库的规则运行。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

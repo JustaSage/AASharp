@@ -10,6 +10,7 @@ internal static partial class Cli
         if (Str(input,"scope")=="profiles")
         {
             var (plan,pins)=ProfilePlan(gui,input,inspect:true);
+            if (plan["review"] is Obj review) AttachTodayReview(Current(),review,true);
             return RememberPlan(before,gui,input,plan,pins);
         }
         var normalized=ExpandDailyOptions(gui,input);
@@ -17,6 +18,58 @@ internal static partial class Cli
         var summary=ReviewItem(Str(gui,"profile"),result,gui,normalized,[]);
         result["review"]=BuildReview(gui,input,new Arr(summary));
         return RememberPlan(before,gui,input,result,null);
+    }
+
+    // Names are labels, not proof of the logged-in account. Never change the
+    // queue, a permission check or the reviewed request based on past activity.
+    static void AttachTodayReview(Obj job,Obj review,bool includeTimers)
+    {
+        var now=DateTimeOffset.UtcNow;
+        var zone=TimeZoneInfo.Local;
+        var day=TodayReceipts(job,now,zone);
+        var aa=day.Rows.Where(r=>r.Detail.Scope=="profiles").ToLookup(r=>r.Detail.ProfileKey);
+        bool limited=day.Limited;
+        // A continuation already uses the more precise timer interval since its
+        // interruption. Do not double-report those timers in its calendar view.
+        TimerRun[] observed=[];
+        if (includeTimers)
+        {
+            observed=ReviewTimerWindow(now,out bool incomplete);
+            limited|=incomplete || RunTimeline.At(now-TimeSpan.FromHours(24),now,zone).DayOffset==0;
+        }
+        var timers=observed.Where(r=>r.Result=="completed" && r.End is long ms &&
+            RunTimeline.At(DateTimeOffset.FromUnixTimeMilliseconds(ms),now,zone).DayOffset==0).ToLookup(r=>r.ProfileKey);
+        int matches=0,missing=0;
+        foreach (var item in review["items"]!.AsArray().OfType<Obj>())
+        {
+            string name=Str(item,"profile");
+            var plan=ReviewValues(item["tasks"]).Where(kind=>kind!="StartUp").ToArray();
+            if (name=="" || plan.Length==0) continue;
+            string key=DiagnosticHash(name);
+            var results=new Arr();
+            bool seen=false,unknown=false;
+            void Add(string source,IEnumerable<(DateTimeOffset When,IEnumerable<string>? Tasks)> rows)
+            {
+                var hit=ReceiptBook.Compare(plan,rows,StringComparer.Ordinal);
+                if (hit.Matches==0 && hit.MissingDetails==0) return;
+                var result=new Obj { ["source"]=source,["count"]=hit.Matches,
+                    ["matching_tasks"]=AccountStrings(hit.Common),["unknown"]=hit.MissingDetails };
+                if (hit.LastMatch is {} at) SetMoment(result,"last_match",RunTimeline.At(at,now,zone));
+                results.Add(result);
+                seen|=hit.Matches!=0;
+                unknown|=hit.MissingDetails!=0;
+            }
+            Add("aa_workflow",aa[key].Select(r=>(r.When,
+                r.Detail.Kinds=="" ? null : (IEnumerable<string>)r.Detail.Kinds.Split(','))));
+            Add("maa_native_timer",timers[key].Select(r=>(DateTimeOffset.FromUnixTimeMilliseconds(r.End!.Value),
+                r.Tasks.Length==0 ? null : (IEnumerable<string>)r.Tasks)));
+            if (results.Count>0) item["today"]=results;
+            if (seen) matches++;
+            if (unknown) missing++;
+        }
+        review["today"]=new Obj { ["date"]=TimeZoneInfo.ConvertTime(now,zone).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),
+            ["includes_native_timers"]=includeTimers,["matching_profiles"]=matches,["unknown_profiles"]=missing,
+            ["limited"]=limited };
     }
 
     static Obj ReviewItem(string profile,Obj? plan,Obj? gui,Obj request,List<string> issues)

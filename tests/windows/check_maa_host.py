@@ -221,6 +221,15 @@ def check(dotnet, mock, hook, exe, root):
             preview = mcp.call("plan", scope="profiles")
             assert preview["ok"] and preview["review"]["approval_count"] == 2, preview
             assert preview["review"]["native_run_tracking"]
+            check_day=preview["review"]["today"]
+            assert check_day["includes_native_timers"]
+            if record["ended_at"].startswith(check_day["date"]):
+                profiles={row["profile"]:row for row in preview["review"]["items"]}
+                assert check_day["matching_profiles"]==1 and "today" not in profiles["夜班 / B"]
+                match,=profiles["test"]["today"]
+                assert match["source"]=="maa_native_timer" and match["count"]==2
+                assert match["matching_tasks"]==["Award","DepotMaintain"]
+                assert match["last_match_at"]==closed["runs"][0]["ended_at"]
             reminder = preview["review"]["native_timers"]
             assert reminder["enabled_count"] == 2 and reminder["state"] == "upcoming"
             assert reminder["first"]["slot"] == 1 and reminder["first"]["profile_relation"] == "in_review"
@@ -330,6 +339,17 @@ def check(dotnet, mock, hook, exe, root):
             past=mcp.call("schedule")["recent"]
             assert len(past["runs"])==5 and past["runs"][0]["state"]=="completed",past
             assert "never-export-this" not in (ipc/"timer-history-v1.json").read_text(encoding="utf-8")
+            again=mcp.call("plan",scope="profiles",preserve_inventory=True)
+            summary=again["review"]
+            if summary["today"]["date"]==daily["date"] and len(expected)==2:
+                assert summary["today"]["matching_profiles"]==2
+                for item in summary["items"]:
+                    kinds={r["source"]:r["matching_tasks"] for r in item["today"]}
+                    assert kinds["aa_workflow"]==["Award"] and item["skipped"]==["DepotMaintain"]
+                    if item["profile"]=="test" and record["ended_at"].startswith(daily["date"]):
+                        assert kinds["maa_native_timer"]==["Award"]
+            assert "start_request" not in again and not any(k in json.dumps(again) for k in
+                ("ProfileKey","prior_receipts","never-export-this","profile_pins",key))
         assert len(runs()) == 5
         print("Verified two profile queues exactly once, fresh MAA owners, daily receipts and profile restoration")
 
@@ -390,6 +410,8 @@ def check(dotnet, mock, hook, exe, root):
             plan = mcp.call("plan", remaining_from=batch)
             assert plan["remaining_request"] == request and len(runs()) == 7
             assert plan["review"]["timer_history"]["state"] == "review"
+            assert not plan["review"]["today"]["includes_native_timers"]
+            assert "maa_native_timer" not in json.dumps(plan["review"]["items"][0].get("today"))
             activity = plan["review"]["items"][0]["timer_activity"]
             assert activity["state"] == "completed" and activity["timing"] == "after"
             assert activity["count"] == 1 and "Award" in activity["matching_tasks"]

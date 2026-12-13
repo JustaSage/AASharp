@@ -65,7 +65,11 @@ internal static partial class Cli
         selected.Remove("remaining_from");
         var (result,pins)=ProfilePlan(gui,selected,inspect:true,inventory:configs);
         if (Flag(result,"ok")) result["remaining_request"]=request;
-        if (result["review"] is Obj review) AttachTimerHistory(job,review);
+        if (result["review"] is Obj review)
+        {
+            AttachTodayReview(job,review,false);
+            AttachTimerHistory(job,review);
+        }
         return RememberPlan(before,gui,request,result,pins);
     }
 
@@ -78,13 +82,9 @@ internal static partial class Cli
         review["timer_history"]=history;
         if (WorkflowTimes(job,now,new())?.Last is not {} boundary) return;
         SetMoment(history,"since",boundary);
-        var records=CheckedTimers(TimerObservations()).ToList();
-        bool limited=TimerSaveFailed || now-boundary.Local>TimeSpan.FromDays(1);
-        try { records.AddRange(PreviousTimers()); }
-        catch (Exception ex) when (DiagnosticReadError(ex)) { limited=true; }
-
-        var observed=RecentTimers(records,now).ToArray();
-        history["limited"]=limited || observed.Length>=32;
+        var observed=ReviewTimerWindow(now,out bool limited);
+        limited|=now-boundary.Local>TimeSpan.FromDays(1);
+        history["limited"]=limited;
         int matches=0;
         foreach (var item in review["items"]!.AsArray().OfType<Obj>())
         {

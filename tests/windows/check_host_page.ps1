@@ -105,6 +105,20 @@ if ($FixtureBridge) {
  "items":[{"state":"ready","profile":"B","tasks":["StartUp","Award"],"issues":[],"uses":[],"hazards":[],"missing_allow":[]}]}}
 '@
         $model = [Text.Json.Nodes.JsonNode]::Parse($json)
+        $illustration = [Text.Json.Nodes.JsonNode]::Parse(@'
+{"ok":true,"scope":"profiles","review":{"state":"ready","restore_profile":"初始",
+ "today":{"matching_profiles":1,"limited":true},
+ "items":[{"profile":"早班","tasks":["StartUp","Award","Fight"],"combat":[],"today":[
+   {"source":"aa_workflow","matching_tasks":["Award"],"count":2,"last_match_at":"2026-12-13T08:20:00.000+08:00","last_match_day_offset":0},
+   {"source":"maa_native_timer","matching_tasks":["Fight"],"count":1,"last_match_at":"2026-12-13T09:30:00.000+08:00","last_match_day_offset":0}]}]}}
+'@)
+        $example=$cli.GetMethod('ReviewText',$flags).Invoke($null,[object[]]@($illustration,$true))
+        if (!$example.Contains('1 份同名配置') -or !$example.Contains('AA# · 已完成过 领奖 · 2 份回执') -or
+            !$example.Contains('MAA 定时 · 已完成过 作战 · 1 份回执') -or !$example.Contains('今日回执可能不全')) {
+            throw 'The preview must keep two sources separate for one matching profile.'
+        }
+        (Get-PageControl PreviewResult).Text=$example
+        foreach ($width in 720,872,1152) { Assert-Layout $width $review }
         $pending = $reviewType.GetMethod('FromPlan').Invoke($null,[object[]]@($model,'test'))
         if (!$pending) { throw 'Missing confirmation object.' }
         $cli.GetField('hostPage',$flags).SetValue($null,$view)

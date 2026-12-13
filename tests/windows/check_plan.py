@@ -148,6 +148,7 @@ class PlanBox(Mailbox):
     def review_cases(self):
         review = self.preview(ROTATE)["review"]
         assert review["state"] == "ready" and review["restore_profile"] == "默认"
+        assert review["today"]["matching_profiles"]==0 and not any("today" in i for i in review["items"])
         assert [item["profile"] for item in review["items"]] == PROFILES
         assert review["items"][0]["combat"][0]["uneven_series"]
         assert review["items"][0]["tasks"] == ["StartUp", "Award", "Fight"]
@@ -164,6 +165,7 @@ class PlanBox(Mailbox):
                         dict(scope="profiles", profiles=["默认", "默认"])]:
             self.call("start", payload, success=False)
         all_accounts = self.preview(dict(scope="all", expected_accounts=NAMES))
+        assert "today" not in all_accounts["review"] and "today" not in self.preview({})["review"]
         assert all_accounts["review"]["state"] == "scan_pending"
         assert all_accounts["review"]["expected_count"] == 2 and not all_accounts["review"]["accounts_scanned"]
         assert all_accounts["review"]["items"][0]["tasks"] == ["StartUp", "Award"]
@@ -463,7 +465,9 @@ class PlanBox(Mailbox):
         self.reads.clear()
         today=json.loads(self.command("--json","status","--today"))
         assert today["view"]=="today" and today["source"]=="aa_workflow" and today["ok"]
-        assert self.reads==["status"] and len(self.requests)==sent and path.read_bytes()==saved
+        assert self.reads in ([],["status"]) and len(self.requests)==sent and path.read_bytes()==saved
+        if stopped["progress"]["items"][0]["confirmed_at"].startswith(today["date"]):
+            assert self.reads==["status"]
         assert "prior_receipts" not in resumed and "prior_receipts" not in self.call("status")["workflow"]
         rows=today["items"]
         assert today["confirmed"]==len(rows)
@@ -480,6 +484,7 @@ class PlanBox(Mailbox):
         assert not any(n in private for n in (*NAMES,*PROFILES,"request","allow","address","overrides","submitted_tasks"))
         assert all(n not in json.dumps(today) for n in (*NAMES,"profile_pins","allow","request","workflow_id",stopped["id"]))
         assert "AA#" in self.command("status","--today")
+        self.repeat_preview(stopped,resumed)
         self.mode="wrong-host"
         try:
             detached=self.call("status",{"view":"today"})
@@ -491,10 +496,75 @@ class PlanBox(Mailbox):
             damaged=self.call("status",{"view":"today"})
             assert damaged["limited"] and "PRIVATE" not in json.dumps(damaged)
             assert self.call("status",{"view":"brief"},success=False)["workflow"]["progress"]["confirmed"]==1
+            self.mode="cost"
+            missing=json.loads(saved)
+            missing["receipts"][-1]["evidence"]=["private:Completed"]
+            path.write_text(json.dumps(missing),encoding="utf-8")
+            warning=self.preview(ROTATE)["review"]
+            if resumed["progress"]["items"][0]["confirmed_at"].startswith(warning["today"]["date"]):
+                prior=warning["items"][1]["today"][0]
+                assert prior["unknown"]>=1 and warning["today"]["unknown_profiles"]>=1
+                assert warning["items"][1]["missing_allow"]==["stone"]
         finally:
             self.mode="cost"
             path.write_bytes(saved)
         assert len(self.requests)==sent
+
+    def repeat_preview(self, stopped, resumed):
+        timer=self.root/"timer-history-v1.json"
+        assert not timer.exists()
+        self.reads.clear()
+        base=self.preview(ROTATE)
+        assert self.reads==["status","profiles"]
+        review=base["review"]
+        by_profile=dict(zip(PROFILES,review["items"]))
+        for profile,job in zip(PROFILES,(stopped,resumed)):
+            confirmed=job["progress"]["items"][0]
+            if not confirmed["confirmed_at"].startswith(review["today"]["date"]):
+                continue
+            item=by_profile[profile]
+            evidence=item["today"][0]
+            assert evidence["source"]=="aa_workflow" and evidence["matching_tasks"]==["Award","Fight"]
+            assert evidence["last_match_at"]==confirmed["confirmed_at"]
+            assert item["tasks"]==["StartUp","Award","Fight"]
+            assert item["state"]==("needs_approval" if profile==PROFILES[1] else "ready")
+            assert item["missing_allow"]==(["stone"] if profile==PROFILES[1] else [])
+        assert "today" not in self.preview({})["review"]
+        assert "today" not in self.preview(dict(scope="all"))["review"]
+
+        edge=round(time.time()*1000)-20
+        def record(serial,profile,offset,tasks,state="completed"):
+            return dict(Id=f"{serial:032x}",ProfileKey=hashlib.sha256(profile.encode()).hexdigest(),
+                        Start=edge+offset-1,End=edge+offset,Result=state,Tasks=tasks)
+        older=record(1,PROFILES[0],-6,["Fight","Award","Award"])
+        newer=record(2,PROFILES[0],-3,["StartUp"])
+        other=record(3,"private-name",0,["Fight"])
+        skipped=record(4,PROFILES[1],0,[],"failed")
+        tomorrow=record(5,PROFILES[1],86400000,["Award"])
+        try:
+            data=dict(schema=1,runs=[newer,older,other,older,skipped,tomorrow])
+            timer.write_text(json.dumps(data),encoding="utf-8")
+            result=self.preview(ROTATE)
+            first,second=result["review"]["items"]
+            assert result["runs"]==base["runs"] and result["missing_allow"]==base["missing_allow"]==["stone"]
+            assert "maa_native_timer" not in json.dumps(second)
+            stamp=datetime.fromtimestamp(older["End"]/1000).astimezone().isoformat(timespec="milliseconds")
+            if stamp.startswith(result["review"]["today"]["date"]):
+                native=next(r for r in first["today"] if r["source"]=="maa_native_timer")
+                assert native["count"]==1 and native["matching_tasks"]==["Award","Fight"]
+                assert native["last_match_at"]==stamp
+                human=self.command("plan","--profiles",*PROFILES)
+                if stamp.startswith(datetime.now().date().isoformat()):
+                    assert "Native MAA timers" in human and "Rewards, Combat" in human
+            partial=self.preview(dict(scope="profiles",profiles=[PROFILES[1]]))
+            assert partial["review"]["today"]["matching_profiles"]<=1
+            assert "maa_native_timer" not in json.dumps(partial["review"]["items"])
+            timer.write_text("{}",encoding="utf-8")
+            damaged=self.preview(ROTATE)
+            assert damaged["review"]["today"]["limited"] and damaged["runs"]==base["runs"]
+        finally:
+            timer.unlink(missing_ok=True)
+        print("Compared AA# and timer receipts by profile, without changing the selected queues or their grants.")
 
     def timer_history_cases(self, source, selection):
         # Only the observed native queue file is evidence. A nearby log entry,

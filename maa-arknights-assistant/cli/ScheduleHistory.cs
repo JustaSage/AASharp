@@ -73,6 +73,17 @@ internal static partial class Cli
             .OrderByDescending(r=>r.Start).Take(32);
     }
 
+    static TimerRun[] ReviewTimerWindow(DateTimeOffset now,out bool limited)
+    {
+        var records=CheckedTimers(TimerObservations()).ToList();
+        limited=TimerSaveFailed;
+        try { records.AddRange(PreviousTimers()); }
+        catch (Exception ex) when (DiagnosticReadError(ex)) { limited=true; }
+        var observed=RecentTimers(records,now).ToArray();
+        limited|=observed.Length>=32;
+        return observed;
+    }
+
     static void SaveTimerRuns(TimerRun[] snapshot)
     {
         try

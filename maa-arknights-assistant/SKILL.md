@@ -103,6 +103,7 @@ AA# 负责启动 MAA、选择设备、识别游戏画面和执行任务。只调
 
 ## 定时执行
 
+- 预览官方配置时看 `review.today` 和每项 `today`。按来源提醒今天同名配置已完成过的同类任务，`unknown` 表示缺少明细。同名不保证同号，同类不保证同一关卡。让玩家核对，不自动删减或补跑。
 - `maa_plan` 的 `review.native_timers.first` 提示最早的切换配置或启动时刻。`forced=true` 时提醒可能中断本轮。`profile_relation=in_review` 只表示配置名相同，不证明登录账号相同。定时不继承本轮的保护和授权。需要细节再读 `maa_schedule`，不要自动改变定时。
 
 - 问“昨晚定时有没有跑”时，调用 `maa_schedule {"view":"recent"}`。按 `recent.runs` 的日期、配置和结果回答。`recent.triggers` 只表示定时触发或跳过，不能用时间接近、手动提交的回执、唤醒登记或当前设置代替执行证据。记录不全时不要自动补跑。
