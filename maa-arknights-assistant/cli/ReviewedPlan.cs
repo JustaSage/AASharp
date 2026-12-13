@@ -56,7 +56,7 @@ internal static partial class Cli
     static Obj PreviewOnHost(Obj p,ReviewWindow<ReviewedPlan>? window=null)
     {
         var before=new ReviewContext(Str(Current(),"id"),window ?? Reviews);
-        return PreviewPlan(Connected(),p,before);
+        return PreviewPlan(Connected(withTimers:true),p,before);
     }
 
     static bool ProtectedRequest(Obj request) =>

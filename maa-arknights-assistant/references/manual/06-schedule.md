@@ -34,6 +34,7 @@ AA# 在本机 `state/timer-history-v1.json` 保存最多 32 条最近观察，�
 | MCP 字段 | 含义 |
 | --- | --- |
 | `order` 和 `slots` | `order` 按计划时刻列槽位号。`slots` 保留 MAA 槽位顺序。`next` 取时钟仍可能匹配的第一项，仍需核对配置与冲突。 |
+| `first_action` | 最早可能发生的切换配置或开始动作。有时属于稍后开始的另一项定时。手动任务的[运行预览](../tasks.md#开始前核对原生定时)也会提示这一时刻。 |
 | `queue` | 所设配置的勾选任务、关卡与上限、可能的消耗、脚本或结束动作。缺少快照时保留定时信息并告警。 |
 | `projected_profile` 和 `projected_queue` | 预计活动配置。普通定时可能运行另一份配置时，额外列出那份队列。 |
 | `projection` | `scheduled` 表示未发现时间冲突，`preempted` 表示同分钟有更早槽位，`check_profile` 表示可能用错配置，`skip` 表示强制模式下配置不符。`clock_blocked` 表示当前进程的时钟不再匹配该次开始时间。 |

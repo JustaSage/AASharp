@@ -72,6 +72,7 @@ internal static partial class Cli
         result["warnings"]=warnings;
         result["enabled_count"]=rows.Count;
         result["next"]=null;
+        result.Remove("first_action");
         result["native_schedule"]=true;
         var timeline=new List<DailyTimeline.Slot>();
         var indexed=new Dictionary<int,Obj>();
@@ -119,7 +120,8 @@ internal static partial class Cli
         var times=new Dictionary<DateTime,int>();
         // MAA v6.23.3 checks the slots in order and consumes one action per
         // minute. A switch from an earlier timer persists into later checks.
-        foreach (var item in DailyTimeline.Project(timeline,now,Str(result,"profile"),2,last,zone))
+        var projected=DailyTimeline.Project(timeline,now,Str(result,"profile"),2,last,zone,out var firstAction);
+        foreach (var item in projected)
         {
             int slot=item.Slot.Number;
             var row=indexed[slot];
@@ -173,6 +175,19 @@ internal static partial class Cli
             row["projection"]=item.StartPreemptedBy!=null ? "preempted" :
                 item.Mismatch ? (force ? "skip" : "check_profile") : "scheduled";
             result["next"] ??= row.DeepClone();
+        }
+        if (firstAction is { } pending)
+        {
+            var first=new Obj { ["slot"]=pending.Slot.Number,["at"]=Stamp(pending.At),
+                ["start_at"]=Stamp(pending.StartAt),["action"]=pending.Prepare ? "switch_profile" : "start",
+                ["profile_relation"]=custom ? "profile" : "active" };
+            if (custom)
+            {
+                first["profile"]=pending.Slot.Target;
+                first["profile_exists"]=pending.Slot.Available;
+            }
+            if (pending.Clock==DailyTimeline.ClockState.Ambiguous) first["ambiguous"]=true;
+            result["first_action"]=first;
         }
         return result;
     }

@@ -117,6 +117,8 @@ def check(exe, root):
                 if name == "maa_start":
                     assert native["inputSchema"].pop("required") == ["plan_id"]
                     assert fields.pop("plan_id") == {"type":"string"}
+                else:
+                    assert "review.native_timers" in tools[name]["description"]
                 assert "start_request" in tools[name]["description"]
                 assert fields.pop("remaining_from") == {"type":"string"}
                 assert fields.pop("stage") == {"type":"string"}

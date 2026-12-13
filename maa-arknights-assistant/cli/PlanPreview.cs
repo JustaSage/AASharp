@@ -67,6 +67,39 @@ internal static partial class Cli
         item["conflicts_with"]!.AsArray().Add(Str(other,"profile"));
     }
 
+    // Advisory only. Never attach the native job, credentials or another
+    // profile's settings to the manual request, approval or persisted workflow.
+    static Obj ReviewTimers(Obj gui,Arr items)
+    {
+        var unavailable=new Obj { ["state"]="unavailable" };
+        if (gui["plan_timers"] is not Obj raw || !Flag(raw,"ok") ||
+            Int(gui,"pid")<=0 || Int(raw,"pid")!=Int(gui,"pid") || Str(raw,"profile")!=Str(gui,"profile") ||
+            raw["slots"] is not Arr {Count:<=8}) return unavailable;
+        try
+        {
+            var plan=DescribeSchedule(raw,DateTime.Now,"unchecked");
+            int count=Int(plan,"enabled_count");
+            var notice=new Obj { ["enabled_count"]=count,["forced"]=Flag(plan,"forced"),
+                ["state"]=count==0 ? "off" : "check_schedule" };
+            if (plan["warnings"]!.AsArray().Any(w=>Str(w,"code")=="INVALID_TIME")) return unavailable;
+            if (plan["first_action"] is not Obj first) return notice;
+            var action=first.DeepClone().AsObject();
+            if (Str(action,"profile_relation")=="profile")
+            {
+                bool selected=items.Any(row=>Str(row,"profile")==Str(action,"profile"));
+                action["profile_relation"]=selected?"in_review":"other_profile";
+                if (!selected) action.Remove("profile");
+            }
+            notice["state"]="upcoming";
+            notice["first"]=action;
+            return notice;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or FormatException or JsonException)
+        {
+            return unavailable;
+        }
+    }
+
     static Obj BuildReview(Obj gui,Obj request,Arr items)
     {
         string scope=Str(request,"scope","current");
@@ -85,6 +118,7 @@ internal static partial class Cli
         var summary=new Obj {
             ["state"]=busy || blocked>0 ? "blocked" : approval>0 ? "needs_approval" : scope=="all" ? "scan_pending" : "ready",
             ["native_run_tracking"]=Flag(gui,"native_run_tracking"),
+            ["native_timers"]=ReviewTimers(gui,items),
             ["busy"]=busy, ["blocked_count"]=blocked, ["approval_count"]=approval,
             ["preserve_inventory"]=Flag(request,"preserve_inventory"), ["items"]=items
         };

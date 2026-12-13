@@ -220,6 +220,11 @@ def check(dotnet, mock, hook, exe, root):
             preview = mcp.call("plan", scope="profiles")
             assert preview["ok"] and preview["review"]["approval_count"] == 2, preview
             assert preview["review"]["native_run_tracking"]
+            reminder = preview["review"]["native_timers"]
+            assert reminder["enabled_count"] == 2 and reminder["state"] == "upcoming"
+            assert reminder["first"]["slot"] == 1 and reminder["first"]["profile_relation"] == "in_review"
+            assert "plan_timers" not in json.dumps(preview) and "target" not in reminder["first"]
+            assert timers["first_action"]["profile_relation"] == "profile" and "target" not in timers["first_action"]
             assert preview["missing_allow"] == ["medicine", "stone"]
             assert "never-export-this" not in json.dumps(preview) and "start_request" not in preview
             request = dict(scope="profiles", profiles=["test", "夜班 / B"])

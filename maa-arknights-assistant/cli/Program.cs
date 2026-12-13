@@ -63,7 +63,7 @@ internal static partial class Cli
                 return Schedule(p.Count!=0);
             case "configure": return Configure(p);
             case "accounts": return Accounts(p);
-            case "plan": return PreviewPlan(Connected(), p);
+            case "plan": return PreviewPlan(Connected(withTimers:true), p);
             case "start": return Submit(p);
             case "stop": return Stop(p);
             case "shutdown": return Shutdown(p);

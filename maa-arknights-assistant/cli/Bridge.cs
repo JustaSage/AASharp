@@ -255,17 +255,18 @@ internal static partial class Cli
 #endif
         return gui;
     }
-    static Obj Connected(bool launch=false,bool skipAutoRun=true)
+    static Obj Connected(bool launch=false,bool skipAutoRun=true,bool withTimers=false)
     {
         var exe=AppPath() ?? throw new InvalidOperationException("尚未安装 AA# 安装的 MAA，请运行 aa# setup");
+        Obj Status(double timeout) => VerifiedApp(Rpc("status",withTimers ? new Obj {["with_timers"]=true} : null,timeout),exe);
 #if MAA_HOST
-        if (InMaaHost) return VerifiedApp(Rpc("status",timeout:3),exe);
+        if (InMaaHost) return Status(3);
 #endif
-        try { return VerifiedApp(Rpc("status",timeout:2),exe); }
+        try { return Status(2); }
         catch (TimeoutException) when (launch) { }
         using var guard=FileLock(Path.Combine(Dir,"launch.lock"));
         Require(exe==AppPath(),"启动时 MAA 发生变化");
-        try { return VerifiedApp(Rpc("status",timeout:1),exe); }
+        try { return Status(1); }
         catch (TimeoutException) { }
         Require(Path.IsPathFullyQualified(exe) && Path.GetFileName(exe).Equals("MAA.exe",StringComparison.OrdinalIgnoreCase)
             && File.Exists(exe) && File.Exists(Path.ChangeExtension(exe,"dll")), "AA# 安装的 MAA 组件不完整");
@@ -279,7 +280,7 @@ internal static partial class Cli
             {
                 try
                 {
-                    var ready=VerifiedApp(Rpc("status",timeout:2),exe);
+                    var ready=Status(2);
                     Require(Int(ready,"pid")==proc.Id,"MAA 正在重启，请重新核对进程");
                     return ready;
                 }
@@ -338,7 +339,7 @@ internal static partial class Cli
         using var started=Process.Start(psi) ?? throw new InvalidOperationException("无法启动 MAA");
         for (int i=0;i<12;i++)
         {
-            try { return VerifiedApp(Rpc("status",timeout:2),exe); }
+            try { return Status(2); }
             catch (TimeoutException) { Thread.Sleep(500); }
         }
         throw new TimeoutException("GUI 未连接，请检查启动弹窗");

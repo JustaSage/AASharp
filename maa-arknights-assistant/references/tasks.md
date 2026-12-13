@@ -26,6 +26,17 @@ Windows AA# preview.10 起，在 MAA 的「AA# → 运行预览」中选择当�
 
 关卡可能受周计划、备选关卡和剿灭设置影响。次数上限与连战倍率不整除时会提示。达到掉落目标或理智不足也可能提前结束。普通药的数量不含临期药。另见 MAA 的[理智作战说明](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/docs/zh-cn/manual/introduction/combat.md)。
 
+### 开始前核对原生定时
+
+例如，现在是 23:55。上次已完成主号，打算用 `aa# plan --remaining` 接续小号。若 MAA 定在 00:05 执行另一份配置，最早可能在 00:03 就切换。AA# 在同一次预览中提醒这两个动作里哪个先到。它不推算日常需要多久，也不会替你暂停或重排定时。
+
+助手直接读取 `maa_plan` 的 `review.native_timers`。预览只取当前宿主的定时设置，不另查账号、日志或 Windows 计划任务。需要完整时间表时再看[未来 24 小时](manual/06-schedule.md#未来-24-小时)。
+
+- `state=upcoming` 时，`first.at` 是本地时间，`first.action` 区分 `switch_profile` 与 `start`。`first.start_at` 是对应的计划开始时间。`first.ambiguous=true` 表示本地时钟会重复这个分钟。
+- `first.profile_relation=in_review` 表示定时配置也在本次预览中，同名配置不能证明同一游戏账号。`other_profile` 表示另一份配置，回执省略其名称。`active` 表示届时的活动配置，可能随轮换变化。
+- `forced=true` 时，原生定时可能中断手动任务。普通定时在忙碌时可能跳过。本轮的仓库保护和临时设置不改变 MAA 原生定时。提醒不授予权限，也不会阻止确认本轮计划。
+- `off` 表示确认没有启用的定时。`unavailable` 表示无法可靠读取设置。`check_schedule` 表示有定时，但当前没有可预告的动作。配置、时间和进程都可能改变，启动前可重新预览。
+
 ### 按确认过的计划启动
 
 从 Windows preview.10 起，原生 MCP 和 `aa# call` 的 `maa_start` 都需要本次预览的 `plan_id`。手动使用 `aa# start` 仍按当时的 MAA 队列执行。旧版 preview.9 没有这一项保护。

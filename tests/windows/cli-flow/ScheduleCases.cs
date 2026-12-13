@@ -83,6 +83,39 @@ internal static partial class Cli
                 ["settings"]=new Obj{ ["StagePlan"]=new Arr("1-7"),["UseStone"]=true,["StoneCount"]=2 }},
             new Obj{["type"]="Recruit",["enabled"]=false,["settings"]=new Obj{["UseExpedited"]=true}}) };
         var profileData=new Dictionary<string,Obj>{{"Default",original},{"Morning",alternate}};
+        var reviewGui=new Obj{["pid"]=42,["profile"]="Default",["idle"]=true};
+        var upcoming=raw.DeepClone().AsObject();
+        upcoming["pid"]=42;
+        upcoming["forced"]=true;
+        var soon=DateTime.Now.AddMinutes(10);
+        upcoming["slots"]=new Arr(Timer(1,soon.Hour,soon.Minute,"Morning"));
+        reviewGui["plan_timers"]=upcoming;
+        var reviewRequest=new Obj {["scope"]="profiles",["profiles"]=new Arr("Morning"),
+            ["preserve_inventory"]=true,["remaining_from"]="prior"};
+        var summary=BuildReview(reviewGui,reviewRequest,new Arr(new Obj {["profile"]="Morning",["tasks"]=new Arr("Award"),["combat"]=new Arr()}));
+        Require(Str(summary["native_timers"]?["first"],"action")=="switch_profile",
+            "remaining preview missed the native profile change before the next start");
+        var first=summary["native_timers"]!["first"];
+        Require(Str(first,"profile_relation")=="in_review" && Str(first,"at")==soon.AddMinutes(-2).ToString(ClockFormat,CultureInfo.InvariantCulture)
+            && Str(first,"start_at")==soon.ToString(ClockFormat,CultureInfo.InvariantCulture) &&
+            Flag(summary["native_timers"],"forced") && !Json(summary).Contains("private"),"first intervention");
+        var display=new Obj {["ok"]=true,["scope"]="profiles",["review"]=summary,["remaining_request"]=reviewRequest};
+        Require(ReviewText(display,true).Contains("切换到本轮配置") && ReviewText(display,true).Contains("强制定时可能中断") &&
+            ReviewText(display,false).Contains("inventory protection does not apply"),"visible timer advice");
+        var selected=new Arr(new Obj {["profile"]="Default"});
+        var other=ReviewTimers(reviewGui,selected);
+        Require(Str(other["first"],"profile_relation")=="other_profile" && !Json(other).Contains("Morning"),"private profile");
+        upcoming["custom_profile"]=false;
+        var active=ReviewTimers(reviewGui,selected);
+        Require(Str(active["first"],"profile_relation")=="active" && Str(active["first"],"action")=="start" &&
+            active["first"]!["profile"]==null,"active profile not yet known");
+        upcoming["pid"]=43;
+        Require(Str(ReviewTimers(reviewGui,selected),"state")=="unavailable","wrong process");
+        upcoming["pid"]=42;
+        upcoming["slots"]=new Arr(Timer(1,25,0));
+        Require(Str(ReviewTimers(reviewGui,selected),"state")=="unavailable","bad time");
+        upcoming["slots"]=new Arr();
+        Require(Str(ReviewTimers(reviewGui,selected),"state")=="off","empty schedule");
         AttachScheduledQueues(near,profileData);
         Require(Str(near["next"]!["projected_queue"],"account_mode")=="configured" &&
             Json(near["next"]!["queue"]!["tasks"]!)=="[\"Award\"]" &&

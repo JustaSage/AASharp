@@ -210,6 +210,9 @@ function Assert-FixturePreview([int] $ProcessId) {
         $text.Current.Name -notmatch '保护仓库已开启') { throw "Missing protected preview: $($text.Current.Name)" }
     $preview=Invoke-FixtureTool maa_plan @{scope='current';preserve_inventory=$true}
     if (!$preview.review.native_run_tracking) { throw 'Missing MAA running state subscription.' }
+    if ($preview.review.native_timers.state -ne 'off' -or $preview.review.native_timers.enabled_count -ne 0) {
+        throw 'A preview must distinguish an empty MAA schedule from an unavailable one.'
+    }
     if (!$preview.review.preserve_inventory -or $preview.review.items.Count -ne 1 -or
         $preview.missing_allow.Count -ne 0 -or (Test-Path -LiteralPath (Join-Path $TestDir 'workflow.json'))) {
         throw 'Preview should remain read-only and require no resources.'

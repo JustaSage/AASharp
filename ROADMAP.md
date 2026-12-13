@@ -182,6 +182,14 @@
 - **复用**　[DailyTimeline.cs](maa-arknights-assistant/cli/DailyTimeline.cs)与独立用例按 CC0 提供。旧的四参数调用保留，可选传入时区和调度器上次检查的分钟。MAA 内部字段的读取留在 [AGPL 适配层](maa-arknights-assistant/bridge/windows/Schedule.cs)。
 - **下一步**　把任务中断后的核对结果与下一次原生定时放在一起，帮助用户决定是否继续，防止误把原生定时当成有仓库保护的 AA# 轮换。
 
+### 第 23 轮 · 手动接续前看见下一次原生定时
+
+- **问题**　模拟接续只剩小号，计划开始前两分钟 MAA 将切换配置，原预览却没有提醒。仅看定时的开始时间可能来不及处理。
+- **改进**　[运行预览](maa-arknights-assistant/references/tasks.md#开始前核对原生定时)从同一次状态快照中找出最早匹配的切换或开始，提示强制定时、普通定时和仓库保护的区别。未选配置省略名称。提醒不进入启动请求，不增加授权或后台动作。
+- **验证**　[原先漏报的用例](tests/windows/cli-flow/ScheduleCases.cs)检查切换时间、配置隐私、空定时与读取失败。[双号接续测试](tests/windows/check_plan.py)核对仅读取一次状态和一次配置清单，保留原有接续范围与权限。[独立用例](tests/standalone/Program.cs)覆盖跨日、临时定时、跳时、已检查分钟和同分钟优先顺序。
+- **复用**　[DailyTimeline.cs](maa-arknights-assistant/cli/DailyTimeline.cs)中的 `PendingAction` 和示例按 CC0 提供。输入时段与当前配置即可获得下一个可能动作，无需安装 MAA。读取 MAA 快照的桥接层仍按 AGPL 提供。
+- **下一步**　核对定时接管与 AA# 中断回执的先后关系，防止一次旧的接续建议造成重复执行。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

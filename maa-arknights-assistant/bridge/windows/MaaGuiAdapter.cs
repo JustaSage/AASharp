@@ -419,7 +419,7 @@ internal static partial class Gui
         }
     }
 
-    static object Snapshot()
+    static object Snapshot(bool withTimers)
     {
         bool tracking=WatchNativeRuns();
         var rows = ((IEnumerable)Get(Queue,"TaskItemViewModels")).Cast<object>().ToArray();
@@ -434,9 +434,17 @@ internal static partial class Gui
             .Select(s => s[..Math.Min(400,s.Length)]).ToArray();
         string adb = (string)Get(Connect,"AdbPath");
 
+        Obj? timers=null;
+        if (withTimers)
+        {
+            // Sample on the same UI turn as the task list. A preview never
+            // needs history, Windows task registration or an extra IPC round.
+            try { timers=ReadTimers(); timers.Remove("task_name"); }
+            catch { timers=null; } // Optional on an older or partially initialized host.
+        }
         string dir = AppContext.BaseDirectory;
         return new { ok=true, platform="windows", pid=Environment.ProcessId, idle=Idle && !busy,
-            native_run_tracking=tracking,
+            native_run_tracking=tracking, plan_timers=timers,
             resource_update=AASharp.Cli.ResourceReport(),
             injected_label=InjectionLabel.Status(),
             profile=Get(Get(Factory,"Root"),"Current"), client=Client, connection=Pc ? "PC":"adb",
@@ -601,7 +609,7 @@ internal static partial class Gui
     public static object Handle(JsonElement req)
     {
         string action=req.GetProperty("action").GetString()!;
-        if (action=="status") return Snapshot();
+        if (action=="status") return Snapshot(req.TryGetProperty("with_timers",out var timers) && timers.ValueKind==JsonValueKind.True);
         if (req.TryGetProperty("pid",out var pid) && pid.GetInt32()!=Environment.ProcessId) throw new Exception("MAA 实例已变更");
         if (action=="profiles") return Profiles(req);
         if (action=="schedule") return ReadTimers(includeHistory:true);

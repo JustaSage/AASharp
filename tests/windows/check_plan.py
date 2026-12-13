@@ -19,6 +19,7 @@ class PlanBox(Mailbox):
         super().__init__(root, exe)
         self.reads = []
         self.interrupt = ""
+        self.native_profile = None
 
     def snapshot(self, name):
         gui = super().snapshot(name)
@@ -69,6 +70,14 @@ class PlanBox(Mailbox):
     def reply(self, request):
         if request["action"] in ("status", "profiles"):
             self.reads.append(request["action"])
+        if self.native_profile is not None and request["action"] == "status" and request.get("with_timers"):
+            reply = super().reply(request)
+            due = datetime.now() + timedelta(minutes=10)
+            slot = dict(slot=4, hour=due.hour, minute=due.minute, profile=self.native_profile,
+                        profile_exists=True, different_config=self.profile != self.native_profile)
+            reply["plan_timers"] = dict(ok=True, pid=self.pid, profile=self.profile, slots=[slot],
+                                        custom_profile=True, forced=True, task_name="private task")
+            return reply
         if (self.interrupt == "boundary" and request["action"] == "switch_profile"
                 and request["profile"] == PROFILES[1]):
             job = json.loads((self.root / "workflow.json").read_text(encoding="utf-8"))
@@ -99,6 +108,30 @@ class PlanBox(Mailbox):
         assert all(n not in raw for n in NAMES + ["ＡＢ３", "ab3-test", "private", "profile_pins", "AccountName\": \"123"])
         assert before == len(self.requests)
         return plan
+
+    def await_terminal_record(self, run_id, seconds):
+        # Windows can briefly deny a read while the worker replaces this
+        # fixture's file. Poll the same receipt, never submit the job again.
+        path = self.root / "workflow.json"
+        deadline = time.monotonic() + seconds
+        blocked = 0
+        while time.monotonic() < deadline:
+            if self.error:
+                raise self.error
+            try:
+                record = path.read_bytes()
+            except (FileNotFoundError, PermissionError):
+                blocked += 1
+                if blocked >= 5:
+                    raise
+            else:
+                blocked = 0
+                job = json.loads(record)
+                assert job["id"] == run_id, "The fixture switched workflows"
+                if job["state"] in ("failed", "stopped", "completed", "needs_attention"):
+                    return job, record
+            time.sleep(.1)
+        raise AssertionError("The accepted workflow did not finish in time")
 
     def review_cases(self):
         review = self.preview(ROTATE)["review"]
@@ -356,7 +389,30 @@ class PlanBox(Mailbox):
         self.profile, self.mode, self.interrupt = "默认", "protected", "boundary"
         clean = self.run_job(dict(ROTATE,preserve_inventory=True), "stopped")
         self.interrupt = ""
+        self.native_profile = PROFILES[1]
+        self.reads.clear()
         plan = self.preview({"remaining_from":clean["id"]})
+        assert self.reads == ["status", "profiles"], self.reads
+        upcoming = plan["review"]["native_timers"]
+        first = upcoming["first"]
+        assert upcoming["forced"] and upcoming["state"] == "upcoming" and first["slot"] == 4
+        # The handoff already selected the unstarted profile before cancellation.
+        assert self.profile == PROFILES[1]
+        assert first["action"] == "start" and first["profile_relation"] == "in_review"
+        assert first["profile"] == PROFILES[1]
+        assert first["at"] == first["start_at"]
+        text = self.command("plan", "--remaining")
+        assert "Forced start can interrupt" in text and "does not apply to MAA timers" in text
+        self.native_profile = "private unselected profile"
+        redacted = self.preview({"remaining_from":clean["id"]})
+        other = redacted["review"]["native_timers"]["first"]
+        assert other["profile_relation"] == "other_profile" and "profile" not in other
+        assert other["action"] == "switch_profile"
+        assert datetime.fromisoformat(other["start_at"]) - datetime.fromisoformat(other["at"]) == timedelta(minutes=2)
+        assert redacted["remaining_request"] == plan["remaining_request"]
+        assert "native_timers" not in plan["remaining_request"]
+        self.native_profile = None
+        assert self.preview({"remaining_from":clean["id"]})["review"]["native_timers"]["state"] == "unavailable"
         assert plan["remaining_request"]["preserve_inventory"] and not plan["missing_allow"]
         assert plan["review"]["items"][0]["tasks"] == ["StartUp","Award","Mall"]
         assert self.clickable(plan,clean["id"]) == plan["remaining_request"]
@@ -445,12 +501,7 @@ class PlanBox(Mailbox):
                 def finish(request,state):
                     accepted=call("start",request)
                     assert accepted["state"]=="queued",accepted
-                    for _ in range(300):
-                        if self.error: raise self.error
-                        record=(self.root/"workflow.json").read_bytes()
-                        job=json.loads(record)
-                        if job["state"] in ("failed","completed","needs_attention"): break
-                        time.sleep(.1)
+                    job,record=self.await_terminal_record(accepted["id"],30)
                     assert job["state"]==state and job["id"]==accepted["id"],job
                     assert request["plan_id"].encode() not in record
                     assert not any(n.encode() in record for n in NAMES)
@@ -503,11 +554,7 @@ class PlanBox(Mailbox):
                 def complete(selected):
                     queued=page("submit",selected)
                     assert queued["state"]=="queued",queued
-                    for _ in range(350):
-                        if self.error: raise self.error
-                        job=json.loads((self.root/"workflow.json").read_bytes())
-                        if job["state"] in ("failed","completed","needs_attention"): break
-                        time.sleep(.1)
+                    job,_=self.await_terminal_record(queued["id"],35)
                     assert job["state"]=="completed" and queued["id"]==job["id"],job
                     assert page("submit",selected)["code"]=="PLAN_SUBMITTED"
                     return [r for r in self.requests if r["action"]=="start"]

@@ -77,6 +77,31 @@ internal static partial class Cli
             lines.Add(zh?"仅包含上次尚未开始的配置，资源授权需重新确认。":"Only unstarted profiles. Previous approvals do not carry over.");
         if (Flag(summary,"busy")) lines.Add(zh?"当前有任务或准备工作，暂不能开始。":"Busy. Wait for the current operation to finish.");
         if (Flag(summary,"preserve_inventory")) lines.Add(zh?"保护仓库已开启。":"Inventory protection is on.");
+        if (summary["native_timers"] is Obj timers)
+        {
+            if (timers["first"] is Obj first)
+            {
+                string at=Str(first,"at").Replace('T',' ');
+                string action=Str(first,"action")=="switch_profile" ? (zh?"切换到":"switch to") : (zh?"开始":"start");
+                string target=Str(first,"profile_relation") switch {
+                    "in_review"=>zh?$"本轮配置「{VisibleLabel(Str(first,"profile"))}」":$"selected profile {VisibleLabel(Str(first,"profile"))}",
+                    "other_profile"=>zh?"另一份配置":"another profile",
+                    _=>zh?"届时的活动配置":"the profile active then"
+                };
+                lines.Add(zh?$"MAA 定时 #{Int(first,"slot")} 最早可能在 {at} {action}{target}。":
+                    $"MAA timer #{Int(first,"slot")} may {action} {target} at {at}.");
+                if (Flag(first,"ambiguous")) lines.Add(zh?"这个本地时间会重复，请核对记录。":"This local time repeats. Check activity.");
+                if (first["profile_exists"]!=null && !Flag(first,"profile_exists"))
+                    lines.Add(zh?"定时指向的配置不存在，请检查设置。":"The scheduled profile is missing. Check MAA settings.");
+                lines.Add(Flag(timers,"forced")
+                    ? zh?"强制定时可能中断本轮。":"Forced start can interrupt this run."
+                    : zh?"本轮若仍在执行，普通定时可能跳过。":"A normal timer can be skipped while this run is busy.");
+                if (Flag(summary,"preserve_inventory"))
+                    lines.Add(zh?"本轮的仓库保护不适用于 MAA 定时。":"This run's inventory protection does not apply to MAA timers.");
+            }
+            else if (Str(timers,"state") is "unavailable" or "check_schedule")
+                lines.Add(zh?"未能确定下一次定时，请查看 MAA 定时设置。":"Next timer not confirmed. Check MAA settings.");
+        }
         if (scope=="all")
         {
             int count=Int(summary,"expected_count");

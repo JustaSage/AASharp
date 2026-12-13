@@ -50,6 +50,9 @@ public static class DailyTimeline
 
     readonly record struct ActionAt(DateTime At,Occurrence Row,bool Prepare,bool NextDay=false);
 
+    /// <summary>The first winning change or start, even when its start falls just beyond the window.</summary>
+    public readonly record struct PendingAction(Slot Slot,DateTime At,DateTime StartAt,bool Prepare,ClockState Clock);
+
     /// <summary>
     /// Assumes each winning action succeeds immediately and the selected configuration
     /// persists. A projection is not evidence that an action actually ran.
@@ -64,8 +67,13 @@ public static class DailyTimeline
     /// </summary>
     public static IReadOnlyList<Occurrence> Project(IEnumerable<Slot> slots,DateTime localNow,
         string current,int leadMinutes,DateTime? lastVisited,TimeZoneInfo? zone)
+        => Project(slots,localNow,current,leadMinutes,lastVisited,zone,out _);
+
+    public static IReadOnlyList<Occurrence> Project(IEnumerable<Slot> slots,DateTime localNow,
+        string current,int leadMinutes,DateTime? lastVisited,TimeZoneInfo? zone,out PendingAction? first)
     {
         if (leadMinutes is <=0 or >=1440) throw new ArgumentOutOfRangeException(nameof(leadMinutes));
+        first=null;
         var now=Minute(localNow);
         var index=new HashSet<int>();
         var result=new List<Occurrence>();
@@ -102,6 +110,9 @@ public static class DailyTimeline
             if (events.Length==0) continue;
             var clock=CheckClock(minute.Key,now,lastVisited,zone);
             var winner=events[0];
+            if (first==null && CanMatch(clock) && !(winner.Prepare && winner.Row.Slot.ProbeOnly))
+                first=new PendingAction(winner.Row.Slot,minute.Key,
+                    winner.NextDay ? winner.Row.StartAt.AddDays(1) : winner.Row.StartAt,winner.Prepare,clock);
             var competingStart=events.FirstOrDefault(e=>!e.Prepare).Row;
             foreach (var e in events)
             {

@@ -150,6 +150,20 @@ Check(held[0].StartClock==DailyTimeline.ClockState.Behind && !DailyTimeline.CanM
 Check(held[1].PrepareClock==DailyTimeline.ClockState.Behind && held[1].Mismatch && held[1].ActiveAtStart=="A");
 Check(DailyTimeline.CheckClock(midnight,midnight.AddSeconds(35),midnight,TimeZoneInfo.Utc)==DailyTimeline.ClockState.Visited);
 Check(DailyTimeline.CheckClock(midnight.AddMinutes(1),midnight,midnight,TimeZoneInfo.Utc)==DailyTimeline.ClockState.Open);
+// The next intervention may be a configuration change for a later start.
+DailyTimeline.Project([new(1,new(0,5)),new(2,new(0,6),"B")],midnight,"A",2,null,null,out var firstAction);
+Check(firstAction is {Prepare:true,Slot.Number:2} && firstAction.Value.At==midnight.AddMinutes(4));
+DailyTimeline.Project([new(1,new(0,2),"B"),new(2,new(0,0))],midnight,"A",2,midnight,null,out var afterTick);
+Check(afterTick is {Prepare:false,Slot.Number:1} && afterTick.Value.At==midnight.AddMinutes(2));
+DailyTimeline.Project([new(1,new(0,0),"B")],midnight,"A",2,midnight,null,out var tomorrow);
+Check(tomorrow is {Prepare:true} && tomorrow.Value.At==midnight.AddDays(1).AddMinutes(-2) &&
+    tomorrow.Value.StartAt==midnight.AddDays(1));
+DailyTimeline.Project([new(1,new(0,0),"B",Repeats:false)],midnight,"A",2,midnight,null,out var temporary);
+Check(temporary==null);
+DailyTimeline.Project([new(1,new(3,0),"B")],spring,"A",2,null,seasonal,out var afterGap);
+Check(afterGap is {Prepare:false,Slot.Number:1} && afterGap.Value.At.Hour==3);
+DailyTimeline.Project([new(1,new(0,3),ProbeOnly:true),new(2,new(0,1))],midnight,"A",2,null,null,out var probe);
+Check(probe is {Prepare:false,Slot.Number:1} && probe.Value.At==midnight.AddMinutes(3));
 
 // A reviewed plan is a one-use copy. A late click cannot submit a different batch.
 var readyTail=JsonNode.Parse("""
