@@ -478,6 +478,14 @@
 - **复用**　[RotationHistory.cs](maa-arknights-assistant/cli/RotationHistory.cs)、[RunReport.cs](maa-arknights-assistant/cli/RunReport.cs) 和 [RunHistory.cs](maa-arknights-assistant/cli/RunHistory.cs) 采用 CC0，依赖 AA# 的工作流与显示逻辑。可单独取用的批次核对仍在 [BatchSequence.cs](maa-arknights-assistant/cli/BatchSequence.cs)。桥接和合并发行物许可不变。
 - **下一步**　预览剩余配置时先说明哪些已经完成，明确划分接下来将执行的范围。
 
+### 第 60 轮 · 继续之前先看哪些配置不会再跑
+
+- **问题**　预览只有「1. 晚班」，容易让人以为顺序变了，或误把早班重新加回去。
+- **改进**　先列已完成、本次不再执行的配置，再按原序号展示本次队列、消耗与授权。使用已核对的名单，不额外读取配置。旧回执只供核对，保持提交内容和授权检查不变。
+- **验证**　[第二次接续](tests/native-diagnostics/RotationChecks.cs)的预览保留前三份，待执行项从第 4 份开始。改序或丢失历史时不显示错误序号。[终端](tests/windows/check_plan.py)、[MCP](tests/windows/check_maa_host.py) 和 [AA# 页](tests/windows/check_host_page.ps1)核对了已完成区、待执行区和实际请求。
+- **复用**　[RemainingProfiles.cs](maa-arknights-assistant/cli/RemainingProfiles.cs) 和 [ReviewText.cs](maa-arknights-assistant/cli/ReviewText.cs) 采用 CC0，依赖 AA#。独立的[一次性确认](maa-arknights-assistant/bridge/windows/RemainingReview.cs)和[批次核对](maa-arknights-assistant/cli/BatchSequence.cs)也可通过 `aa# examples --export` 取用。合并程序仍为 AGPL。
+- **下一步**　让重新连接的助手分清「切换下一份配置」「还原初始配置」和「需要核对的中断」。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

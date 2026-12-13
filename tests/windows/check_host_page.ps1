@@ -118,9 +118,17 @@ if ($FixtureBridge) {
 {"ok":true,"scope":"profiles","hazards":[],"missing_allow":[],
  "remaining_request":{"scope":"profiles","profiles":["B"],"remaining_from":"test"},
  "review":{"state":"ready","busy":false,"preserve_inventory":false,
- "items":[{"state":"ready","profile":"B","tasks":["StartUp","Award"],"issues":[],"uses":[],"hazards":[],"missing_allow":[]}]}}
+ "rotation":{"state":"tracked","confirmed":1,"total":2,"completed_items":[{"rotation_index":1,"profile":"A"}]},
+ "items":[{"state":"ready","profile":"B","rotation_index":2,"tasks":["StartUp","Award"],"combat":[],"issues":[],"uses":[],"hazards":[],"missing_allow":[]}]}}
 '@
         $model = [Text.Json.Nodes.JsonNode]::Parse($json)
+        $preview=$cli.GetMethod('ReviewText',$flags).Invoke($null,[object[]]@($model,$true))
+        if (!$preview.Contains('已完成 1 / 2') -or !$preview.Contains('1. A') -or !$preview.Contains('2. B  唤醒 → 领奖') -or
+            $preview.IndexOf('1. A') -ge $preview.IndexOf('本次只继续') -or $preview.IndexOf('本次只继续') -ge $preview.IndexOf('2. B')) {
+            throw "Previous work mixed into remaining selection $preview"
+        }
+        (Get-PageControl PreviewResult).Text=$preview
+        foreach ($width in 720,872,1152) { Assert-Layout $width $review }
         $illustration = [Text.Json.Nodes.JsonNode]::Parse(@'
 {"ok":true,"scope":"profiles","review":{"state":"ready","restore_profile":"初始",
  "today":{"matching_profiles":1,"limited":true},

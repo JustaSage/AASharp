@@ -248,6 +248,12 @@ Windows AA# preview.10 起，先看 AA# 页的「当前任务」、`aa# status` 
 
 例如主号完成，小号尚未开始时，可点击「预览剩余配置」或运行 `aa# plan --remaining`，不会切换账号。若小号只完成切号，或运行中断且回执不全，AA# 会要求先核对结果。全部队列完成后即使还原原配置失败，也不会建议重跑。
 
+预览先列出「1. 主号」已完成，本次不再执行，再列出「2. 小号」接下来要运行的任务。接续多次时，序号仍按最初选择的顺序。
+
+- `review.rotation.state=tracked` 时，`completed_items` 列出整次轮换中已核对完成的配置，`confirmed` 是已完成数，`remaining` 是本次待执行数。文本最多展开前四份已完成配置，完整清单可用 `aa# plan --remaining --json` 查看。
+- 只核对 `review.items` 里的本次任务和消耗，按返回的 `start_request` 提交。已完成行只用于说明，不含旧授权，也不加入请求。
+- 更早的记录无法核对时，`state=unavailable`，`last_run_confirmed` 只统计最近一轮。待执行清单仍须独立通过配置、顺序和完整回执检查。
+
 「尚未开始」仅指上次 AA# 轮换。中断期间，MAA 可能通过原生定时运行过同名配置。接续预览会用上次工作流的最后更新时间对照[已观察的原生队列](manual/06-schedule.md#过去-24-小时)，不把单独的触发日志或手动任务归为定时。
 
 - `review.timer_history.state=review` 时，查看 `review.items[].timer_activity`。`count` 是同名配置匹配的记录数，`state`、`started_at` 和 `timing` 描述最近一次。`after` 表示在中断后开始，`overlap` 表示执行时段与中断时刻交叠或时间相同。

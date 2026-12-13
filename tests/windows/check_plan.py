@@ -385,7 +385,15 @@ class PlanBox(Mailbox):
         prior = {"remaining_from":stopped["id"]}
         result = self.preview(prior)
         assert self.clickable(result, stopped["id"]) is None  # Requires a fresh resource approval.
-        assert "Only unstarted profiles" in self.command("plan","--remaining")
+        context=result["review"]["rotation"]
+        assert context["state"]=="tracked" and context["runs"]==context["confirmed"]==context["remaining"]==1
+        assert context["total"]==2 and result["review"]["items"][0]["rotation_index"]==2
+        first,=context["completed_items"]
+        assert first["profile"]==PROFILES[0] and first["confirmed_at"]==report["items"][0]["confirmed_at"]
+        assert first["completed_tasks"]==report["items"][0]["completed_tasks"]
+        assert not any(key in json.dumps(context) for key in ("allow","target","ProfileKey",stopped["id"]))
+        notice=self.command("plan","--remaining")
+        assert "Already completed · 1 of 2" in notice and notice.index("1. 早班")<notice.index("Only unstarted profiles")<notice.index("2. 晚班")
         assert self.preview({"remaining_from":"latest"})["remaining_request"] == result["remaining_request"]
         assert result["missing_allow"] == ["stone"] and len(result["runs"]) == 1
         request = result["remaining_request"]

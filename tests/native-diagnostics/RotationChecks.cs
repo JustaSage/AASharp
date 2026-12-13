@@ -85,6 +85,30 @@ internal static partial class Cli
             ProgressText(expanded,false).Contains("3. Gamma · completed earlier") &&
             ProgressText(expanded,true).Contains("4. Delta · 已完成"),"missing names preserve original positions and times");
 
+        static Obj Review(params string[] labels) => new Obj { ["items"]=new Arr(labels.Select(name=>
+            (JsonNode)new Obj { ["profile"]=name,["tasks"]=new Arr("StartUp"),["combat"]=new Arr() }).ToArray()) };
+        var remaining=Review("Delta","Omega");
+        string beforePreview=Json(second);
+        AttachRotationReview(second,remaining,Labels());
+        var excluded=remaining["rotation"]!["completed_items"]!.AsArray();
+        Check(excluded.Count==3 && Str(excluded[0],"profile")=="Alpha" && excluded[1]!["profile"]==null &&
+            Int(excluded[1],"rotation_index")==2 && Str(excluded[2],"profile")=="Gamma" &&
+            Int(excluded[2],"run")==2 && Int(excluded[2],"index")==1 && Int(excluded[2],"rotation_index")==3 &&
+            Int(remaining["items"]![0],"rotation_index")==4 && Int(remaining["items"]![1],"rotation_index")==5 &&
+            beforePreview==Json(second) && !Json(remaining).Contains(Key(3)) && !Json(remaining).Contains("Another"),
+            "two interrupted segments are separate from the remaining request");
+        var mismatched=Review("Omega","Delta");
+        AttachRotationReview(second,mismatched,Labels());
+        Check(mismatched["rotation"]==null && mismatched["items"]![0]!["rotation_index"]==null,
+            "no original ordinals on a reordered preview");
+        var unknown=second.DeepClone().AsObject();
+        unknown.Remove("rotation_trace");
+        var tail=Review("Delta","Omega");
+        AttachRotationReview(unknown,tail,Labels());
+        Check(Str(tail["rotation"],"state")=="unavailable" && tail["rotation"]!["total"]==null &&
+            Int(tail["rotation"],"last_run_confirmed")==1 && tail["items"]![0]!["rotation_index"]==null,
+            "no invented totals after missing historical data");
+
         var longList=Enumerable.Range(1,23).Select(i=>"Queue "+i).ToArray();
         var start=Run(10,10,longList,100);
         var end=Run(11,12,longList[10..],110,start);

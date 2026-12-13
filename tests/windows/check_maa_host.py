@@ -454,6 +454,10 @@ def check(dotnet, mock, hook, exe, root):
             plan = mcp.call("plan", remaining_from=batch)
             request = plan["remaining_request"]
             assert request == dict(scope="profiles", profiles=["test"], preserve_inventory=True, remaining_from=batch)
+            done,=plan["review"]["rotation"]["completed_items"]
+            assert done["profile"]=="夜班 / B" and done["rotation_index"]==1
+            assert plan["review"]["items"][0]["rotation_index"]==2 and len(plan["runs"])==1
+            assert not any(k in json.dumps(done) for k in ("allow","AccountName","never-export-this",batch))
             assert len(runs()) == 7 and not mcp.call("start", remaining_from=batch)["ok"]
             assert plan["review"]["timer_history"]["state"] == "no_match"
             # The new host actually observes a native timer, independently

@@ -82,6 +82,28 @@ internal static partial class Cli
         if (Int(summary,"approval_count") is >0 and var approvals)
             head+=zh?$" · {approvals} 项需要授权":$" · {approvals} need approval";
         var lines=new List<string> { (zh?"仅预览 · ":"Preview only · ")+head };
+        if (plan["remaining_request"]!=null)
+        {
+            if (summary["rotation"] is Obj saved)
+            {
+                if (Str(saved,"state")=="tracked" && saved["completed_items"] is Arr completed)
+                {
+                    int total=Int(saved,"total");
+                    lines.Add(zh?$"整次轮换已完成 {completed.Count} / {total} 份，以下配置本次不再执行。":
+                        $"Already completed · {completed.Count} of {total}. These profiles will not run again.");
+                    foreach (var row in completed.Take(4))
+                    {
+                        string at=MomentText(row,"confirmed",zh);
+                        lines.Add("   "+RotationLabel(row,zh)+(at==""?"":" · "+at));
+                    }
+                    int extra=completed.Count-4;
+                    if (extra>0) lines.Add(zh?$"   另有 {extra} 份已完成":$"   {extra} more already completed");
+                }
+                else lines.Add(zh?"更早的接续记录无法核对，仅预览上次未开始的配置。":
+                    "Earlier receipts unavailable. Checking only the last run's unstarted profiles.");
+            }
+            lines.Add(zh?"本次只继续上次尚未开始的配置，资源授权需重新确认。":"Only unstarted profiles. Previous approvals do not carry over.");
+        }
         bool shareClock=false;
         if (summary["game_day"] is Obj game)
         {
@@ -109,8 +131,6 @@ internal static partial class Cli
                     $"Similar tasks completed today under {matches} profile {(matches==1?"name":"names")}. Check the account. The plan is unchanged.");
             if (Flag(today,"limited")) lines.Add(zh?"今日回执可能不全。":"Today's records may be incomplete.");
         }
-        if (plan["remaining_request"]!=null)
-            lines.Add(zh?"仅包含上次尚未开始的配置，资源授权需重新确认。":"Only unstarted profiles. Previous approvals do not carry over.");
         if (summary["timer_history"] is Obj history)
         {
             if (Str(history,"state")=="review")
@@ -160,7 +180,8 @@ internal static partial class Cli
         {
             var tasks=ReviewValues(item["tasks"]).ToArray();
             string name=VisibleLabel(Str(item,"profile"));
-            string title=scope=="profiles" ? $"{++i}. {name}  " : name.Length>0 ? name+"  " : "";
+            i++;
+            string title=scope=="profiles" ? $"{Int(item,"rotation_index",i)}. {name}  " : name.Length>0 ? name+"  " : "";
             if (tasks.Length>0)
                 title+=string.Join(zh?" → ":" > ",tasks.Select(code=>ReviewLabel(code,zh)));
             lines.Add(title.TrimEnd());

@@ -67,10 +67,44 @@ internal static partial class Cli
         if (Flag(result,"ok")) result["remaining_request"]=request;
         if (result["review"] is Obj review)
         {
+            AttachRotationReview(job,review,configs!.Keys);
             AttachReceiptReview(job,review,false,DateTimeOffset.UtcNow,TimeZoneInfo.Local);
             AttachTimerHistory(job,review);
         }
         return RememberPlan(before,gui,request,result,pins);
+    }
+
+    // Completed rows are context for a new decision, never selectable work.
+    // The inventory was already checked by RemainingProfiles. Do not read MAA
+    // again or copy review fields back into the request or profile pins.
+    static void AttachRotationReview(Obj job,Obj review,IEnumerable<string> names)
+    {
+        if (review["items"] is not Arr {Count:>0} selected ||
+            DescribeProgress(job,()=>names) is not Obj progress || !Flag(progress,"can_preview_remaining") ||
+            progress["items"] is not Arr last) return;
+        int offset=Int(progress,"confirmed");
+        if (offset<1 || last.Count-offset!=selected.Count) return;
+        for (int i=0;i<selected.Count;i++)
+            if (selected[i] is not Obj row || Str(last[offset+i],"state")!="not_started" ||
+                Str(last[offset+i],"profile")!=Str(row,"profile")) return;
+        var prior=progress["rotation"] as Obj;
+        if (prior!=null && Str(prior,"state")!="tracked")
+        {
+            review["rotation"]=new Obj { ["state"]="unavailable",["last_run_confirmed"]=offset };
+            return;
+        }
+        int run=Int(prior,"runs",1);
+        var completed=prior?["earlier"]?.DeepClone().AsArray() ?? new Arr();
+        for (int i=0;i<offset;i++)
+        {
+            var row=last[i]!.DeepClone().AsObject();
+            row["run"]=run;
+            row["rotation_index"]=completed.Count+1;
+            completed.Add(row);
+        }
+        for (int i=0;i<selected.Count;i++) selected[i]!["rotation_index"]=completed.Count+i+1;
+        review["rotation"]=new Obj { ["state"]="tracked",["runs"]=run,["confirmed"]=completed.Count,
+            ["total"]=completed.Count+selected.Count,["remaining"]=selected.Count,["completed_items"]=completed };
     }
 
     // "Not started" belongs to a single AA# workflow. A native timer may
