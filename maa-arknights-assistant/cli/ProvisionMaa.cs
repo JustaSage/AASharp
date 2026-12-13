@@ -20,7 +20,8 @@ internal static partial class Cli
         _ => throw new PlatformNotSupportedException("当前架构没有验证过的官方 MAA 安装包")
     };
 
-    static void CopyVerified(Stream source, Stream target, long size, string sha256, CancellationToken token = default)
+    static void CopyVerified(Stream source, Stream target, long size, string sha256, CancellationToken token = default,
+        Action<long>? copied=null)
     {
         byte[] buffer = new byte[1024 * 1024];
         long remaining = size;
@@ -33,6 +34,7 @@ internal static partial class Cli
             if (remaining < 0) throw new InvalidDataException("安装包长度超出预期");
             hash.AppendData(buffer,0,read);
             target.Write(buffer,0,read);
+            copied?.Invoke(size-remaining);
         }
         if (remaining != 0) throw new InvalidDataException("安装包下载不完整");
         if (!Convert.ToHexStringLower(hash.GetHashAndReset()).Equals(sha256,StringComparison.OrdinalIgnoreCase))
@@ -99,18 +101,21 @@ internal static partial class Cli
         catch (IOException e) when ((e.HResult&0xffff) is 32 or 80 or 183) { return null; }
     }
 
-    static void DownloadMaa(Stream copy,string arch,(long Size,string Hash) asset,HttpClient? transport)
+    static void DownloadMaa(Stream copy,string arch,(long Size,string Hash) asset,HttpClient? transport,
+        Action<VerifiedTransfer.Update> report,CancellationToken pause)
     {
         var source=new Uri($"{MaaReleaseRoot}/{SupportedMaa}/MAA-{SupportedMaa}-win-{arch}.zip");
         using var owned=transport==null ? new HttpClient(new HttpClientHandler {UseCookies=false})
             {Timeout=TimeSpan.FromSeconds(60)} : null;
         owned?.DefaultRequestHeaders.UserAgent.ParseAdd("AASharp/0.3");
-        using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(10));
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(pause);
+        timeout.CancelAfter(TimeSpan.FromMinutes(10));
         VerifiedTransfer.FetchAsync(transport ?? owned!,source,copy,asset.Size,asset.Hash,
-            cancellationToken:timeout.Token).GetAwaiter().GetResult();
+            report,timeout.Token).GetAwaiter().GetResult();
     }
 
-    static Obj ProvisionPrivateMaa(string dest,bool install,string? archive,HttpClient? transport=null)
+    static Obj ProvisionPrivateMaa(string dest,bool install,string? archive,HttpClient? transport=null,
+        Action<MaaProgress>? report=null,CancellationToken pause=default)
     {
         try
         {
@@ -144,21 +149,41 @@ internal static partial class Cli
             {
                 string folder = Path.Combine(stage.FullName,"app");
                 bool local=!string.IsNullOrWhiteSpace(archive);
+                long reused=0;
+                bool cached=false;
+                void Show(MaaStep step,long bytes)=>report?.Invoke(new(step,bytes,asset.Size,reused,cached));
                 // A foreign or unrecognized cache stays untouched. In that case
                 // keep the previous one-shot staging behavior for this download.
-                using (var copy = (local ? null : MaaCache.Acquire(root,asset)) ??
+                var cache=local ? null : MaaCache.Acquire(root,asset);
+                cached=cache!=null;
+                using (var copy = cache ??
                     new FileStream(Path.Combine(stage.FullName,"release.zip"),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None))
                 {
                     if (new DriveInfo(Path.GetPathRoot(dest)!).AvailableFreeSpace < asset.Size-copy.Length)
                         return InstallFailure("INSUFFICIENT_SPACE", "下载 MAA 的磁盘空间不足");
                     if (local)
                     {
+                        Show(MaaStep.Copying,0);
                         Require(IsRegularLocal(archive!), "需要本地 MAA 官方完整 ZIP 的绝对路径");
                         using var input = File.OpenRead(archive!);
-                        CopyVerified(input,copy,asset.Size,asset.Hash);
+                        CopyVerified(input,copy,asset.Size,asset.Hash,copied:bytes=>Show(MaaStep.Copying,bytes));
                     }
-                    else DownloadMaa(copy,arch,asset,transport);
+                    else
+                    {
+                        DownloadMaa(copy,arch,asset,transport,update=>{
+                            reused=update.Reused;
+                            if (update.Stage!=VerifiedTransfer.Phase.Verified)
+                                Show(update.Stage switch {
+                                    VerifiedTransfer.Phase.Connecting=>MaaStep.Connecting,
+                                    VerifiedTransfer.Phase.Downloading=>MaaStep.Downloading,
+                                    _=>MaaStep.Verifying
+                                },update.Bytes);
+                        },pause);
+                        pause.ThrowIfCancellationRequested();
+                    }
+                    Show(MaaStep.Extracting,asset.Size);
                     var files=UnpackMaa(copy,folder);
+                    Show(MaaStep.Installing,asset.Size);
                     var info=FileVersionInfo.GetVersionInfo(Path.Combine(folder,"MAA.exe"));
                     if (info.ProductName!="MAA" || "v"+(info.ProductVersion??"").Split('+')[0].TrimStart('v')!=SupportedMaa)
                         throw new InvalidDataException("MAA 版本与官方校验包不符");
@@ -199,6 +224,8 @@ internal static partial class Cli
         catch (Exception e) when (AccessDenied(e)) { return PermissionDenied("maa"); }
         catch (Exception ex) when (ex is HttpRequestException or HttpIOException or EndOfStreamException)
         { return InstallFailure("MAA_DOWNLOAD_FAILED", "未能下载完整的 MAA。请检查网络后继续，或使用官方完整 ZIP。"); }
+        catch (OperationCanceledException) when (pause.IsCancellationRequested)
+        { return Problem("MAA_DOWNLOAD_PAUSED","已暂停下载。下次打开 AA# 时可以继续。","maa","resume",true); }
         catch (OperationCanceledException) { return InstallFailure("MAA_DOWNLOAD_TIMEOUT", "官方 MAA 下载超时"); }
         catch (InvalidDataException e) { return InstallFailure("MAA_INVALID_PACKAGE", e.Message); }
         catch (Exception e) when (e is IOException or ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)

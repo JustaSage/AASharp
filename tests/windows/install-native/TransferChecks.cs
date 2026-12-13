@@ -88,6 +88,32 @@ internal static partial class Cli
         string bad=Path.Combine(corrupt,Path.GetFileName(receipt));
         File.WriteAllText(bad,"{");
         Require(MaaCache.Acquire(corrupt,asset)==null && !MaaCache.Remove(corrupt) && File.ReadAllText(bad)=="{");
+        string paused=Path.Combine(home,"paused"),target=Path.Combine(paused,"MAA");
+        var updates=new List<MaaProgress>();
+        Require(MaaProgress.Saved(target)==null);
+        for (int n=0;n<2;n++)
+        {
+            using var stop=new CancellationTokenSource();
+            long offset=n*at;
+            using var client=new HttpClient(new Replies(request=>{
+                Require((request.Headers.Range?.Ranges.Single().From??0)==offset);
+                return Lost(offset);
+            }));
+            updates.Clear();
+            var result=ProvisionPrivateMaa(target,true,null,client,state=>{
+                updates.Add(state);
+                if (state.Step==MaaStep.Downloading) stop.Cancel();
+            },stop.Token);
+            Require(Str(result,"code")=="MAA_DOWNLOAD_PAUSED" && Str(result,"stage")=="maa" &&
+                !Flag(result,"ok") && Flag(result,"requires_user") && !Path.Exists(target));
+            Require(updates.Count==2 && updates[0].Step==MaaStep.Connecting && updates[0].Bytes==offset &&
+                updates[1].Step==MaaStep.Downloading && updates[1].CanPause && updates[1].Reused==offset);
+            Require(MaaProgress.Saved(target) is {Step:MaaStep.Saved,CanPause:false} saved &&
+                saved.Bytes==offset+at && saved.Total==asset.Size && saved.Percent==0);
+            Require(!File.Exists(Path.Combine(paused,".maa-install.claim")));
+        }
+        Require(MaaCache.Remove(paused) && MaaProgress.Saved(target)==null);
+        Console.WriteLine("Pausing twice retained both prefixes and released the installation claim.");
         Console.WriteLine("Private MAA cache: two interruptions, ranges, denial, foreign files, hard links and replacement passed.");
     }
 
@@ -130,7 +156,13 @@ internal static partial class Cli
         var probe=new TailProbe(asset.Size);
         using var client=new HttpClient(probe){Timeout=TimeSpan.FromSeconds(60)};
         client.DefaultRequestHeaders.UserAgent.ParseAdd("AASharp/0.3");
-        var result=ProvisionPrivateMaa(dest,true,null,client);
+        var updates=new List<MaaProgress>();
+        var result=ProvisionPrivateMaa(dest,true,null,client,updates.Add);
+        Require(updates.Select(x=>x.Step).Distinct().SequenceEqual(new[] {MaaStep.Connecting,
+            MaaStep.Downloading,MaaStep.Verifying,MaaStep.Extracting,MaaStep.Installing}));
+        Require(updates.All(x=>x.Reused==asset.Size-TailProbe.Count && x.Total==asset.Size && x.Cached)
+            && updates[0].Percent==99 && updates[^1].Percent==100 && !updates[^1].CanPause);
+        Require(MaaProgress.Saved(dest)==null);
         Require(Flag(result,"ok") && probe.Requests==1,result.ToJsonString());
         Require(!Directory.EnumerateFiles(root,".maa-*").Any(),"cache remained after installation");
         Console.WriteLine($"Resumed {asset.Size-TailProbe.Count} stored bytes with one {TailProbe.Count}-byte HTTPS response.");

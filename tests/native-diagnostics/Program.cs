@@ -5,6 +5,7 @@ namespace AASharp;
 
 internal static class NativeDiagnostics
 {
+    [STAThread]
     public static void Main()
     {
         var test = Directory.CreateTempSubdirectory("aatest-").FullName;
@@ -16,6 +17,47 @@ internal static class NativeDiagnostics
 
 internal static partial class Cli
 {
+    static void CheckDependencyWindow()
+    {
+        bool previous=setupChinese;
+        try
+        {
+            foreach (bool chinese in new[]{true,false})
+            {
+                setupChinese=chinese;
+                using var cancellation=new CancellationTokenSource();
+                using var form=new DependencyWindow(cancellation);
+                var grid=(System.Windows.Forms.TableLayoutPanel)form.Controls[0];
+                var button=(System.Windows.Forms.Button)grid.GetControlFromPosition(1,3)!;
+                var bar=(System.Windows.Forms.ProgressBar)grid.GetControlFromPosition(0,1)!;
+                var title=grid.GetControlFromPosition(0,0)!;
+                var detail=grid.GetControlFromPosition(0,2)!;
+                var percent=grid.GetControlFromPosition(1,0)!;
+                var state=new MaaProgress(MaaStep.Downloading,78643200,104857600,52428800,true);
+                form.Display(state);
+                Require(bar.Value==75 && percent.Text=="75%" && button.Enabled && detail.Text.Contains("75 MiB / 100 MiB")
+                    && detail.Text.Contains("50 MiB") && title.Text==(chinese ? "正在下载 MAA" : "Downloading MAA"),"progress");
+                foreach (var step in new[]{MaaStep.Verifying,MaaStep.Extracting,MaaStep.Installing})
+                {
+                    form.Display(state with {Step=step,Bytes=state.Total});
+                    form.RequestPause();
+                    Require(!button.Enabled && !cancellation.IsCancellationRequested && percent.Text=="" &&
+                        bar.Style==System.Windows.Forms.ProgressBarStyle.Marquee,"no pause during extraction");
+                }
+                form.Display(state with {Cached=false,Reused=0});
+                form.RequestPause();
+                Require(!button.Enabled && !cancellation.IsCancellationRequested && !detail.Text.Contains("50 MiB"),"no saved copy");
+                form.Display(state);
+                form.RequestPause();
+                form.Display(state);
+                Require(!button.Enabled && cancellation.IsCancellationRequested &&
+                    title.Text==(chinese ? "正在保存下载进度" : "Saving progress"),"pause request");
+            }
+        }
+        finally { setupChinese=previous; }
+        Console.WriteLine("Bilingual dependency progress, reused bytes, cancellation and installation boundary passed.");
+    }
+
     public static void Smoke(string root)
     {
         static void Assert(bool ok, string msg)
@@ -23,6 +65,7 @@ internal static partial class Cli
             if (!ok) throw new InvalidOperationException(msg);
         }
         Assert(Dir == root, "isolation");
+        CheckDependencyWindow();
         var readyHost=new Obj { ["ok"]=true, ["host"]="MAA", ["tab_ready"]=true, ["authorized"]=true,
             ["auto_load"]=true, ["private_maa"]=true, ["version"]=BuildVersion, ["pid"]=87965,
             ["readiness"]=new Obj { ["code"]="VERIFIED", ["ready"]=true },

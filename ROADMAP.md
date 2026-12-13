@@ -334,6 +334,14 @@
 - **复用**　[VerifiedTransfer.cs](maa-arknights-assistant/cli/VerifiedTransfer.cs) 是第 15 个可独立提取的 CC0 模块，只需 .NET 基础库，调用方负责选择临时文件和可信摘要。见[示例](tests/standalone/README.md)。合并发行物沿用 AGPL。
 - **下一步**　在安装窗口显示真实进度，让从中途接手的助手也能核对当前步骤。
 
+### 第 42 轮 · 看清 MAA 下载进度，随时暂停
+
+- **问题**　首次安装只显示循环进度条。用户不知道下载到了哪里，也没有安全暂停的入口。
+- **改进**　[双语安装窗口](maa-arknights-assistant/cli/DesktopUi.cs)显示下载量、总量、百分比和沿用的字节数。有可用缓存时能暂停下载，下次打开 AA# 会询问是否继续。下载结束后分开显示校验、解压和完成安装，期间禁用暂停。
+- **验证**　[窗口控件测试](tests/native-diagnostics/Program.cs)在中英文下检查 75% 进度、复用量、暂停和解压阶段。[安装测试](tests/windows/install-native/TransferChecks.cs)用模拟响应连续暂停两次，逐次检查下次请求的起点、已保存字节、安装锁释放以及 MAA 未被启动。
+- **复用**　[进度状态与格式化](maa-arknights-assistant/cli/InstallationDownload.cs)、窗口和测试按 CC0 提供。Windows 窗口依赖项目内安装流程，通用下载与取消逻辑可单独提取。合并发行物沿用 AGPL。
+- **下一步**　让命令行和 MCP 也能看见正在安装的步骤和可以继续的下载。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

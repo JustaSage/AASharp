@@ -5,6 +5,30 @@ namespace AASharp;
 
 internal static partial class Cli
 {
+    enum MaaStep { Connecting, Downloading, Copying, Verifying, Extracting, Installing, Saved }
+
+    sealed record MaaProgress(MaaStep Step,long Bytes,long Total,long Reused,bool Cached)
+    {
+        public int Percent=>(int)(100*Bytes/Total);
+        public bool CanPause=>Cached && Step is MaaStep.Connecting or MaaStep.Downloading;
+        public static string Size(long bytes)=>bytes<1024 ? $"{bytes} B" : bytes<1024*1024
+            ? FormattableString.Invariant($"{bytes/1024.0:0.#} KiB")
+            : FormattableString.Invariant($"{bytes/1048576.0:0.#} MiB");
+        public string Amount=>$"{Size(Bytes)} / {Size(Total)}";
+
+        public static MaaProgress? Saved(string dest)
+        {
+            if (WindowsArch=="" || !IsRegularLocal(dest) || Path.Exists(dest)) return null;
+            var asset=MaaAsset(WindowsArch);
+            try
+            {
+                var bytes=MaaCache.SavedBytes(Path.GetDirectoryName(dest)!,asset);
+                return bytes is >0 ? new(MaaStep.Saved,bytes.Value,asset.Size,bytes.Value,true) : null;
+            }
+            catch (IOException) { return null; } // A concurrent write can be in flight.
+        }
+    }
+
     // A cache is a disposable copy of a pinned official archive, never an input
     // supplied by the user. The installation claim serializes all writers.
     static class MaaCache
