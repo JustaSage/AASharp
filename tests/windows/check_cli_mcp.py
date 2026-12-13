@@ -128,8 +128,9 @@ def check(exe, root):
                 assert "Award" in tools[name]["inputSchema"]["properties"]["task"]["description"]
             elif name == "maa_status":
                 native = contract(tools[name])
-                assert native["inputSchema"]["properties"].pop("view") == {"type":"string","enum":["brief"]}
+                assert native["inputSchema"]["properties"].pop("view") == {"type":"string","enum":["brief","today"]}
                 assert native == contract(spec) and "view=brief" in tools[name]["description"]
+                assert "view=today" in tools[name]["description"]
                 assert "can_preview_remaining" in tools[name]["description"]
                 assert "activity" in tools[name]["description"]
                 assert "completed_tasks" in tools[name]["description"]
@@ -183,6 +184,10 @@ def check(exe, root):
         assert not (root / "bootstrap-v1.json").exists()
         compact = once("call", "maa_status", '{"view":"brief"}')
         assert not compact["ok"] and not compact["live"] and compact["code"] == "LIVE_STATUS_UNVERIFIED"
+        today = once("call", "maa_status", '{"view":"today"}')
+        assert today["ok"] and today["view"] == "today" and today["items"] == [] and today["confirmed"] == 0
+        assert "setup" not in today and "activity" not in today and "workflow" not in today
+        assert not (root/"workflow.json").exists()
         assert compact["activity"]["state"] == "unavailable" and "gui" not in compact
         assert not (root / "bootstrap-v1.json").exists() and not (root / "workflow.json").exists()
         assert once("call", "maa_docs", "-", payload='{"query":"应用保活"}'.encode())["hits"]

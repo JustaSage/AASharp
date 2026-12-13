@@ -90,6 +90,8 @@ python -B tests/windows/check_hosted_flow.py (Get-Command dotnet).Source
 
 MAA 6.23.3 的加载顺序为 `libloader`、AA#、WPF 主窗口。只有选择了 Mirror 酱、未保存 CDK、开启启动检查和自动下载时，AA# 才在启动提示判断期间临时将视图模型中的更新源设为 GitHub。MAA 开始检查时同步恢复原值，不调用配置写入接口。升级 MAA 时要复核此事件顺序、更新源和完整性修复流程。
 
+验证[今日回执](maa-arknights-assistant/references/tasks.md#今天跑过哪些任务)时，先运行 `tests/standalone` 的本地日期与去重测试，再运行 `tests/native-diagnostics` 检查摘要完整性、保留上限、旧记录和查询前后文件字节。`check_plan.py` 在中断和接续之间启动两轮，`check_maa_host.py` 通过单文件 MCP 客户端核对多次模拟宿主切换。`check_managed_startup.ps1` 在官方 MAA 中仅查空记录，不提交游戏任务。
+
 ## 历史安装维护
 
 - [旧版 Python 部署与更新说明](https://github.com/JustaSage/AASharp/blob/2160fe3f88ed34e944dbb21a1faa9a4d34012605/README.md#skill-和-maa-的更新)仅供维护历史安装时参考。

@@ -128,6 +128,7 @@ internal static partial class Cli
         var job = new Obj { ["id"] = id, ["state"] = "queued", ["scope"] = Str(preview, "scope"),
             ["completed"] = new Arr(), ["target"] = Identity(gui), ["request"] = request,
             ["worker_protocol"] = 1, ["updates"] = updates.DeepClone(), ["created"] = Now() };
+        CarryReceipts(last,job,DateTimeOffset.UtcNow);
         if (pins != null)
         {
             job["profile_pins"] = pins;

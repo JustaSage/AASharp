@@ -23,6 +23,7 @@ internal static partial class Cli
           aa# profiles        List MAA profile names and wake-up settings
           aa# status          Check connection and progress
           aa# status --brief  Show activity and confirmed counts
+          aa# status --today  See today's AA# receipts across runs
           aa# examples        List reusable C# examples and export a CC0 ZIP
           aa# examples --verify FILE.zip
                               Compare with this build without extracting files
@@ -260,6 +261,7 @@ internal static partial class Cli
         }
         if (action=="plan" && r["review"] is Obj) return ReviewText(r,false);
         if (action=="status" && Str(r,"view")=="brief") return HumanBrief(r);
+        if (action=="status" && Str(r,"view")=="today") return TodayText(r,false);
         if (action=="status" && !Flag(r,"ok") && r["workflow"]?["progress"] is Obj progress)
             return HumanFailure(action,r)+"\n"+ProgressText(progress,false);
         if (!Flag(r,"ok")) return HumanFailure(action,r);

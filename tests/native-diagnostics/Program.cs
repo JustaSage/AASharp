@@ -119,6 +119,7 @@ internal static partial class Cli
         }
         File.Delete(Job);
         Console.WriteLine("Workflow read after release, persistent lock, deletion and corrupt record OK");
+        TestReceiptHistory();
         var now = DateTime.Now;
         string stamp = now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
         var debug = Directory.CreateDirectory(Path.Combine(root, "debug")).FullName;

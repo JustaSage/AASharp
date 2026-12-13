@@ -11,6 +11,7 @@ internal static partial class Cli
     static string reviewedTailId="";
     static Obj? reviewedProtected;
     static int previewGeneration;
+    static int todayGeneration;
     static bool startingReviewed;
     static bool inspecting;
     static bool checkingMcp;
@@ -28,7 +29,7 @@ internal static partial class Cli
                     WatchResources();
                     BindAnnouncements();
                     bool shown=Property(hostPage!,"IsVisible") is true;
-                    if (!shown && (reviewedTail!=null || reviewedProtected!=null)) PageUnloaded(hostPage!,EventArgs.Empty);
+                    if (!shown && (reviewedTail!=null || reviewedProtected!=null || TodayOpen)) PageUnloaded(hostPage!,EventArgs.Empty);
                     return shown;
                 });
                 if (visible)
@@ -172,6 +173,7 @@ internal static partial class Cli
     {
         if (!ReferenceEquals(sender,hostPage)) return;
         ClearMcpCheck();
+        CloseToday();
         previewGeneration++;
         ClearPreviewActions();
         SetVisibility(Element("PreviewBody"),false);
@@ -364,6 +366,32 @@ internal static partial class Cli
     }
 
     static bool viewingHistory;
+    static bool TodayOpen=>Property(Element("TodayBody"),"Visibility")?.ToString()=="Visible";
+
+    static void CloseToday()
+    {
+        todayGeneration++;
+        SetVisibility(Element("TodayBody"),false);
+        SetElement("Today","Content","今日回执");
+        SetElement("TodayResult","Text","");
+    }
+
+    static async Task ShowToday(bool refresh)
+    {
+        if (!refresh && TodayOpen) { CloseToday(); return; }
+        int generation=++todayGeneration;
+        SetElement("Today","Content","收起回执");
+        SetElement("TodayRefresh","IsEnabled",false);
+        SetElement("TodayResult","Text","正在核对今天收到的完成回执…");
+        SetVisibility(Element("TodayBody"),true);
+        string result;
+        try { result=await Task.Run(()=>TodayText(TodayStatus(),true)); }
+        catch (Exception) { result="暂时无法读取今日回执，请稍后刷新。"; }
+        if (generation!=todayGeneration) return;
+        SetElement("TodayResult","Text",result);
+        SetElement("TodayRefresh","IsEnabled",true);
+    }
+
     static async Task ToggleTimerDetails(bool history)
     {
         var body=Element("TimerBody");
@@ -491,6 +519,10 @@ internal static partial class Cli
                 case "TimerDetails":
                 case "TimerHistory":
                     await ToggleTimerDetails(name=="TimerHistory");
+                    break;
+                case "Today":
+                case "TodayRefresh":
+                    await ShowToday(name=="TodayRefresh");
                     break;
                 case "DismissPreview":
                     previewGeneration++;

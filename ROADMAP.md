@@ -254,6 +254,14 @@
 - **复用**　[模板](maa-arknights-assistant/SKILL.md#连接)和[测试替身](tests/windows/check_skill_client.ps1)均按 CC0 提供。等待与输入流验证可复用，安装路径、工具名和回执语义属于 AA#。
 - **下一步**　继续跟踪真实宿主在冷启动和权限受限时的表现，优先核对接入成功率和每次任务的实际提交次数。
 
+### 第 32 轮 · 接续之后仍能看见今天的回执
+
+- **问题**　早班完成，晚班在新一轮接续后，最近一次进度只显示晚班。玩家很难判断先前跑过哪些任务。
+- **改进**　「AA# → 当前任务 → [今日回执](maa-arknights-assistant/references/tasks.md#今天跑过哪些任务)」、`aa# status --today` 和 `maa_status {"view":"today"}` 按每份队列的本地确认日期展示。历史摘要与新一轮任务一同保存，不复制登录名和原始设置。不改变接续、授权或停止逻辑。
+- **验证**　[两轮接续](tests/windows/check_plan.py)和[模拟宿主](tests/windows/check_maa_host.py)覆盖跨配置重启、客户端退出、错误宿主与原生定时隔离。[记录测试](tests/native-diagnostics/ReceiptChecks.cs)检查 128 份上限、跨日、过期、损坏与只读查询。未用真实账号执行。
+- **复用**　[ReceiptBook.cs](maa-arknights-assistant/cli/ReceiptBook.cs) 是第 12 个独立的 CC0 模块，可按批次和序号去重、检查冲突并按本地日期或时长筛选。[RunHistory.cs](maa-arknights-assistant/cli/RunHistory.cs) 处理 AA# 数据。MAA 适配与合并发行物保留原许可。
+- **下一步**　在开始前的预览里就提醒同名配置今天完成过的任务，保留原计划，由玩家决定如何处理。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

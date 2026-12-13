@@ -6,6 +6,7 @@ No registration, installed MAA, Android device, or emulator is needed.
 """
 import hashlib
 import json
+from datetime import datetime
 import os
 from pathlib import Path
 import queue
@@ -259,6 +260,7 @@ def check(dotnet, mock, hook, exe, root):
             assert set(brief)=={"ok","view","live","workflow","activity"}
             assert set(brief["workflow"])=={"id","scope","state","progress"}
             assert brief["workflow"]["id"]==key and brief["workflow"]["progress"]["items"][0]["state"]=="active"
+            assert not mcp.call("status",view="today")["items"]
             assert row["worker_pid"] == proc.pid and row["target"][1] == proc.pid, row
             assert row["worker_pid"] != mcp.proc.pid
         # The client is gone, and the mock still cannot finish until released.
@@ -267,6 +269,7 @@ def check(dotnet, mock, hook, exe, root):
         done = finished(key)
         assert done["worker_pid"] == proc.pid and done["completed"] == [1], done
         assert [r["evidence"] for r in done["receipts"]] == [["Award:Completed"]], done
+        first_received=done["receipts"][0]["confirmed_time"]
         assert runs() == [dict(pid=proc.pid, profile="test", tasks=["AwardTask"])]
         print("MAA owns the worker and completes a single submission after MCP EOF", flush=True)
 
@@ -314,11 +317,21 @@ def check(dotnet, mock, hook, exe, root):
             assert [i["completed_tasks"] for i in status["progress"]["items"]] == [["StartUp","Award"]]*2
             assert all("submitted_tasks" not in r for r in status["receipts"])
             assert "profile_host" not in status and "profile_phases" not in status
+            daily=mcp.call("status",view="today")
+            assert daily["ok"] and "prior_receipts" in current() and "prior_receipts" not in status
+            assert not any(k in json.dumps(daily) for k in ("never-export-this","profile_pins","receipt","allow","setup","workflow_id"))
+            expected=[i["profile"] for i in reversed(status["progress"]["items"]) if i["confirmed_at"].startswith(daily["date"])]
+            assert [i["profile"] for i in daily["items"] if i["scope"]=="profiles"]==expected
+            first=int(datetime.fromtimestamp(first_received).date().isoformat()==daily["date"])
+            assert daily["confirmed"]==len(expected)+first and daily["runs"]==int(bool(expected))+first
+            if first:
+                assert daily["items"][-1]["scope"]=="current" and daily["items"][-1]["completed_tasks"]==["Award"]
+                assert "profile" not in daily["items"][-1]
             past=mcp.call("schedule")["recent"]
             assert len(past["runs"])==5 and past["runs"][0]["state"]=="completed",past
             assert "never-export-this" not in (ipc/"timer-history-v1.json").read_text(encoding="utf-8")
         assert len(runs()) == 5
-        print("Verified two profile queues exactly once, fresh MAA owners and original profile restoration")
+        print("Verified two profile queues exactly once, fresh MAA owners, daily receipts and profile restoration")
 
         # Stop in the window after the restart acknowledgement and before the
         # successor exists. It must consume the cancellation without running.

@@ -352,6 +352,26 @@ function Assert-FixturePreview([int] $ProcessId) {
     }
     (Find-FixtureControl $ProcessId DismissPreview).GetCurrentPattern($invoke).Invoke()
     $protected.GetCurrentPattern($toggle).Toggle()
+    $receipts=Invoke-FixtureTool maa_status @{view='today'}
+    if (!$receipts.ok -or $receipts.view -ne 'today' -or $receipts.confirmed -ne 0 -or $receipts.activity -or $receipts.setup) {
+        throw 'Expected an empty AA# receipt list without live state.'
+    }
+    $today=Find-FixtureControl $ProcessId Today
+    $today.GetCurrentPattern($invoke).Invoke()
+    $result=Find-FixtureControl $ProcessId TodayResult
+    foreach ($attempt in 1,2) {
+        if ($attempt -eq 2) { (Find-FixtureControl $ProcessId TodayRefresh).GetCurrentPattern($invoke).Invoke() }
+        $deadline=[DateTime]::UtcNow.AddSeconds(10)
+        while ($result.Current.Name -notmatch '已确认 0 份队列' -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+        if ($result.Current.Name -notmatch '已确认 0 份队列' -or $result.Current.Name -notmatch '未列出也可能已运行') {
+            throw 'No data should never be reported as evidence that the player has not run today.'
+        }
+    }
+    $today.GetCurrentPattern($invoke).Invoke()
+    if ((Test-Path -LiteralPath (Join-Path $TestDir 'workflow.json')) -or $today.Current.Name -ne '今日回执') {
+        throw 'Closing the receipt summary should not leave a workflow or stale view.'
+    }
+    Write-Output 'Opened, refreshed and closed AA# daily receipts on an empty official host.'
     $day=Find-FixtureControl $ProcessId TimerDetails
     $day.GetCurrentPattern($invoke).Invoke()
     $timers=Find-FixtureControl $ProcessId TimerResult

@@ -257,6 +257,7 @@ internal static partial class Cli
     static Obj PublicWorkflow()
     {
         var job=Current();
+        job.Remove("prior_receipts");
         job.Remove("progress");
         if (DescribeProgress(job) is Obj progress) job["progress"]=progress;
         if (job["receipts"] is Arr receipts)

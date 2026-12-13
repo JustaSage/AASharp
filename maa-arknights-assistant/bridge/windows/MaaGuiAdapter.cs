@@ -618,6 +618,9 @@ internal static partial class Gui
     public static object Handle(JsonElement req)
     {
         string action=req.GetProperty("action").GetString()!;
+        if (action=="status" && req.TryGetProperty("profile_names_only",out var names) && names.ValueKind==JsonValueKind.True)
+            return new { ok=true, platform="windows", pid=Environment.ProcessId, maa_dir=AppContext.BaseDirectory,
+                names=((IEnumerable)Get(Factory,"ConfigKeys")).Cast<string>().ToArray() };
         if (action=="status") return Snapshot(
             req.TryGetProperty("with_timers",out var timers) && timers.ValueKind==JsonValueKind.True,
             req.TryGetProperty("activity_only",out var brief) && brief.ValueKind==JsonValueKind.True);

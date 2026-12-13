@@ -33,8 +33,8 @@ function Assert-Layout([int] $Width, [string[]] $Controls) {
     }
 }
 
-$normal = 'McpHint','CheckMcp','Copy','Access','Stop','Progress','PreviewScope','PreviewProtected','Preview','TimerDetails','TimerHistory','Verify','Setup'
-$details = 'RunDetails','PreviewRemaining','PreviewBody','TimerBody'
+$normal = 'McpHint','CheckMcp','Copy','Access','Today','Stop','Progress','PreviewScope','PreviewProtected','Preview','TimerDetails','TimerHistory','Verify','Setup'
+$details = 'RunDetails','PreviewRemaining','PreviewBody','TimerBody','TodayBody'
 foreach ($name in $details) {
     if ((Get-PageControl $name).Visibility -ne 'Collapsed') { throw "Unexpected $name on first launch." }
 }
@@ -47,6 +47,8 @@ if ((Get-PageControl McpDetails).Visibility -ne 'Collapsed' -or (Get-PageControl
 (Get-PageControl McpResult).Text = "17:45:00  ·  已核对 28 个工具。本机已连通 MAA。`n将验证提示发给助手，确认它也能连接。"
 foreach ($width in 720,872,1152) { Assert-Layout $width ($normal + @('McpResult','CopyMcpTest')) }
 foreach ($name in $details) { (Get-PageControl $name).Visibility='Visible' }
+(Get-PageControl TodayResult).Text = "2026-12-13 · 截至 21:40 · AA# 已确认 2 份队列，来自 2 轮任务`n21:39 · 晚班 · 唤醒、领奖、作战`n20:31 · 早班 · 唤醒、领奖、作战、公招、基建"
+foreach ($width in 720,872,1152) { Assert-Layout $width ($normal + @('TodayRefresh','TodayResult')) }
 (Get-PageControl RunDetails).Text = "已核对完成 1 / 2`n晚班 · 已完成 · 唤醒、领奖、作战、信用商店、公招、基建`n夜班 B · 尚未开始`n回执未提供作战次数、掉落或实际消耗。"
 (Get-PageControl PreviewResult).Text = "仅预览 · 1 份配置`n保护仓库已开启。`n夜班 B · 唤醒、领奖"
 (Get-PageControl TimerResult).Text = "未来 24 小时`n23:55 · 夜班 B`n00:05 · 默认"

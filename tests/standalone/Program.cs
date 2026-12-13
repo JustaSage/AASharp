@@ -239,6 +239,31 @@ var later=earlier.AddMinutes(30);
 var fall=RunTimeline.Project(earlier,later,[earlier,later],later,seasonal);
 Check(fall is { OffsetChanged:true, SpansDates:false } && fall.First.Local.Minute==45 && fall.Last?.Local.Minute==15);
 
+// Count receipts, not unique names. An exact copy from a handoff counts once.
+var morning=new ReceiptBook.Entry<string>("first",1,beforeMidnight,"Shared");
+var midnightEntry=new ReceiptBook.Entry<string>("first",2,boundary,"Shared");
+var again=new ReceiptBook.Entry<string>("second",1,afterMidnight,"Shared");
+var dayReceipts=new[]{morning,midnightEntry,again,again with {When=afterMidnight.ToUniversalTime()}};
+var byDate=ReceiptBook.Today(dayReceipts,afterMidnight,east,10);
+Check(!byDate.Limited && byDate.Entries.SequenceEqual(new[]{again,midnightEntry}));
+Check(ReceiptBook.Today(dayReceipts,afterMidnight,TimeZoneInfo.Utc,10).Entries.Count==3);
+var latestOnly=ReceiptBook.Recent(dayReceipts,afterMidnight,TimeSpan.FromMinutes(2),1);
+Check(latestOnly.Limited && !latestOnly.Rejected && latestOnly.TruncatedAt==boundary &&
+    latestOnly.Entries.Single()==again);
+var conflict=ReceiptBook.Today(dayReceipts.Append(midnightEntry with {When=beforeMidnight})
+    .Append(morning with {Position=0}).Append(again with {Batch=" "})
+    .Append(again with {Batch="future",When=afterMidnight.AddTicks(1)}),afterMidnight,east,10);
+Check(conflict.Rejected && conflict.Entries.Single()==again);
+Check(!ReceiptBook.Recent(dayReceipts.Append(again with {Detail="Other"}),afterMidnight,
+    TimeSpan.Zero,1).Entries.Any());
+var fallWindow=ReceiptBook.Today(new[]{morning with {When=earlier},again with {When=later}},later,seasonal,2);
+Check(!fallWindow.Limited && fallWindow.Entries[0].When==later && fallWindow.Entries[1].When==earlier);
+// The local fall-back day spans 25 hours. A rolling 24-hour filter loses the first receipt.
+var longDay=new DateTimeOffset(2026,11,1,23,59,0,TimeSpan.FromHours(-5));
+var firstMinute=longDay.AddHours(-24).AddMinutes(-59);
+Check(ReceiptBook.Today(new[]{morning with {When=firstMinute}},longDay,seasonal,2).Entries.Count==1);
+Check(ReceiptBook.Recent(new[]{morning with {When=firstMinute}},longDay,TimeSpan.FromDays(1),2).Entries.Count==0);
+
 // A spring jump can remove a switch without removing the start two minutes later.
 var spring=new DateTime(2026,3,8,1,57,50);
 var skipped=DailyTimeline.Project([new(1,new(2,58),"B"),new(2,new(3,0),"C")],spring,"A",2,null,seasonal);

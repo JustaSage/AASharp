@@ -87,6 +87,10 @@ Windows preview.10 支持 `maa_status {"view":"brief"}`。适合回答「两个�
 - `LIVE_STATUS_UNVERIFIED` 时，工具返回 `ok=false`、`live=false`。即使 `structuredContent.workflow` 保留已核实的旧回执，也不能据此推断当前游戏状态或直接接续。
 - 精简结果不含设备地址、任务设置、截图信息、日志、原始回执或安装进度。需要完整任务诊断时用 `maa_status {}`。终端对应 `aa# status --brief`，加 `--json` 可保留结构化的逐号记录。
 
+要回答「今天先后跑了哪些」，使用 `maa_status {"view":"today"}`。`date` 和 `as_of` 表示本地日期和查询时刻。`runs` 是有回执的轮数，`confirmed` 是已核对完成的队列数。`items` 里的 `run` 只用于本次结果分组，`index` 只在该轮有效。不要把两者当作停止编号或游戏账号。
+
+按 `confirmed_at`、`profile`（如有）和 `completed_tasks`（如有）说明[今日回执](tasks.md#今天跑过哪些任务)。`limited=true` 表示存在缺失、异常或超出保留上限。`check_latest=true` 时先核对最近一轮。这里的 `ok=true` 仅表示查询成功，不代表已连上 MAA、所有账号都执行过或可以自动接续。查原生定时另用 `maa_schedule {"view":"recent"}`。
+
 ## 查看安装进度
 
 Windows preview.10 的 `maa_desktop_status` 可附带 `guide_health`。AA# 每次只读核对已登记的助手说明。`matched` 统计当前版本，`outdated` 统计已识别的旧版，`preserved` 统计有修改或无法核实的文件，`missing` 统计已删除的说明。没有登记技能时，`not_registered` 不影响直接使用 MCP。请依照当前 `tools/list` 返回的定义使用工具，保留用户手动修改的内容。

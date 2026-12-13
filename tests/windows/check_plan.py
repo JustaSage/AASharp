@@ -71,6 +71,11 @@ class PlanBox(Mailbox):
     def reply(self, request):
         if request["action"] in ("status", "profiles"):
             self.reads.append(request["action"])
+        if request["action"]=="status" and request.get("profile_names_only"):
+            assert not request.get("activity_only") and not request.get("with_timers")
+            snap=super().reply(request)
+            return dict(ok=True, id=request["id"], pid=self.pid, platform="windows", names=PROFILES,
+                        maa_dir=str(self.root/"private unrelated host") if self.mode=="wrong-host" else snap["maa_dir"])
         if request["action"]=="status" and request.get("activity_only"):
             assert "with_timers" not in request
             result=super().reply(request)
@@ -401,6 +406,7 @@ class PlanBox(Mailbox):
         assert resumed["continued_from"] == stopped["id"] and resumed["progress"]["confirmed"] == 1
         assert [r.get("mode") for r in self.requests if r["action"]=="start"] == ["switch","remaining"]
         assert all(r["expected_profile"] == PROFILES[1] for r in self.requests if r["action"]=="start")
+        self.today_cases(stopped,resumed)
         assert self.call("start",dict(request,allow=["stone"]),False)["code"] == "REMAINING_STALE"
         self.profile, self.mode, self.interrupt = "默认", "", "partial"
         uncertain = self.run_job(ROTATE, "failed")
@@ -448,6 +454,47 @@ class PlanBox(Mailbox):
         self.timer_history_cases(clean["id"],plan["remaining_request"])
         print("Confirmed profile prefix, fresh approval, stale/partial rejection and protected tail passed.")
         return clean["id"]
+
+    def today_cases(self, stopped, resumed):
+        # Two actual worker runs. The second request only knows the second name.
+        path=self.root/"workflow.json"
+        saved=path.read_bytes()
+        sent=len(self.requests)
+        self.reads.clear()
+        today=json.loads(self.command("--json","status","--today"))
+        assert today["view"]=="today" and today["source"]=="aa_workflow" and today["ok"]
+        assert self.reads==["status"] and len(self.requests)==sent and path.read_bytes()==saved
+        assert "prior_receipts" not in resumed and "prior_receipts" not in self.call("status")["workflow"]
+        rows=today["items"]
+        assert today["confirmed"]==len(rows)
+        date=datetime.fromisoformat(today["as_of"]).date()
+        assert str(date)==today["date"]
+        for job,profile in ((resumed,PROFILES[1]), (stopped,PROFILES[0])):
+            item=job["progress"]["items"][0]
+            if datetime.fromisoformat(item["confirmed_at"]).date()!=date:
+                continue  # Can cross local midnight between the two real runs.
+            row=rows.pop(0)
+            assert row["scope"]=="profiles" and row["profile"]==profile
+            assert row["confirmed_at"]==item["confirmed_at"] and row["completed_tasks"]==item["completed_tasks"]
+        private=json.dumps(json.loads(saved)["prior_receipts"],ensure_ascii=False)
+        assert not any(n in private for n in (*NAMES,*PROFILES,"request","allow","address","overrides","submitted_tasks"))
+        assert all(n not in json.dumps(today) for n in (*NAMES,"profile_pins","allow","request","workflow_id",stopped["id"]))
+        assert "AA#" in self.command("status","--today")
+        self.mode="wrong-host"
+        try:
+            detached=self.call("status",{"view":"today"})
+            assert detached["ok"] and not any(i.get("profile")==PROFILES[0] for i in detached["items"])
+            assert "private unrelated host" not in json.dumps(detached)
+            bad=json.loads(saved)
+            bad["prior_receipts"]={"entries":[{"name":"PRIVATE"}]}
+            path.write_text(json.dumps(bad),encoding="utf-8")
+            damaged=self.call("status",{"view":"today"})
+            assert damaged["limited"] and "PRIVATE" not in json.dumps(damaged)
+            assert self.call("status",{"view":"brief"},success=False)["workflow"]["progress"]["confirmed"]==1
+        finally:
+            self.mode="cost"
+            path.write_bytes(saved)
+        assert len(self.requests)==sent
 
     def timer_history_cases(self, source, selection):
         # Only the observed native queue file is evidence. A nearby log entry,
