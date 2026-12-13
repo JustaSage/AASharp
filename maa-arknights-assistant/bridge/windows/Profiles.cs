@@ -13,6 +13,7 @@ internal static partial class Gui
     }
 
     static string ActiveProfile => (string)Get(Get(Factory,"Root"),"Current");
+    internal static string[] ProfileNames() => ((IEnumerable)Get(Factory,"ConfigKeys")).Cast<string>().ToArray();
     static bool HasProfile(string name) => (bool)Call(Factory,"ConfigurationExists",name)!;
 
     static string[] SavedHazards(object gui,object runtime,bool pc)
@@ -36,7 +37,7 @@ internal static partial class Gui
         RequireProfilePid(req);
         var configs=Get(Get(Factory,"Root"),"Configurations");
         var current=ActiveProfile;
-        var profiles=((IEnumerable)Get(Factory,"ConfigKeys")).Cast<string>().Select(name=>{
+        var profiles=ProfileNames().Select(name=>{
             var cfg=Property(configs,"Item").GetValue(configs,[name])!;
             var gui=Get(cfg,"Gui"); var runtime=Get(gui,"RuntimeSettings"); var connect=Get(gui,"ConnectSettings");
             var client=Get(runtime,"ClientType").ToString() switch {

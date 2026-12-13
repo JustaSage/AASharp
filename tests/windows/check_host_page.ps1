@@ -39,6 +39,9 @@ foreach ($name in $details) {
     if ((Get-PageControl $name).Visibility -ne 'Collapsed') { throw "Unexpected $name on first launch." }
 }
 foreach ($width in 720,872,1152) { Assert-Layout $width $normal }
+if ((Get-PageControl ProfilePicker).Visibility -ne 'Collapsed' -or (Get-PageControl PreviewScope).Items.Count -ne 4) {
+    throw 'The explicit profile picker should be separate from the read-only inventory.'
+}
 if ((Get-PageControl McpDetails).Visibility -ne 'Collapsed' -or (Get-PageControl CopyMcpTest).Visibility -ne 'Collapsed') {
     throw 'Connection check result visible before user action.'
 }
@@ -202,6 +205,69 @@ if ($FixtureBridge) {
             if ($button.IsEnabled -or $confirm.IsChecked -or $cache.Read($ticket) -or
                 (Get-PageControl PreviewBody).Visibility -ne 'Collapsed') { throw "Stale confirmation after $change." }
         }
+        $scope.SelectedIndex=2
+        if ((Get-PageControl ProfilePicker).Visibility -ne 'Collapsed' -or !(Get-PageControl Preview).IsEnabled) {
+            throw 'Listing all saved profiles must remain available without an explicit selection.'
+        }
+        $scope.SelectedIndex=3
+        $protect.IsChecked=$true
+        $names=[string[]]@('Early_01','晚班 / B',('Very long profile ' * 10).Trim(),"A`nB")
+        $cli.GetMethod('BindProfileNames',$flags).Invoke($null,[object[]](,$names))
+        $list=Get-PageControl ProfileChoices
+        $selection=$cli.GetField('profileOrder',$flags).GetValue($null)
+        if ($list.Items.Count -ne 3 -or $selection.Count -ne 0 -or (Get-PageControl Preview).IsEnabled -or
+            (Get-PageControl ProfilePicker).Visibility -ne 'Visible' -or !(Get-PageControl ProfileHint).Text.Contains('无法完整显示')) {
+            throw 'The picker must start empty and exclude unsafe names.'
+        }
+        $picker=$normal+@('ProfileCount','ProfileChoices','ProfileHint','ClearProfiles','ReloadProfiles')
+        foreach ($width in 720,872,1152) { Assert-Layout $width $picker }
+        function Get-PickerOption([int]$Index) {
+            $container=$list.ItemContainerGenerator.ContainerFromIndex($Index)
+            $control=[Windows.Media.VisualTreeHelper]::GetChild($container,0)
+            if ($control -isnot [Windows.Controls.CheckBox]) { throw 'The profile option is missing.' }
+            return $control
+        }
+        function Select-PickerOption([int]$Index) {
+            $peer=[Windows.Automation.Peers.CheckBoxAutomationPeer]::new((Get-PickerOption $Index))
+            $peer.GetPattern([Windows.Automation.Peers.PatternInterface]::Toggle).Toggle()
+            $view.UpdateLayout()
+        }
+        Select-PickerOption 1
+        Select-PickerOption 0
+        if (!$selection.Matches([string[]]@('晚班 / B','Early_01')) -or !(Get-PageControl Preview).IsEnabled -or
+            !(Get-PageControl ProfileCount).Text.Contains('晚班 / B → Early_01') -or
+            [Windows.Automation.AutomationProperties]::GetAutomationId((Get-PickerOption 1)) -cne 'ProfileChoice-晚班 / B' -or
+            (Get-PickerOption 1).Content.Text -cne '1 · 晚班 / B' -or (Get-PickerOption 0).Content.Text -cne '2 · Early_01') {
+            throw 'The visible order must match checkbox order exactly.'
+        }
+        $ticket=$cache.Add($stamp)
+        $request=[Text.Json.Nodes.JsonNode]::Parse('{"scope":"profiles","profiles":["晚班 / B","Early_01"],"preserve_inventory":true,"plan_id":"'+$ticket+'"}')
+        $cli.GetField('reviewedProtected',$flags).SetValue($null,$request)
+        (Get-PageControl PreviewBody).Visibility='Visible'
+        (Get-PageControl ProtectedActions).Visibility='Visible'
+        $button.Content='运行所选 2 份配置'
+        $confirm.IsChecked=$true
+        if (!$button.IsEnabled -or $button.IsDefault) { throw 'Explicit review must precede a manual start.' }
+        foreach ($width in 720,872,1152) { Assert-Layout $width ($picker+@('PreviewResult','ProtectedNote','ConfirmProtected','StartProtected')) }
+        Select-PickerOption 1
+        Select-PickerOption 1
+        if (!$selection.Matches([string[]]@('Early_01','晚班 / B')) -or $button.IsEnabled -or
+            !(Get-PageControl ProfileCount).Text.Contains('Early_01 → 晚班 / B') -or
+            $confirm.IsChecked -or $cache.Read($ticket) -or (Get-PageControl PreviewBody).Visibility -ne 'Collapsed') {
+            throw 'Changing only the order left a stale confirmation.'
+        }
+        Select-PickerOption 2
+        if (!(Get-PageControl ProfileCount).Text.Contains('预览可查看完整顺序')) { throw 'Long selection summary was not bounded.' }
+        foreach ($width in 720,872,1152) { Assert-Layout $width $picker }
+        $view.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.FrameworkElement]::UnloadedEvent))
+        if ($selection.Count -or (Get-PageControl Preview).IsEnabled -or (Get-PickerOption 1).IsChecked) {
+            throw 'Leaving the tab kept the selection.'
+        }
+        $scope.SelectedIndex=0
+        if ((Get-PageControl ProfilePicker).Visibility -ne 'Collapsed' -or !(Get-PageControl Preview).IsEnabled) {
+            throw 'Returning to current account left the picker open.'
+        }
+        'WPF profile picker kept click order, invalidated stale confirmations and cleared on navigation.'
         if ($isolated.GetFileSystemInfos().Count) { throw 'Layout test should not write state.' }
         'Confirmation followed the checkbox. Unloading the page invalidated the review. No tasks submitted.'
         $access = Get-PageControl Access

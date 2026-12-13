@@ -64,7 +64,7 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 
 **晚上再跑一次，会不会重复？** 预览官方配置时，AA# 会按配置列出[今天完成过的同类任务](maa-arknights-assistant/references/tasks.md#今天有同类任务吗)，分别标注 AA# 和 MAA 定时的回执。比如「早班」今天做过领奖和作战，预览会提醒你核对。配置可能换过账号，作战也可能换了关卡，所以任务仍由你决定。
 
-想直接跑一轮又不想改长期设置，可以在「AA# → 运行预览」选择当前账号或全部已登录账号，勾选[保护仓库](maa-arknights-assistant/references/tasks.md#保护仓库)。核对范围、任务和理智消耗后，从预览下方确认运行。**MAA 主页与定时任务仍用原设置。**
+想从桌面跑两份配置，进入「AA# → 运行预览 → [按顺序选配置](maa-arknights-assistant/references/tasks.md#按顺序选配置)」。先勾「晚班」再勾「早班」，上方就会显示「晚班 → 早班」。勾选[保护仓库](maa-arknights-assistant/references/tasks.md#保护仓库)，点「查看预览」，核对账号范围、任务和理智消耗，再确认运行。也可直接选择当前账号或全部已登录账号。**MAA 主页与定时任务仍用原设置。**
 
 开发版助手[按确认过的计划启动](maa-arknights-assistant/references/tasks.md#按确认过的计划启动)。例如预览写着最多 1 次，开始前有人改成了 30 次，AA# 会停下来请你重新确认。助手重复发送同一份请求也不会再排一次队。若预览期间 MAA 已经跑过另一轮任务，即便设置没变、现在又空闲了，也会提示先核对结果。
 
@@ -116,7 +116,7 @@ AA 取自 MaaArknightsAssistant，`#` 的灵感来自 LeagueSharp（L#）。AA# 
 
 ## 许可与复用
 
-**开发版 preview.10** 内置 12 个独立 C# 模块，包括[按本地日期合并回执](maa-arknights-assistant/cli/ReceiptBook.cs)、跨日时间核对、定时冲突推演、资源检查、中断接续、JSON-RPC 通信与源码打包。用 `aa# examples` 看清单，用 `aa# examples --export` 将源码、测试和许可保存到当前目录。也可以指定新文件名。
+**开发版 preview.10** 内置 13 个独立 C# 模块，包括[按勾选顺序编号](maa-arknights-assistant/cli/SelectionOrder.cs)、[按本地日期合并回执](maa-arknights-assistant/cli/ReceiptBook.cs)、跨日时间核对、定时冲突推演、资源检查、中断接续、JSON-RPC 通信与源码打包。用 `aa# examples` 看清单，用 `aa# examples --export` 将源码、测试和许可保存到当前目录。也可以指定新文件名。
 
 已有示例包时，可以和本机 AA# 内嵌的示例逐字节比对。核对无需 SDK，不解压也不执行文件。不同版本或重新打包的 ZIP 可能不同。此操作只核对内容，不能证明下载来源。
 

@@ -270,6 +270,14 @@
 - **复用**　CC0 [ReceiptBook.Compare](maa-arknights-assistant/cli/ReceiptBook.cs) 比较已核实的操作与计划，支持自定义比较规则。来源、时区、范围和展示留给调用方，见[独立示例](tests/standalone/Program.cs)。
 - **下一步**　让桌面用户在 AA# 页点选本轮的配置和顺序，单独预览，确认后按保护仓库的规则运行。
 
+### 第 34 轮 · 在 AA# 页按勾选顺序轮换配置
+
+- **问题**　桌面上能查看所有配置，却不能指定本轮只跑哪几份。未配置好的默认项也会影响整批检查。
+- **改进**　[按顺序选配置](maa-arknights-assistant/references/tasks.md#按顺序选配置)默认不选任何配置，按勾选顺序编号。打开保护仓库并通过预览，确认后才能运行。重排、清空、重读或离开页面会撤销确认。原来的所有配置入口仍只读。
+- **验证**　[WPF 测试](tests/windows/check_host_page.ps1)覆盖改序、不可显示的名称、窄窗口和长名单。[官方 MAA 测试](tests/windows/check_managed_startup.ps1)使用隔离的默认项与两份虚构配置，只检查预览和确认。[模拟宿主](tests/windows/check_plan.py)执行单选、反序、过期配置与重复请求。首次切号过程中若日志已轮转，且没有初始文件可供核对，后续任务保持停止。
+- **复用**　[SelectionOrder.cs](maa-arknights-assistant/cli/SelectionOrder.cs) 是第 13 个独立 CC0 模块，可用于任意按勾选顺序编号的列表。它不依赖 WPF 或 MAA。读取 MAA 配置的 [Profiles.cs](maa-arknights-assistant/bridge/windows/Profiles.cs) 沿用 AGPL。
+- **下一步**　区分切号未确认、后续任务结果未知等中断情况，告诉用户该核对什么。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

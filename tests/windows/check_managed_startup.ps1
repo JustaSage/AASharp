@@ -298,6 +298,138 @@ function Assert-FixtureControlAccess([int] $ProcessId) {
     Write-Output 'Local MCP verified both tool lists against MAA. Disabled control stayed off during the check.'
     Write-Output 'AA# tab and independent MCP client matched two distinct labels. Disabled control cleared the label.'
 }
+function Open-ProfilePicker([int] $ProcessId) {
+    $scope=Find-FixtureControl $ProcessId PreviewScope
+    $combo=$scope.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $combo.Expand()
+    # Searching every window may resolve the popup's visual wrapper, which
+    # exposes the same AutomationId without the selection pattern.
+    $container=$scope.GetCurrentPattern([Windows.Automation.ItemContainerPattern]::Pattern)
+    $entry=$container.FindItemByProperty($null,$element::NameProperty,'按顺序选配置')
+    if (!$entry -or $entry.Current.AutomationId -ne 'PickProfiles') { throw 'Missing profile option.' }
+    $entry.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    if ($combo.Current.ExpandCollapseState -ne 'Collapsed') { $combo.Collapse() }
+}
+function Assert-ProfilePicker([int] $ProcessId) {
+    $profiles=Invoke-FixtureTool maa_profiles
+    if ($profiles.profiles.Count -ne 1 -or $profiles.profiles[0].account_configured) {
+        throw 'This test requires an untouched single MAA profile without a configured account.'
+    }
+    $invoke=[System.Windows.Automation.InvokePattern]::Pattern
+    Open-ProfilePicker $ProcessId
+    $preview=Find-FixtureControl $ProcessId Preview
+    $clear=Find-FixtureControl $ProcessId ClearProfiles
+    $choiceId='ProfileChoice-'+$profiles.current
+    $choice=Find-FixtureControl $ProcessId $choiceId 8
+    if ($preview.Current.IsEnabled -or $clear.Current.IsEnabled -or $choice.GetCurrentPattern($toggle).Current.ToggleState -ne 'Off') {
+        throw 'Choosing the picker should not select a profile.'
+    }
+    $choice.GetCurrentPattern($toggle).Toggle()
+    $deadline=[datetime]::UtcNow.AddSeconds(5)
+    while (!$preview.Current.IsEnabled -and [datetime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+    if (!$preview.Current.IsEnabled -or $choice.Current.Name -cne ('1 · '+$profiles.current)) { throw 'Missing profile position.' }
+    $preview.GetCurrentPattern($invoke).Invoke()
+    $text=Find-FixtureControl $ProcessId PreviewResult
+    $deadline=[datetime]::UtcNow.AddSeconds(20)
+    while ($text.Current.Name -notmatch '本批暂不能运行' -and [datetime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+    if (!$text.Current.Name.Contains($profiles.current) -or $text.Current.Name -notmatch '本批暂不能运行') {
+        throw "The unconfigured profile should report a conflict. $($text.Current.Name)"
+    }
+    $start=Find-FixtureControl $ProcessId StartProtected 0
+    if ($start -and $start.Current.IsEnabled) { throw 'A blocked profile must not enable a start button.' }
+    $clear.GetCurrentPattern($invoke).Invoke()
+    $deadline=[datetime]::UtcNow.AddSeconds(5)
+    while ($preview.Current.IsEnabled -and [datetime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+    if ($preview.Current.IsEnabled -or $clear.Current.IsEnabled) { throw 'Clearing the list left an active selection.' }
+    $choice.GetCurrentPattern($toggle).Toggle()
+    (Find-FixtureControl $ProcessId ReloadProfiles).GetCurrentPattern($invoke).Invoke()
+    $deadline=[datetime]::UtcNow.AddSeconds(5)
+    while ($preview.Current.IsEnabled -and [datetime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+    if ($preview.Current.IsEnabled -or (Find-FixtureControl $ProcessId $choiceId).GetCurrentPattern($toggle).Current.ToggleState -ne 'Off' -or
+        (Test-Path -LiteralPath (Join-Path $TestDir 'workflow.json'))) { throw 'Reload must clear the list without starting a job.' }
+    Write-Output 'Official profile picker: empty default, numbering, blocked preview, clear and reload passed.'
+}
+function Assert-FixtureProfileOrder {
+    # Only the new, isolated fixture can be edited. Keep Default active, and
+    # restore its original document before the next startup test.
+    $expected=Join-Path $TestDir 'Programs/AASharp/MAA/config/gui.new.json'
+    if ($gui -ne $expected -or !(Invoke-FixtureCli --bundle-info).fixture -or
+        (Get-Process MAA -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $maa }) -or
+        (Test-Path -LiteralPath (Join-Path $TestDir 'workflow.json'))) { throw 'Expected the stopped private test instance.' }
+    $original=[IO.File]::ReadAllBytes($gui)
+    $document=[IO.File]::ReadAllText($gui)
+    $config=$document | ConvertFrom-Json -AsHashtable -Depth 100
+    if ($config.Configurations.Count -ne 1 -or $config.Current -ne 'Default') { throw 'Unexpected fixture profiles.' }
+    $order=@('Fixture B','Fixture A')
+    foreach ($suffix in 'A','B') {
+        $copy=($document | ConvertFrom-Json -AsHashtable -Depth 100).Configurations.Default
+        $copy.Gui.ConnectSettings.AutoDetect=$false
+        $copy.Gui.ConnectSettings.AlwaysAutoDetect=$false
+        $copy.Gui.ConnectSettings.Address='127.0.0.1:1'
+        $copy.Gui.RuntimeSettings.ClientType='Official'
+        foreach ($task in $copy.TaskQueue) {
+            $task.IsEnable=$task.TaskType -in 'StartUp','Award'
+            if ($task.TaskType -eq 'StartUp') {
+                $task.AccountSwitchEnabled=$true
+                $task.AccountName=if ($suffix -eq 'A') { '123****1001' } else { '123****1002' }
+            }
+            if ($task.TaskType -eq 'Award') { $task.FreeGacha=$false }
+        }
+        $config.Configurations["Fixture $suffix"]=$copy
+    }
+    try {
+        [IO.File]::WriteAllText($gui,($config | ConvertTo-Json -Depth 100),[Text.UTF8Encoding]::new($false))
+        $hostId=Start-FixtureHost $false
+        Open-FixtureTab $hostId
+        Open-ProfilePicker $hostId
+        $preview=Find-FixtureControl $hostId Preview
+        $protected=Find-FixtureControl $hostId PreviewProtected
+        if ($preview.Current.IsEnabled -or $protected.GetCurrentPattern($toggle).Current.ToggleState -ne 'Off') {
+            throw 'A fresh profile picker must not be armed.'
+        }
+        foreach ($name in $order) { (Find-FixtureControl $hostId "ProfileChoice-$name").GetCurrentPattern($toggle).Toggle() }
+        $protected.GetCurrentPattern($toggle).Toggle()
+        $preview.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $text=Find-FixtureControl $hostId PreviewResult
+        $deadline=[datetime]::UtcNow.AddSeconds(20)
+        while (!$text.Current.Name -and [datetime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 150 }
+        $body=$text.Current.Name
+        if ($body -notmatch '1\. Fixture B' -or $body -notmatch '2\. Fixture A' -or $body -match '本批暂不能运行|123\*') {
+            throw "Unexpected profile preview. $body"
+        }
+        $confirm=Find-FixtureControl $hostId ConfirmProtected
+        $start=Find-FixtureControl $hostId StartProtected
+        if ($start.Current.IsEnabled -or $start.Current.Name -notmatch '所选 2 份配置') { throw 'Missing explicit confirmation.' }
+        $confirm.GetCurrentPattern($toggle).Toggle()
+        $deadline=[datetime]::UtcNow.AddSeconds(5)
+        while (!$start.Current.IsEnabled -and [datetime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+        if (!$start.Current.IsEnabled) { throw 'Confirmation did not enable the selected profile action.' }
+        # Invalidate by changing the order. Never invoke the start button.
+        $choice=Find-FixtureControl $hostId 'ProfileChoice-Fixture B'
+        $choice.GetCurrentPattern($toggle).Toggle()
+        $choice.GetCurrentPattern($toggle).Toggle()
+        $count=Find-FixtureControl $hostId ProfileCount
+        $deadline=[datetime]::UtcNow.AddSeconds(5)
+        while ($count.Current.Name -notmatch 'Fixture A → Fixture B' -and [datetime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 100
+        }
+        $after=Find-FixtureControl $hostId StartProtected 0
+        if ($after -and $after.Current.IsEnabled) { throw 'Reordering left an active start button.' }
+        if (Test-Path -LiteralPath (Join-Path $TestDir 'workflow.json')) { throw 'Unexpected workflow after reordering.' }
+        if ((Invoke-FixtureTool maa_profiles).current -ne 'Default') { throw 'Preview switched the active profile.' }
+        if ($choice.Current.Name -ne '2 · Fixture B') { throw "Wrong row number. $($choice.Current.Name)" }
+        if ($count.Current.Name -notmatch 'Fixture A → Fixture B') { throw "Wrong order summary. $($count.Current.Name)" }
+        Write-Output 'Two synthetic profiles in official MAA: reverse order, confirmation and invalidation passed. No task started.'
+    } finally {
+        try {
+            if (Get-Process MAA -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $maa }) { Stop-FixtureHost }
+        } finally {
+            if (!(Get-Process MAA -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $maa })) {
+                [IO.File]::WriteAllBytes($gui,$original)
+            }
+        }
+    }
+}
 function Assert-FixturePreview([int] $ProcessId) {
     $invoke=[System.Windows.Automation.InvokePattern]::Pattern
     $button=Find-FixtureControl $ProcessId Preview
@@ -351,6 +483,7 @@ function Assert-FixturePreview([int] $ProcessId) {
         if ($control -and !$control.Current.IsOffscreen) { throw "Ordinary preview exposed $id." }
     }
     (Find-FixtureControl $ProcessId DismissPreview).GetCurrentPattern($invoke).Invoke()
+    Assert-ProfilePicker $ProcessId
     $protected.GetCurrentPattern($toggle).Toggle()
     $receipts=Invoke-FixtureTool maa_status @{view='today'}
     if (!$receipts.ok -or $receipts.view -ne 'today' -or $receipts.confirmed -ne 0 -or $receipts.activity -or $receipts.setup) {
@@ -501,6 +634,7 @@ try {
     # The fixture must re-enable MCP to request a clean shutdown. Put back
     # exactly what this instance saved when the box was off, then boot from it.
     Stop-FixtureHost
+    Assert-FixtureProfileOrder
     [IO.File]::WriteAllText((Join-Path $TestDir 'mcp-access.json'),$script:offSetting)
     $hostId = Start-FixtureHost $false -ControlOff
     Open-FixtureTab $hostId

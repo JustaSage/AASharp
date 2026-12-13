@@ -40,7 +40,7 @@
 
 ## 二进制核验
 
-两份项目文件都嵌入账号数据和手册。初次审计时 MSBuild 枚举到 45 份 CLI C# 源文件，桥接另行编译其中 43 份及自身源码。当前 preview.10 的 CLI 工程编译 64 份 CLI 源码。桥接编译其中 60 份，排除 `DesktopUi.cs`、`Mcp.cs`、`Examples.cs` 和 `SourceZip.cs`，也不嵌入示例源码副本。`McpCheck.cs` 和 `JsonLineRpc.cs` 同时编入 CLI 与桥接，用于检查相同的本机 MCP 入口。处理外部请求的 `Mcp.cs` 仅在 CLI 中编译。单文件程序嵌入 12 个可选用 CC0 的独立模块及示例项目，导出的 ZIP 不含桥接二进制或上游账号数据。CLI 又嵌入编好的桥接 DLL。Windows 主程序及桥接 DLL 因此继续按 AGPL-3.0-only 分发。另行下载的官方 MAA 完整包没有打入 AA# 安装包。
+两份项目文件都嵌入账号数据和手册。初次审计时 MSBuild 枚举到 45 份 CLI C# 源文件，桥接另行编译其中 43 份及自身源码。当前 preview.10 的 CLI 工程编译 65 份 CLI 源码。桥接编译其中 61 份，排除 `DesktopUi.cs`、`Mcp.cs`、`Examples.cs` 和 `SourceZip.cs`，也不嵌入示例源码副本。`McpCheck.cs` 和 `JsonLineRpc.cs` 同时编入 CLI 与桥接，用于检查相同的本机 MCP 入口。处理外部请求的 `Mcp.cs` 仅在 CLI 中编译。单文件程序嵌入 13 个可选用 CC0 的独立模块及示例项目，导出的 ZIP 不含桥接二进制或上游账号数据。CLI 又嵌入编好的桥接 DLL。Windows 主程序及桥接 DLL 因此继续按 AGPL-3.0-only 分发。另行下载的官方 MAA 完整包没有打入 AA# 安装包。
 
 [核验脚本](../tests/windows/check_distribution.ps1)用 MSBuild 读取实际编译项，读取 PE 资源表比对嵌入的桥接、模板表、视图、许可及其他静态资源。另用[单文件测试](../tests/windows/check_cli_bundle.py)在只提供 EXE 的环境核对 `--licenses`、版本、命令和手册。运行时许可取自实际还原的 .NET 包。具体命令见 [BUILDING.md](../BUILDING.md)。
 

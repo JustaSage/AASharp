@@ -92,6 +92,8 @@ MAA 6.23.3 的加载顺序为 `libloader`、AA#、WPF 主窗口。只有选择�
 
 验证[今日回执](maa-arknights-assistant/references/tasks.md#今天跑过哪些任务)时，先运行 `tests/standalone` 的本地日期与去重测试，再运行 `tests/native-diagnostics` 检查摘要完整性、保留上限、旧记录和查询前后文件字节。`check_plan.py` 在中断和接续之间启动两轮，`check_maa_host.py` 通过单文件 MCP 客户端核对多次模拟宿主切换。`check_managed_startup.ps1` 在官方 MAA 中仅查空记录，不提交游戏任务。
 
+验证[按顺序选配置](maa-arknights-assistant/references/tasks.md#按顺序选配置)时，`check_host_page.ps1` 用 WPF 控件检查编号、重排和预览失效。`check_managed_startup.ps1` 在测试专用的官方 MAA 里先试原始配置，再临时加入两份虚构配置。它只勾选确认并检查按钮，随后调整顺序撤销确认，不点击运行。停止测试宿主后按原字节恢复配置。实际提交路径由 `check_plan.py` 使用模拟宿主验证，包含首次切换时日志轮转且缺少初始文件的情况。
+
 ## 历史安装维护
 
 - [旧版 Python 部署与更新说明](https://github.com/JustaSage/AASharp/blob/2160fe3f88ed34e944dbb21a1faa9a4d34012605/README.md#skill-和-maa-的更新)仅供维护历史安装时参考。

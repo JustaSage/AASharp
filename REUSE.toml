@@ -92,6 +92,7 @@ path = [
   "maa-arknights-assistant/cli/RunHistory.cs",
   "maa-arknights-assistant/cli/RunReport.cs",
   "maa-arknights-assistant/cli/RunTimeline.cs",
+  "maa-arknights-assistant/cli/SelectionOrder.cs",
   "maa-arknights-assistant/cli/SourceZip.cs",
   "maa-arknights-assistant/cli/Schedule.cs",
   "maa-arknights-assistant/cli/ScheduleHistory.cs",

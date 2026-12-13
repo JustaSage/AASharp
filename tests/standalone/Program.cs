@@ -16,6 +16,45 @@ static void Check(bool ok)
     if (!ok) throw new InvalidOperationException("Standalone source check failed.");
 }
 
+// Display order stays put. Removing the middle selection renumbers those after it.
+static void CheckSelectionOrder()
+{
+    var order=new SelectionOrder(["Alpha","Beta","夜班_2"]);
+    var rows=order.Options;
+    int changes=0,first=0,last=0;
+    rows[0].PropertyChanged+=(_,_)=>first++;
+    rows[2].PropertyChanged+=(_,_)=>last++;
+    order.Changed+=(_,_)=>{
+        changes++;
+        Check(rows.Where(c=>c.Selected).OrderBy(c=>c.Position).Select(c=>c.Position)
+            .SequenceEqual(Enumerable.Range(1,order.Count)));
+        Check(order.Matches(rows.Where(c=>c.Selected).OrderBy(c=>c.Position).Select(c=>c.Name)));
+    };
+    Check(order.Count==0 && rows.All(c=>!c.Selected));
+    rows[2].Selected=rows[1].Selected=false;
+    rows[2].Selected=true;
+    rows[0].Selected=true;
+    rows[1].Selected=true;
+    rows[1].Selected=true;
+    var saved=order.Snapshot();
+    Check(changes==3 && order.Matches(["夜班_2","Alpha","Beta"]) && rows[2].Caption=="1 · 夜班_2");
+    rows[0].Selected=false;
+    Check(rows[1].Position==2 && rows[0].Position==0 && rows[0].Caption=="Alpha");
+    rows[0].Selected=true;
+    Check(order.Matches(["夜班_2","Beta","Alpha"]) && !order.Matches(saved) && saved[1]=="Alpha");
+    saved[0]="other";
+    Check(rows[2].Name=="夜班_2" && changes==5 && first==3 && last==1);
+    order.Clear();
+    order.Clear();
+    Check(changes==6 && order.Count==0 && !rows.Any(c=>c.Selected) && first==4 && last==2);
+    foreach (string bad in new[]{"A"," ",""})
+    {
+        try { _=new SelectionOrder(["A",bad]); Check(false); }
+        catch (ArgumentException) { }
+    }
+}
+CheckSelectionOrder();
+
 // Two in-memory streams exercise the complete exchange, without launching a server.
 static async Task CheckRpc()
 {

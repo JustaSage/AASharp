@@ -59,22 +59,44 @@ internal static partial class Cli
         return PreviewPlan(Connected(withTimers:true),p,before);
     }
 
-    static bool ProtectedRequest(Obj request) =>
-        request.Count==3 && Str(request,"scope") is "all" or "current" &&
-        Flag(request,"preserve_inventory") && RunId(Str(request,"plan_id"));
+    static bool DisplayableProfile(string name) =>
+        !string.IsNullOrWhiteSpace(name) && name==name.Trim() && IsPrintable(name);
+
+    static bool ProtectedRequest(Obj request)
+    {
+        if (!Flag(request,"preserve_inventory") || !RunId(Str(request,"plan_id"))) return false;
+        if (Str(request,"scope") is "all" or "current") return request.Count==3;
+        if (Str(request,"scope")!="profiles" || request.Count!=4 ||
+            request["profiles"] is not Arr { Count:>0 } names) return false;
+        var seen=new HashSet<string>(StringComparer.Ordinal);
+        return names.All(n=>n is JsonValue v && v.TryGetValue<string>(out var name) &&
+            DisplayableProfile(name) && seen.Add(name));
+    }
 
     static Obj? ProtectedSelection(Obj result)
     {
         if (!Flag(result,"ok") || result["start_request"] is not Obj selected || !ProtectedRequest(selected) ||
-            result["review"] is not Obj summary || !Flag(summary,"preserve_inventory") || Flag(summary,"busy") ||
-            Str(result,"scope")!=Str(selected,"scope") || summary["items"] is not Arr {Count:1} items ||
-            items[0] is not Obj row || row["tasks"] is not Arr {Count:>0} tasks ||
-            tasks.Any(t=>t?.GetValue<string>() is not ("StartUp" or "Fight" or "Mall" or "Recruit" or "Award")) ||
-            row["issues"] is not Arr {Count:0} || row["hazards"] is not Arr {Count:0} ||
-            row["uses"] is not Arr {Count:0} || row["missing_allow"] is not Arr {Count:0} ||
-            result["missing_allow"] is not Arr {Count:0} || !IsPrintable(Str(row,"profile"))) return null;
+            result["review"] is not Obj summary || !Flag(summary,"preserve_inventory") || Flag(summary,"busy",true) ||
+            Str(result,"scope")!=Str(selected,"scope") || summary["items"] is not Arr items ||
+            result["missing_allow"] is not Arr {Count:0}) return null;
+        var profiles=selected["profiles"] as Arr;
+        if (profiles!=null && (Flag(summary,"all_saved_profiles",true) || result.ContainsKey("remaining_request") ||
+            result["hazards"] is not Arr {Count:0})) return null;
         string expected=Str(selected,"scope")=="all" ? "scan_pending" : "ready";
-        return Str(summary,"state")==expected && Str(row,"state")==expected ? selected.DeepClone().AsObject() : null;
+        if (items.Count!=(profiles?.Count ?? 1) || Str(summary,"state")!=expected) return null;
+        for (int i=0;i<items.Count;i++)
+        {
+            if (items[i] is not Obj row || Str(row,"state")!=expected || !IsPrintable(Str(row,"profile")) ||
+                row["tasks"] is not Arr {Count:>0} tasks ||
+                tasks.Any(t=>t is not JsonValue v || !v.TryGetValue<string>(out var task) ||
+                    task is not ("StartUp" or "Fight" or "Mall" or "Recruit" or "Award")) ||
+                row["issues"] is not Arr {Count:0} || row["hazards"] is not Arr {Count:0} ||
+                row["uses"] is not Arr {Count:0} || row["missing_allow"] is not Arr {Count:0}) return null;
+            if (profiles!=null && (Str(row,"profile")!=profiles[i]!.GetValue<string>() ||
+                tasks.Count<2 || tasks[0]!.GetValue<string>()!="StartUp" ||
+                tasks.Skip(1).Any(t=>t!.GetValue<string>()=="StartUp"))) return null;
+        }
+        return selected.DeepClone().AsObject();
     }
 
     static bool PageRequest(Obj request) => ProtectedRequest(request) ||

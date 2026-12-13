@@ -768,9 +768,61 @@ class PlanBox(Mailbox):
                     old=(self.root/"workflow.json").read_bytes()
                     self.requests.clear()
                     self.mode="review-one"
-                for request in (dict(scope="current"),dict(scope="profiles",preserve_inventory=True),
-                                dict(ROTATE,preserve_inventory=True)):
+                for request in (dict(scope="current"),dict(scope="profiles",preserve_inventory=True),ROTATE):
                     assert page("preview",request)["selection"] is None
+                # The read-only inventory never selects anyone. A local protected
+                # selection is bound to the exact order and a single review.
+                picked=dict(scope="profiles",profiles=PROFILES[::-1],preserve_inventory=True)
+                self.mode="collision"
+                assert page("preview",picked)["selection"] is None
+                self.mode="protected"
+                choice=page("preview",picked)["selection"]
+                assert choice and choice==dict(picked,plan_id=choice["plan_id"])
+                assert page("wrong_channel",choice)["code"]=="PLAN_EXPIRED"
+                assert page("submit",dict(choice,profiles=PROFILES))["code"]=="PLAN_ARGUMENTS"
+                assert page("submit",choice)["code"]=="PLAN_EXPIRED"
+                for extra in (dict(allow=["stone"]),dict(overrides={}),dict(preserve_inventory=False),
+                              dict(profiles=[]),dict(profiles=[PROFILES[0]]*2)):
+                    ticket=page("preview",picked)["selection"]
+                    assert not page("submit",dict(ticket,**extra))["ok"]
+                    assert page("submit",ticket)["code"]=="PLAN_EXPIRED"
+                stale=page("preview",picked)["selection"]
+                self.mode="alt-login"
+                assert page("submit",stale)["code"]=="PLAN_CHANGED"
+                assert not self.requests and old==(self.root/"workflow.json").read_bytes()
+                self.mode="protected"
+                # This mock rotates the core log midway through the B callback.
+                # With no initial file, its new backup has no verifiable identity.
+                # It must never supply proof for a daily queue or cause a replay.
+                self.log.unlink(missing_ok=True)
+                first=page("preview",picked)["selection"]
+                accepted=page("submit",first)
+                incomplete,_=self.await_terminal_record(accepted["id"],35)
+                assert incomplete["state"]=="failed" and not incomplete["completed"]
+                assert "切号证据" in incomplete["error"]
+                assert page("submit",first)["code"]=="PLAN_SUBMITTED"
+                assert [r["mode"] for r in self.requests if r["action"]=="start"]==["switch"]
+                # Restart the synthetic host with an existing log. A fresh review
+                # can now verify that very file across the same rotation.
+                self.requests.clear()
+                self.profile,self.run,self.pid="默认",{},self.pid+1
+                assert self.log.exists()
+                local_runs=complete(page("preview",picked)["selection"])
+                assert [r["expected_profile"] for r in local_runs]==[PROFILES[1]]*2+[PROFILES[0]]*2
+                assert [r["mode"] for r in local_runs]==["switch","remaining"]*2
+                assert all(r["action"] not in ("sync","accounts") for r in self.requests)
+                assert [[t["type"] for t in r["queue"]] for r in local_runs[1::2]]==[["Award","Mall"],["Award","Fight"]]
+                assert local_runs[1]["overrides"]["Mall.Shopping"] is False
+                assert local_runs[3]["overrides"]["Fight.UseStone"] is False
+                assert self.profile=="默认"
+                self.requests.clear()
+                one=dict(picked,profiles=PROFILES[:1])
+                subset=complete(page("preview",one)["selection"])
+                assert [r["expected_profile"] for r in subset]==[PROFILES[0]]*2
+                assert self.profile=="默认"
+                self.requests.clear()
+                old=(self.root/"workflow.json").read_bytes()
+                print("Explicit protected profile picks preserved order and rejected replay, edits and stale identities.")
                 current=dict(scope="current",preserve_inventory=True)
                 self.mode="busy"
                 assert page("preview",current)["selection"] is None

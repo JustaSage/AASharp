@@ -10,6 +10,7 @@ internal static partial class Cli
     static RemainingReview? reviewedTail;
     static string reviewedTailId="";
     static Obj? reviewedProtected;
+    static SelectionOrder profileOrder=new([]);
     static int previewGeneration;
     static int todayGeneration;
     static bool startingReviewed;
@@ -29,7 +30,8 @@ internal static partial class Cli
                     WatchResources();
                     BindAnnouncements();
                     bool shown=Property(hostPage!,"IsVisible") is true;
-                    if (!shown && (reviewedTail!=null || reviewedProtected!=null || TodayOpen)) PageUnloaded(hostPage!,EventArgs.Empty);
+                    if (!shown && (reviewedTail!=null || reviewedProtected!=null || profileOrder.Count>0 || TodayOpen))
+                        PageUnloaded(hostPage!,EventArgs.Empty);
                     return shown;
                 });
                 if (visible)
@@ -166,7 +168,9 @@ internal static partial class Cli
         SetElement("StartRemaining","IsEnabled",false);
         SetVisibility(Element("RemainingActions"),false);
         SetVisibility(Element("PreviewOptions"),true);
-        SetElement("PreviewHint","Text","查看任务与消耗，不切号、不执行。");
+        SetVisibility(Element("ProfilePicker"),PickingProfiles);
+        SetElement("PreviewHint","Text",PickingProfiles ? "按勾选顺序预览，保护仓库时可确认运行。" :
+            SelectedScope()=="profiles" ? "仅供检查。要运行，请选「按顺序选配置」。" : "查看任务与消耗，不切号、不执行。");
     }
 
     static void PageUnloaded(object sender,EventArgs _)
@@ -174,6 +178,7 @@ internal static partial class Cli
         if (!ReferenceEquals(sender,hostPage)) return;
         ClearMcpCheck();
         CloseToday();
+        profileOrder.Clear();
         previewGeneration++;
         ClearPreviewActions();
         SetVisibility(Element("PreviewBody"),false);
@@ -235,16 +240,68 @@ internal static partial class Cli
         ClearPreviewActions();
         SetVisibility(Element("PreviewBody"),false);
         SetElement("PreviewResult","Text","");
+        if (ReferenceEquals(sender,Element("PreviewScope")))
+        {
+            if (PickingProfiles) ReloadProfileNames();
+            else BindProfileNames([]);
+        }
+    }
+
+    static bool PickingProfiles=>Property(Element("PreviewScope"),"SelectedIndex") is 3;
+
+    // ConfigKeys is read on the WPF dispatcher. Reading this picker never
+    // inspects account selectors or changes the active MAA configuration.
+    static void ReloadProfileNames()
+    {
+        try { BindProfileNames(Gui.ProfileNames()); }
+        catch (Exception)
+        {
+            BindProfileNames([]);
+            SetElement("ProfileHint","Text","暂时无法核对配置名单，请稍后重新读取。");
+        }
+    }
+
+    static void BindProfileNames(string[] names)
+    {
+        var next=new SelectionOrder(names.Where(DisplayableProfile));
+        profileOrder.Changed-=ProfileOrderChanged;
+        profileOrder=next;
+        SetElement("ProfileChoices","ItemsSource",next.Options);
+        next.Changed+=ProfileOrderChanged;
+        string hint=names.Length==0 ? "请先在 MAA 中创建配置。" : "取消勾选再选，可移到末尾。离开本页后清空选择。";
+        if (names.Length!=next.Options.Count) hint+=" 有配置名无法完整显示，请在 MAA 中核对。";
+        SetElement("ProfileHint","Text",hint);
+        ProfileCountChanged();
+    }
+
+    static void ProfileOrderChanged(object? sender,EventArgs _)
+    {
+        if (!ReferenceEquals(sender,profileOrder)) return;
+        PreviewChoiceChanged(sender,EventArgs.Empty);
+        ProfileCountChanged();
+    }
+
+    static void ProfileCountChanged()
+    {
+        int count=profileOrder.Count;
+        string order=string.Join(" → ",profileOrder.Snapshot());
+        if (order.Length>64) order="按编号执行，预览可查看完整顺序";
+        SetElement("ProfileCount","Text",count==0 ? "按顺序勾选本次配置" : $"已选 {count} 份 · {order}");
+        SetElement("ClearProfiles","IsEnabled",count>0);
+        SetElement("Preview","IsEnabled",!startingReviewed && (!PickingProfiles || count>0));
     }
 
     static string SelectedScope() => Property(Element("PreviewScope"),"SelectedIndex") switch {
-        0=>"current", 1=>"all", 2=>"profiles", _=>""
+        0=>"current", 1=>"all", 2 or 3=>"profiles", _=>""
     };
+
+    static bool SelectionMatches(Obj request)=>Str(request,"scope")!="profiles" ||
+        PickingProfiles && profileOrder.Count>0 && profileOrder.Matches(ReviewValues(request["profiles"]));
 
     static bool CanStartProtected() => reviewedProtected!=null && !startingReviewed && !SettingUp && !inspecting &&
         Property(Element("ConfirmProtected"),"IsChecked") is true &&
         Property(Element("PreviewProtected"),"IsChecked") is true &&
-        SelectedScope()==Str(reviewedProtected,"scope") &&
+        SelectedScope()==Str(reviewedProtected,"scope") && SelectionMatches(reviewedProtected) &&
         PageReviews.Read(Str(reviewedProtected,"plan_id"))?.Revision==QueueRevision;
 
     static void ConfirmProtectedChanged(object? sender,EventArgs _) =>
@@ -252,8 +309,9 @@ internal static partial class Cli
 
     static void EnablePreview(bool enabled)
     {
-        foreach (string control in new[]{"Preview","PreviewRemaining","PreviewScope","PreviewProtected","DismissPreview"})
+        foreach (string control in new[]{"PreviewRemaining","PreviewScope","PreviewProtected","ProfilePicker","DismissPreview"})
             SetElement(control,"IsEnabled",enabled);
+        SetElement("Preview","IsEnabled",enabled && (!PickingProfiles || profileOrder.Count>0));
     }
 
     static async Task StartReviewed(bool protect)
@@ -286,6 +344,7 @@ internal static partial class Cli
             var result=await Task.Run(()=>SubmitPageSelection(selected));
             if (Flag(result,"ok"))
             {
+                profileOrder.Clear();
                 SetVisibility(Element("PreviewBody"),false);
                 SetElement("PreviewResult","Text","");
             }
@@ -307,6 +366,11 @@ internal static partial class Cli
         var scope=SelectedScope();
         Require(scope!="","未选择预览范围");
         var request=new Obj { ["scope"]=scope };
+        if (remainingFrom==null && PickingProfiles)
+        {
+            if (profileOrder.Count==0) return;
+            request["profiles"]=AccountStrings(profileOrder.Snapshot());
+        }
         if (Property(Element("PreviewProtected"),"IsChecked") is true) request["preserve_inventory"]=true;
         if (remainingFrom!=null) request=new Obj { ["remaining_from"]=remainingFrom };
         EnablePreview(false);
@@ -316,7 +380,7 @@ internal static partial class Cli
             SetElement("PreviewTime","Text","正在读取 MAA 队列…");
             SetElement("PreviewResult","Text","");
             // The bridge needs a free dispatcher to read the current snapshots.
-            bool local=remainingFrom!=null || (scope!="profiles" && Flag(request,"preserve_inventory"));
+            bool local=remainingFrom!=null || ((scope!="profiles" || PickingProfiles) && Flag(request,"preserve_inventory"));
             var result=await Task.Run(()=>{
                 try { return local ? PreviewOnHost(request,PageReviews) : Invoke("plan",request); }
                 catch (Exception ex) { return Failure(ex); }
@@ -331,18 +395,23 @@ internal static partial class Cli
             SetElement("PreviewResult","Text",text);
             SetElement("PreviewTime","Text",DateTime.Now.ToString("HH:mm:ss")+"  ·  更改选项或任务后请重新预览");
             if (local && !SettingUp && !inspecting && !Gui.HasNativeTask &&
-                Property(hostPage!,"IsVisible") is true && ProtectedSelection(result) is {} choice)
+                Property(hostPage!,"IsVisible") is true && ProtectedSelection(result) is {} choice && SelectionMatches(choice))
             {
                 reviewedProtected=choice;
-                SetElement("ProtectedNote","Text",scope=="all"
-                    ? "将核对并同步全部已登录账号，逐号执行。每个账号都可能消耗现有理智。"
-                    : "仅在当前游戏账号上执行，可能消耗现有理智。本次保护设置不会写入 MAA。");
-                SetElement("StartProtected","Content",scope=="all"?"运行全部已登录账号":"运行当前账号");
+                SetElement("ProtectedNote","Text",scope switch {
+                    "profiles"=>"按预览顺序切换配置，MAA 重启后接续。每份配置都可能消耗现有理智。",
+                    "all"=>"将核对并同步全部已登录账号，逐号执行。每个账号都可能消耗现有理智。",
+                    _=>"仅在当前游戏账号上执行，可能消耗现有理智。本次保护设置不会写入 MAA。"
+                });
+                SetElement("StartProtected","Content",scope switch {
+                    "profiles"=>$"运行所选 {profileOrder.Count} 份配置","all"=>"运行全部已登录账号",_=>"运行当前账号"
+                });
                 SetVisibility(Element("ProtectedActions"),true);
             }
             if (remainingFrom!=null && result["review"] is Obj review)
             {
                 SetVisibility(Element("PreviewOptions"),false);
+                SetVisibility(Element("ProfilePicker"),false);
                 SetElement("PreviewHint","Text",Flag(review,"preserve_inventory")
                     ? "沿用上次任务设置，已开启保护仓库。" : "沿用上次任务设置，未开启保护仓库。");
                 bool identified=review["items"] is Arr rows && rows.All(row=>IsPrintable(Str(row,"profile")));
@@ -506,6 +575,16 @@ internal static partial class Cli
             {
                 case "Preview":
                     await ShowPlanPreview();
+                    break;
+                case "ClearProfiles":
+                    profileOrder.Clear();
+                    break;
+                case "ReloadProfiles":
+                    if (PickingProfiles && !startingReviewed && reviewedTail==null)
+                    {
+                        PreviewChoiceChanged(sender,EventArgs.Empty);
+                        ReloadProfileNames();
+                    }
                     break;
                 case "PreviewRemaining":
                     if (previewRun!="") await ShowPlanPreview(previewRun);
