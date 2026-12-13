@@ -106,6 +106,33 @@ Check(RunProgress.Assess(batch,[1],[new(1,"load","a",false),prefix[1]],2,"b",fal
 Check(RunProgress.Assess(batch,[1],prefix,1,"b",true,false,false)==null);
 Check(RunProgress.Assess([["load"]],[1],[prefix[0]],1,"a",false,false,true)
     is {AtBoundary:false,Completed:1,FirstUnstarted:2});
+
+// The same absolute run can span two dates in one zone and one date in another.
+var boundary=new DateTimeOffset(2027,1,1,0,0,0,TimeSpan.FromHours(8));
+var east=TimeZoneInfo.CreateCustomTimeZone("East",boundary.Offset,"East","East");
+var beforeMidnight=boundary.AddMinutes(-2);
+var afterMidnight=boundary.AddMinutes(2);
+var split=RunTimeline.Project(beforeMidnight,afterMidnight,
+    [boundary.AddSeconds(-1),null,boundary],afterMidnight,east);
+Check(split is { SpansDates:true, OffsetChanged:false } && split.First.DayOffset==-1 &&
+    split.Checkpoints[0]?.DayOffset==-1 && split.Checkpoints[1]==null && split.Checkpoints[2]?.DayOffset==0);
+Check(RunTimeline.Project(beforeMidnight,afterMidnight,[],afterMidnight,TimeZoneInfo.Utc) is {SpansDates:false});
+Check(RunTimeline.Project(boundary,null,[],afterMidnight,east) is {Last:null});
+Check(RunTimeline.Project(boundary,null,[boundary],afterMidnight,east)==null);
+Check(RunTimeline.Project(boundary,afterMidnight,[afterMidnight,boundary],afterMidnight,east)==null);
+Check(RunTimeline.Project(boundary,afterMidnight,[beforeMidnight],afterMidnight,east)==null);
+Check(RunTimeline.Project(boundary,afterMidnight,[],boundary,east)==null);
+// Synthetic fall-back. 01:15 can occur after 01:45 without the clock evidence being contradictory.
+var atTwo=new DateTime(1,1,1,2,0,0);
+var rule=TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(new(2026,1,1),new(2026,12,31),TimeSpan.FromHours(1),
+    TimeZoneInfo.TransitionTime.CreateFixedDateRule(atTwo,3,8),
+    TimeZoneInfo.TransitionTime.CreateFixedDateRule(atTwo,11,1));
+var seasonal=TimeZoneInfo.CreateCustomTimeZone("Seasonal",TimeSpan.FromHours(-5),"Seasonal","STD","DST",[rule]);
+var earlier=new DateTimeOffset(2026,11,1,1,45,0,TimeSpan.FromHours(-4));
+var later=earlier.AddMinutes(30);
+var fall=RunTimeline.Project(earlier,later,[earlier,later],later,seasonal);
+Check(fall is { OffsetChanged:true, SpansDates:false } && fall.First.Local.Minute==45 && fall.Last?.Local.Minute==15);
+
 // A reviewed plan is a one-use copy. A late click cannot submit a different batch.
 var readyTail=JsonNode.Parse("""
     {"ok":true,"scope":"profiles","hazards":[],"missing_allow":[],

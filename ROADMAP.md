@@ -150,6 +150,14 @@
 - **复用**　[版本检查](maa-arknights-assistant/cli/InstallationUpgrade.cs)、[安装脚本](packaging/install.ps1)和新增测试可按 CC0-1.0 复用。版本比较仅面向本项目的三段数字和 `-preview.N` 版本。合并程序许可保持不变。
 - **下一步**　继续核对跨零点的定时任务与手动执行记录，防止把上次的完成结果误判为今天的进度。
 
+### 第 19 轮 · 逐号核对跨日回执
+
+- **问题**　昨晚提交的两份配置可能分别在零点前后完成。旧记录只给整轮最后更新时间，不能确认各自的完成日期。
+- **改进**　AA# 页、`aa# status` 和 `maa_status` 区分提交时间、最后更新和每项确认时间。只采用已核对完成的最后一张回执，显示本地日期。时间异常不影响队列结果和原有授权。
+- **验证**　[模拟双号](tests/windows/check_plan.py)分别在 23:59、次日 00:01 确认，覆盖旧记录、错误顺序、未来时间、半途停止和空值。[独立测试](tests/standalone/Program.cs)还检查跨年、时区差异和夏令时回拨。
+- **复用**　[RunTimeline.cs](maa-arknights-assistant/cli/RunTimeline.cs) 按 CC0-1.0 提供，接受有时区偏移的事件和指定日历时区。`aa# examples --export` 可独立导出。AA# 回执字段映射在 [RunReport.cs](maa-arknights-assistant/cli/RunReport.cs)。
+- **下一步**　把 MAA 原生定时触发、实际进入队列与任务完成区分开，避免用上次 AA# 回执代替原生定时结果。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

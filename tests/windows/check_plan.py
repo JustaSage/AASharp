@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: CC0-1.0
 """Run the real Windows planner against synthetic profile snapshots only."""
 import json
+from datetime import datetime, timedelta
 import os
 from pathlib import Path
 import shutil
@@ -162,6 +163,50 @@ class PlanBox(Mailbox):
         self.call("start", dict(ROTATE, preserve_inventory=True), success=False)
         assert not self.requests and not (self.root / "workflow.json").exists(), self.requests
 
+    def timeline_cases(self,job):
+        clock=job["progress"]["timeline"]
+        assert clock["source"]=="aa_workflow" and clock["state"]=="recorded"
+        dates=[datetime.fromisoformat(i["confirmed_at"]) for i in job["progress"]["items"]]
+        assert datetime.fromisoformat(clock["submitted_at"])<=dates[0]<=dates[1]<=datetime.fromisoformat(clock["updated_at"])
+        assert dates[0].tzinfo and all("confirmed_time" not in r for r in job["receipts"])
+        checkpoint=self.root/"workflow.json"
+        saved=checkpoint.read_bytes()
+        count=len(self.requests)
+        try:
+            # Deliberately choose a past calendar boundary, even in tests run at midnight.
+            midnight=datetime.now().replace(hour=0,minute=0,second=0,microsecond=0)-timedelta(days=1)
+            t=midnight.timestamp()
+            changed=json.loads(saved)
+            changed.update(created=t-180,updated=t+90)
+            for receipt,sec in zip(changed["receipts"],(-100,-60,30,70)):
+                receipt["confirmed_time"]=t+sec
+            def report():
+                checkpoint.write_text(json.dumps(changed),encoding="utf-8")
+                return self.call("status")["workflow"]["progress"]
+            p=report()
+            times=p["timeline"]
+            assert times["spans_dates"] and times["submitted_day_offset"]==-2 and times["updated_day_offset"]==-1
+            assert [i["confirmed_day_offset"] for i in p["items"]]==[-2,-1]
+            assert [datetime.fromisoformat(i["confirmed_at"]).timestamp() for i in p["items"]]==[t-60,t+70]
+            text=self.command("--text","status")
+            assert "AA#" in text and "23:59" in text and "00:01" in text and "Yesterday" in text
+            for missing in (t+91,t-150,"bad",None):
+                changed["receipts"][1]["confirmed_time"]=missing
+                p=report()
+                assert p["confirmed"]==2 and p["timeline"]["state"]=="inconsistent"
+                assert not any("confirmed_at" in i for i in p["items"])
+            for receipt in changed["receipts"]:
+                del receipt["confirmed_time"]
+            p=report()
+            assert p["timeline"]["state"]=="recorded" and not any("confirmed_at" in i for i in p["items"])
+            changed["updated"]=t-181
+            assert report()["timeline"]["state"]=="inconsistent"
+            changed.pop("created")
+            assert report()["timeline"]["state"]=="missing"
+            assert len(self.requests)==count
+        finally:
+            checkpoint.write_bytes(saved)
+
     def protected_cases(self):
         self.mode = "protected"
         request = dict(ROTATE, preserve_inventory=True)
@@ -181,6 +226,7 @@ class PlanBox(Mailbox):
         assert job["completed"] == [1,2] and self.profile == "默认"
         actual = [["StartUp","Award","Fight"],["StartUp","Award","Mall"]]
         assert [i["completed_tasks"] for i in job["progress"]["items"]] == actual
+        self.timeline_cases(job)
         text = self.command("--text","status")
         assert "Wake up, Rewards, Combat" in text and "Wake up, Rewards, Credit store" in text
         assert "Depot maintenance" not in text and "Base" not in text and "drops" in text
@@ -303,6 +349,7 @@ class PlanBox(Mailbox):
         assert not progress["can_preview_remaining"] and progress["confirmed"] == 1
         assert [r["state"] for r in progress["items"]] == ["completed","check"]
         assert "completed_tasks" not in progress["items"][1]
+        assert "confirmed_at" in progress["items"][0] and "confirmed_at" not in progress["items"][1]
         assert self.preview({"remaining_from":uncertain["id"]},False)["code"] == "REMAINING_UNAVAILABLE"
         assert "check result before retrying" in self.command("status")
         assert not self.requests

@@ -15,6 +15,7 @@
     <Compile Include="../../maa-arknights-assistant/cli/QueueReview.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/DailyTimeline.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/RunProgress.cs" />
+    <Compile Include="../../maa-arknights-assistant/cli/RunTimeline.cs" />
     <Compile Include="../../maa-arknights-assistant/cli/ReviewWindow.cs" />
     <Compile Include="../../maa-arknights-assistant/bridge/windows/RemainingReview.cs" />
     <Compile Include="../../maa-arknights-assistant/bridge/windows/ResourceWatch.cs" />

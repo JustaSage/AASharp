@@ -157,6 +157,7 @@ internal static partial class Cli
         {
             job["state"] = "failed";
             job["error"] = error.Message;
+            job["updated"] = Now();
             Atomic(Job, job);
             TerminalEvent(job);
             throw;
@@ -341,6 +342,7 @@ internal static partial class Cli
                     // The profile may have been edited or restored by the next poll.
                     if (mode is "daily" or "remaining" && args["queue"] is Arr queue)
                         entry["submitted_tasks"]=new Arr(queue.Select(t=>(JsonNode?)JsonValue.Create(Str(t,"type"))).ToArray());
+                    entry["confirmed_time"]=Now();
                     (job["receipts"] ??= new Arr()).AsArray().Add(entry);
                     return;
                 }

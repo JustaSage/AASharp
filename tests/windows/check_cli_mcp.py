@@ -128,6 +128,7 @@ def check(exe, root):
                 assert "can_preview_remaining" in tools[name]["description"]
                 assert "activity" in tools[name]["description"]
                 assert "completed_tasks" in tools[name]["description"]
+                assert "confirmed_at" in tools[name]["description"]
             elif name == "maa_stop":
                 native = contract(tools[name])
                 assert native["inputSchema"]["properties"].pop("workflow_id") == {"type":"string"}

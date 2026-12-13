@@ -97,13 +97,74 @@ internal static partial class Cli
         return names.Count==0 ? null : JsonSerializer.SerializeToNode(names)!.AsArray();
     }
 
+    const string LocalInstant="yyyy-MM-dd'T'HH:mm:ss.fffzzz";
+
+    static void SetMoment(Obj record,string key,RunTimeline.Moment time)
+    {
+        record[key+"_at"]=time.Local.ToString(LocalInstant,CultureInfo.InvariantCulture);
+        record[key+"_day_offset"]=time.DayOffset;
+    }
+
+    static string MomentText(JsonNode? record,string key,bool zh,bool showOffset=false)
+    {
+        if (!DateTimeOffset.TryParseExact(Str(record,key+"_at"),LocalInstant,CultureInfo.InvariantCulture,
+            DateTimeStyles.None,out var local)) return "";
+        string day=Int(record,key+"_day_offset",int.MinValue) switch {
+            0=>zh?"今天":"Today", -1=>zh?"昨天":"Yesterday",
+            _=>local.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)
+        };
+        return day+" "+local.ToString(showOffset?"HH:mm zzz":"HH:mm",CultureInfo.InvariantCulture);
+    }
+
+    static Obj WorkflowTimeline(Obj job,Arr? items)
+    {
+        var clock=new Obj { ["source"]="aa_workflow", ["state"]="inconsistent" };
+        if (!job.ContainsKey("created")) { clock["state"]="missing"; return clock; }
+        static DateTimeOffset ReadTime(Obj row,string name)
+        {
+            double seconds=Num(row,name);
+            if (!(seconds>0)) throw new FormatException();
+            return DateTimeOffset.FromUnixTimeMilliseconds(checked((long)Math.Round(seconds*1000)));
+        }
+        try
+        {
+            var created=ReadTime(job,"created");
+            DateTimeOffset? updated=job.ContainsKey("updated") ? ReadTime(job,"updated") : null;
+            var times=new List<DateTimeOffset?>();
+            var last=new Dictionary<int,int>();
+            if (items!=null && job["receipts"] is Arr receipts)
+                foreach (var row in receipts.OfType<Obj>())
+                {
+                    last[Int(row,"index",1)]=times.Count;
+                    times.Add(row.ContainsKey("confirmed_time") ? ReadTime(row,"confirmed_time") : null);
+                }
+            var range=RunTimeline.Project(created,updated,times,DateTimeOffset.UtcNow,TimeZoneInfo.Local);
+            if (range==null) return clock;
+            SetMoment(clock,"submitted",range.First);
+            if (range.Last is {} end)
+            {
+                SetMoment(clock,"updated",end);
+                clock["spans_dates"]=range.SpansDates;
+                clock["offset_changed"]=range.OffsetChanged;
+            }
+            clock["state"]="recorded";
+            if (items!=null)
+                foreach (var item in items.OfType<Obj>())
+                    if (Str(item,"state")=="completed" && last.TryGetValue(Int(item,"index"),out int receipt) &&
+                        range.Checkpoints[receipt] is {} confirmed) SetMoment(item,"confirmed",confirmed);
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentOutOfRangeException or OverflowException)
+        { /* Inconsistent timestamps never change queue verification or authorization. */ }
+        return clock;
+    }
+
     static Obj? DescribeProgress(Obj job)
     {
         var scope=Str(job,"scope");
         if (scope is not ("current" or "all" or "profiles")) return null;
         if (ReadProgress(job) is not {} report)
             return new Obj { ["state"]=scope=="all" && job["total"]==null ? "roster_unknown" : "unverified",
-                ["can_preview_remaining"]=false, ["next_action"]="check_run" };
+                ["timeline"]=WorkflowTimeline(job,null), ["can_preview_remaining"]=false, ["next_action"]="check_run" };
         bool continuation=scope=="profiles" && report.AtBoundary;
         var items=new Arr();
         for (int i=1;i<=report.Total;i++)
@@ -120,7 +181,7 @@ internal static partial class Cli
             continuation ? "preview_remaining" : Str(job,"state")=="completed" ? "done" : "check_run";
         return new Obj { ["state"]=report.Running ? "running" : report.Check!=0 ? "needs_review" :
                 report.Total==report.Completed ? "queues_completed" : "interrupted",
-            ["scope"]=scope, ["total"]=report.Total, ["confirmed"]=report.Completed,
+            ["scope"]=scope, ["total"]=report.Total, ["confirmed"]=report.Completed, ["timeline"]=WorkflowTimeline(job,items),
             ["not_started"]=report.Total-report.FirstUnstarted+1, ["items"]=items,
             ["next_action"]=next, ["can_preview_remaining"]=continuation };
     }
@@ -169,7 +230,11 @@ internal static partial class Cli
         job.Remove("progress");
         if (DescribeProgress(job) is Obj progress) job["progress"]=progress;
         if (job["receipts"] is Arr receipts)
-            foreach (var receipt in receipts.OfType<Obj>()) receipt.Remove("submitted_tasks");
+            foreach (var receipt in receipts.OfType<Obj>())
+            {
+                receipt.Remove("submitted_tasks");
+                receipt.Remove("confirmed_time");
+            }
         // Only the in-process worker may use the saved request and handoff data.
         foreach (var key in new[]{"profile_pins","profile_phases","profile_host","queue_pin","roster_pin","plan_submission","hosted_handoff","request"})
             job.Remove(key);
@@ -179,15 +244,29 @@ internal static partial class Cli
     static string ProgressText(Obj? progress,bool zh)
     {
         if (progress==null) return "";
+        var clock=progress["timeline"];
+        bool offsets=Flag(clock,"offset_changed");
+        var lines=new List<string>();
+        if (Str(clock,"state")=="recorded")
+        {
+            string from=MomentText(clock,"submitted",zh,offsets),to=MomentText(clock,"updated",zh,offsets);
+            string when=zh?$"AA# · {from} 提交":$"AA# · Submitted {from}";
+            if (to!="" && to!=from) when+=zh?$" · {to} 更新":$" · Updated {to}";
+            lines.Add(when);
+        }
+        else if (clock!=null)
+            lines.Add(zh?"AA# · 无法核对本轮时间。":"AA# · Run time unavailable.");
         if (progress["items"] is not Arr items)
-            return Str(progress,"state")=="roster_unknown"
+        {
+            lines.Add(Str(progress,"state")=="roster_unknown"
                 ? (zh?"账号名单尚未确认。":"Account list not confirmed yet.")
-                : (zh?"无法核对上次回执，请先查看 MAA 日志。":"Receipts could not be verified. Check MAA before restarting.");
+                : (zh?"无法核对上次回执，请先查看 MAA 日志。":"Receipts could not be verified. Check MAA before restarting."));
+            return string.Join("\n",lines);
+        }
         int done=Int(progress,"confirmed"), total=items.Count;
         string header=zh?$"已核对完成 {done} / {total}":$"Confirmed {done} of {total}";
         bool single=total==1 && done==1;
-        if (single && items[0]?["completed_tasks"]==null) return "";
-        var lines=new List<string>();
+        if (single && items[0]?["completed_tasks"]==null && items[0]?["confirmed_at"]==null) return string.Join("\n",lines);
         if (!single) lines.Add(header);
         bool combat=false;
         var visible=items.Take(12).ToList();
@@ -210,6 +289,8 @@ internal static partial class Cli
                 var labels=string.Join(zh?"、":", ",kinds.Select(kind=>ReviewLabel(kind,zh)));
                 detail=single && name=="" ? labels : detail+" · "+labels;
             }
+            if (MomentText(item,"confirmed",zh,offsets) is { Length:>0 } at)
+                detail+=zh?$" · {at} 确认":$" · Confirmed {at}";
             lines.Add(name==""?detail:name+" · "+detail);
         }
         if (items.Count>visible.Count) lines.Add(zh?$"另有 {items.Count-visible.Count} 份":$"{items.Count-visible.Count} more");

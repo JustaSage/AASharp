@@ -71,7 +71,7 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 
 开发版 preview.10 的「AA# → 停止任务」只取消页面显示的那一轮。对助手说「只停刚才这一轮」时，助手也可以[按编号取消](maa-arknights-assistant/references/tasks.md#只停止指定的一轮)。若该轮已结束，不会误停后来启动的任务。手动 `aa# stop` 仍会请求停止当前任务，可能包括 MAA 自己启动的队列。关闭聊天或断开 MCP 不会停止已提交的任务。若 MAA 意外退出，请重新打开 AA# 并查看上次执行结果，避免重复提交。
 
-开发版 preview.10 在 AA# 页的「当前任务」和 `aa# status` 里按账号或配置显示结果。例如「早班 · 已完成 · 唤醒、领奖、作战」「晚班 · 尚未开始」。[完成清单](maa-arknights-assistant/references/tasks.md#查看各账号的完成清单)来自 MAA 回执，之后改动勾选项不会改写记录。仅凭「作战已完成」无法知道刷了几次或消耗了多少理智。
+开发版 preview.10 在 AA# 页的「当前任务」和 `aa# status` 里按账号或配置显示结果。例如「早班 · 已完成 · 唤醒、领奖、作战」「晚班 · 尚未开始」。[完成清单](maa-arknights-assistant/references/tasks.md#查看各账号的完成清单)来自 MAA 回执，之后改动勾选项不会改写记录。跨零点时会标明哪天提交、每个账号哪天收到完成回执。仅凭「作战已完成」无法知道刷了几次或消耗了多少理智。
 
 两份配置之间中断时，点「预览剩余配置」核对清单。无需额外资源授权时，勾选确认后可直接继续。也可以使用 `aa# plan --remaining` 或让助手[只继续剩余配置](maa-arknights-assistant/references/tasks.md#中断后只继续剩余配置)。
 
@@ -109,7 +109,7 @@ AA 取自 MaaArknightsAssistant，`#` 的灵感来自 LeagueSharp（L#）。AA# 
 
 ## 许可与复用
 
-**开发版 preview.10** 内置 8 个独立 C# 模块，包括定时冲突推演、资源检查、一次性预览和中断回执核对。用 `aa# examples` 看清单，用 `aa# examples --export` 将源码、测试和许可保存到当前目录。也可以指定新文件名。
+**开发版 preview.10** 内置 9 个独立 C# 模块，包括跨日时间核对、定时冲突推演、资源检查、一次性预览和中断回执核对。用 `aa# examples` 看清单，用 `aa# examples --export` 将源码、测试和许可保存到当前目录。也可以指定新文件名。
 
 ```powershell
 aa# examples --export .\AA-examples.zip

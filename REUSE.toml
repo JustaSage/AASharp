@@ -87,6 +87,7 @@ path = [
   "maa-arknights-assistant/cli/ReviewedPlan.cs",
   "maa-arknights-assistant/cli/RunProgress.cs",
   "maa-arknights-assistant/cli/RunReport.cs",
+  "maa-arknights-assistant/cli/RunTimeline.cs",
   "maa-arknights-assistant/cli/Schedule.cs",
   "maa-arknights-assistant/cli/SchedulePreview.cs",
   "maa-arknights-assistant/cli/Settings.cs",

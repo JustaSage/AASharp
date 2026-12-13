@@ -13,6 +13,7 @@ internal static partial class Cli
         ("cli/QueueReview.cs","Review conflicts, limits and resource permissions"),
         ("cli/DailyTimeline.cs","Forecast recurring schedules across midnight"),
         ("cli/RunProgress.cs","Check which batch operations finished"),
+        ("cli/RunTimeline.cs","Date ordered receipts across midnight and clock changes"),
         ("cli/ReviewWindow.cs","Expire and consume reviewed requests across clients"),
         ("bridge/windows/RemainingReview.cs","Confirm a reviewed batch only once"),
         ("bridge/windows/ResourceWatch.cs","Wait for an idle window to update resources"),

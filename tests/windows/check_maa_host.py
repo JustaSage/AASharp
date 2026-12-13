@@ -254,6 +254,8 @@ def check(dotnet, mock, hook, exe, root):
             assert duplicate["code"] == "PLAN_SUBMITTED" and duplicate["workflow"]["id"] == key
             assert "plan_submission" not in status and rotation["plan_id"] not in json.dumps(current())
             assert status["progress"]["confirmed"] == 2 and not status["progress"]["can_preview_remaining"]
+            assert status["progress"]["timeline"]["source"] == "aa_workflow"
+            assert all("confirmed_at" in i for i in status["progress"]["items"])
             assert [i["completed_tasks"] for i in status["progress"]["items"]] == [["StartUp","Award"]]*2
             assert all("submitted_tasks" not in r for r in status["receipts"])
             assert "profile_host" not in status and "profile_phases" not in status
