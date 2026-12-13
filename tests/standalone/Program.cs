@@ -84,6 +84,14 @@ Check(typeof(AccountNames).Assembly.GetManifestResourceNames().Length==0);
 // second one leaves it uncertain, even when its first operation was confirmed.
 string[][] batch=[["load","save"],["load","save"],["load"]];
 RunProgress.Receipt[] prefix=[new(1,"load","a",true),new(1,"save","b",true)];
+Check(RunProgress.Observe(true,false,false,"old",null)==RunProgress.Activity.Idle);
+Check(RunProgress.Observe(null,false,false,null,null)==RunProgress.Activity.Unavailable);
+Check(RunProgress.Observe(false,false,false,"a","a")==RunProgress.Activity.Busy);
+Check(RunProgress.Observe(false,true,false,"a","a")==RunProgress.Activity.Running);
+Check(RunProgress.Observe(false,true,false,"a","b")==RunProgress.Activity.Unverified);
+Check(RunProgress.Observe(false,true,false,null,null)==RunProgress.Activity.Unverified);
+Check(RunProgress.Observe(true,true,false,"a",null)==RunProgress.Activity.BetweenSteps);
+Check(RunProgress.Observe(null,true,true,"a",null)==RunProgress.Activity.Stopping);
 var clean=RunProgress.Assess(batch,[1],prefix,2,"b",false,false,false);
 Check(clean is { AtBoundary:true, FirstUnstarted:2 } && clean.Value.State(1)==RunProgress.ItemState.Completed);
 Check(RunProgress.Assess(batch,[1],prefix,2,"b",true,false,false) is {AtBoundary:false,Check:2});

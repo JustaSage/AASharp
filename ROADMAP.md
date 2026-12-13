@@ -110,6 +110,14 @@
 - **复用**　[预览核对](maa-arknights-assistant/cli/ReviewedPlan.cs)和新增测试逻辑可按 CC0 复用。独立计时与领取逻辑在 [ReviewWindow.cs](maa-arknights-assistant/cli/ReviewWindow.cs)。WPF 适配和合并发行物保留原有授权。
 - **下一步**　继续核对原生定时任务和手动运行同时到达时的反馈，避免把原生任务当成本次提交。
 
+### 第 14 轮 · 只停止刚才那一轮
+
+- **问题**　模拟 AA# 已完成、MAA 又开始忙碌的场景，原来的无编号停止请求仍会发给当前 GUI，可能影响定时任务。终端也难以区分上次的进度和现在的操作。
+- **改进**　AA# 页停止按钮绑定显示的工作流，MCP 回执提供 `stop_request`。执行端按本轮回执核对 MAA 目标。`maa_status.activity` 区分当前工作与历史记录。手动无参命令仍可停止当前任务。[用法和范围](maa-arknights-assistant/references/tasks.md#只停止指定的一轮)
+- **验证**　[队列测试](tests/windows/check_plan.py)确认旧编号被拒绝且没有发送停止指令。[工作流测试](tests/windows/check_cli_flow.py)和[宿主交接测试](tests/windows/check_hosted_flow.py)覆盖运行中取消、错误编号、切换配置时取消和旧编号再次使用。
+- **复用**　[RunProgress.Observe](maa-arknights-assistant/cli/RunProgress.cs) 及[独立示例](tests/standalone/Program.cs)按 CC0 提供。接入 AA# 的映射见 [RunReport.cs](maa-arknights-assistant/cli/RunReport.cs)，不依赖猜测原生任务的启动来源。
+- **下一步**　继续核对人工介入或定时执行后的交接体验，尤其是客户端重连时对历史与当前任务的解释。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

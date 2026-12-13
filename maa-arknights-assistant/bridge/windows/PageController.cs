@@ -6,6 +6,7 @@ internal static partial class Cli
 {
     static string pageMessage="";
     static string previewRun="";
+    static string displayedStopId="";
     static RemainingReview? reviewedTail;
     static Obj? reviewedProtected;
     static int previewGeneration;
@@ -76,6 +77,7 @@ internal static partial class Cli
         var state=Str(job,"state");
         bool active=ActiveStates.Contains(state);
         bool nativeBusy=!active && Gui.HasNativeTask;
+        if (active && StopRequested(job)) state="stopping";
         string status=state switch {
             "queued" or "preparing"=>"正在准备","scanning" or "syncing"=>"正在核对账号",
             "switch"=>"正在切换账号","task" or "remaining" or "daily"=>"任务执行中",
@@ -102,7 +104,8 @@ internal static partial class Cli
         }
         SetVisibility(Element("PreviewRemaining"),previewRun!="");
         RenderTimers();
-        SetElement("Stop","IsEnabled",active && state!="stopping");
+        displayedStopId=active && state!="stopping" && RunId(Str(job,"id")) ? Str(job,"id") : "";
+        SetElement("Stop","IsEnabled",displayedStopId!="");
         SetElement("Health","Text",AllowMcp?"已在 MAA 中运行":"MCP 控制已关闭");
         SetElement("Verify","IsEnabled",!active && !nativeBusy && !SettingUp && !inspecting);
         SetElement("Setup","IsEnabled",!active && !nativeBusy && !SettingUp && !inspecting);
@@ -369,7 +372,12 @@ internal static partial class Cli
                     pageMessage="已复制。在本机助手的 MCP 设置中导入即可。";
                     break;
                 case "Stop":
-                    pageMessage=Flag(await Task.Run(()=>Invoke("stop",new())),"ok")?"已请求停止。":"停止请求未确认，请在主页检查。";
+                    string target=displayedStopId;
+                    if (target=="") break;
+                    SetElement("Stop","IsEnabled",false);
+                    var stopped=await Task.Run(()=>Invoke("stop",StopRequest(target)));
+                    pageMessage=Flag(stopped,"ok")?"已请求停止本轮任务。":
+                        Str(stopped,"message","停止请求未确认，请在主页核对。");
                     break;
                 case "Verify":
                     inspecting=true;

@@ -133,6 +133,25 @@ Windows AA# preview.10 起，先看 AA# 页的「当前任务」、`aa# status` 
 
 只支持最近一次 `scope=profiles` 在两份配置之间的明确中断。`all` 的账号顺序可能改变，`current` 没有多份配置，均不提供接续。遇到 `roster_unknown`、`unverified`、无法核对的旧版本记录或 `REMAINING_*` 错误，先查看现场，不要改成从头启动。
 
+## 只停止指定的一轮
+
+从 Windows preview.10 起，`maa_start` 返回 `stop_request`。需要取消该轮时，原样把这部分传给 `maa_stop`。如果聊天已断开，先确认 `maa_status.activity.workflow_id` 与要停止的编号一致，再使用 `activity.stop_request`。终端可运行 `aa# stop --run <工作流编号>`。AA# 页的「停止任务」也会带上页面显示的任务编号。
+
+`stopping` 表示取消请求已发出。请再用 `maa_status` 核对结果。若收到 `WORKFLOW_CHANGED`，说明该轮已结束或已被接替，禁止删掉编号重试。只有玩家明确希望停止当前任意任务时才用无参数的 `maa_stop` 或 `aa# stop`，它可能停止 MAA 原生任务。
+
+### 分清正在运行的任务与历史记录
+
+`maa_status.activity` 表示实时状态。`workflow` 记录最近一轮 AA# 的回执，可能早已结束。
+
+| `activity.state` | 含义 |
+| --- | --- |
+| `running` | 本轮记录与 MAA 当前目标、运行回执一致。 |
+| `workflow` | AA# 工作流仍在进行，查询时 MAA 空闲。 |
+| `stopping` | 正在等待执行端确认取消。 |
+| `maa_busy` | MAA 正忙，AA# 当前没有活动工作流。可能是用户或定时任务启动的操作，不能只凭忙碌判断来源。 |
+| `idle` | 当前 AA# 与 MAA 均空闲。 |
+| `unverified`、`unavailable` | 当前任务归属或连接未核实。先核对现场，不要重跑。 |
+
 ## 状态、停止、错误
 
 - status 返回 gui 和 workflow，前者对应当前进程，后者记录这套工具最近一轮。queued / preparing / scanning / syncing / switch / remaining / daily / task 为进行中，completed 为收到完成信号。failed、needs_attention、stopped 按已完成序号和回执核对现场。

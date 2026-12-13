@@ -174,13 +174,21 @@ class Mailbox:
         self.requests.clear()
         submission = self.call("start", request)
         assert submission["state"] == "queued" and isinstance(submission["event_cursor"], int)
+        assert submission["stop_request"] == {"workflow_id":submission["id"]}
         deadline = time.monotonic() + 30
         stop = self.mode == "hold"
         while time.monotonic() < deadline:
-            job = self.call("status")["workflow"]
+            status = self.call("status")
+            job = status["workflow"]
             assert job["id"] == submission["id"]
             if stop and "receipt" in job:
-                assert self.call("stop")["state"] == "stopping"
+                live = status["activity"]
+                assert live["state"] == "running" and live["stop_request"] == submission["stop_request"],live
+                wrong = self.call("stop", dict(workflow_id="0"*32), success=False)
+                assert wrong["code"] == "WORKFLOW_CHANGED" and [r["action"] for r in self.requests] == ["start"]
+                assert not (self.root/("cancel-"+job["id"])).exists()
+                answer=self.call("stop",live["stop_request"])
+                assert answer["state"] == "stopping" and answer["workflow_id"]==job["id"]
                 stop = False
             if job["state"] in ("completed", "stopped", "failed", "needs_attention"):
                 assert job["state"] == expected, job

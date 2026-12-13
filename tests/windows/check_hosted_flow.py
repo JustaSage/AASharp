@@ -81,7 +81,7 @@ class HostBox(Mailbox):
         self.host()
         checkpoint = self.host(self.token)
         assert checkpoint["completed"] == [1] and checkpoint["next_profile"] == PROFILES[1]
-        assert self.call("stop")["state"] == "stopping"
+        assert self.call("stop",{"workflow_id":checkpoint["id"]})["state"] == "stopping"
         stopped = self.host(self.token)
         assert stopped["state"] == "stopped" and stopped["completed"] == [1]
         stopped_id = stopped["id"]
@@ -91,6 +91,7 @@ class HostBox(Mailbox):
         assert self.job == stopped
         complete = self.host(request=request)
         assert complete["state"] == "completed" and complete["continued_from"] == stopped_id
+        assert self.call("stop",{"workflow_id":stopped_id},success=False)["code"] == "WORKFLOW_CHANGED"
         assert self.call("start", request, success=False)["code"] == "REMAINING_STALE"
         assert [r["expected_profile"] for r in self.requests if r["action"]=="start"] == [
             PROFILES[0], PROFILES[0], PROFILES[1], PROFILES[1]]

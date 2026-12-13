@@ -24,6 +24,7 @@ internal static partial class Cli
           aa# examples        List reusable C# examples and export a CC0 ZIP
           aa# start           Run the current MAA task list
           aa# stop            Stop the current run
+          aa# stop --run ID   Cancel only the specified AA# run
           aa# call maa_status Call an MCP tool once and print JSON
         """;
 
@@ -118,6 +119,7 @@ internal static partial class Cli
             "PLAN_CHANGED"=>"The tasks, account settings or device changed. Review them again before starting.",
             "PLAN_SUBMITTED"=>"This plan was already submitted. Run aa# status to check the original task.",
             "PLAN_EXPIRED"=>"This preview expired. Check aa# status before requesting a new one.",
+            "WORKFLOW_CHANGED"=>"That run ended or changed. Other tasks were left alone. Run aa# status.",
             "RECEIPT_UNKNOWN" when action is "bootstrap" or "desktop-status" or "setup"=>
                 "Setup may still be running. Check aa# desktop-status. Do not submit it again.",
             "RECEIPT_UNKNOWN"=>"The request may have been accepted. Check aa# status before retrying.",
@@ -164,6 +166,12 @@ internal static partial class Cli
     {
         var gui=r["gui"] as Obj ?? r;
         var job=r["workflow"] as Obj;
+        switch (Str(r["activity"],"state"))
+        {
+            case "maa_busy": return "MAA is busy. AA# has no active run.";
+            case "stopping": return "Stop requested. Waiting for AA# to confirm.";
+            case "unverified": return "An AA# run is active. Its current MAA task is unconfirmed. Check MAA before retrying.";
+        }
         bool offline=!Flag(r,"connected",true) || !Flag(gui,"connected",true) || !Flag(gui["mumu_capture"],"connected",true);
         var state=Str(job,"state",Str(r,"state"));
         var status=state switch {

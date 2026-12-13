@@ -11,6 +11,18 @@ public static class RunProgress
 {
     public readonly record struct Receipt(int Index, string Operation, string Id, bool Confirmed);
     public enum ItemState { Completed, InProgress, Check, NotStarted }
+    public enum Activity { Idle, Unavailable, Busy, BetweenSteps, Running, Stopping, Unverified }
+
+    /// <summary>Separate an active batch from the last saved report and unrelated work.
+    /// Pass a live receipt only while its operation is actually running on the same target.</summary>
+    public static Activity Observe(bool? idle,bool active,bool stopping,string? expected,string? running)
+    {
+        if (!active) return idle switch { true=>Activity.Idle, false=>Activity.Busy, null=>Activity.Unavailable };
+        if (stopping) return Activity.Stopping;
+        if (idle==true) return Activity.BetweenSteps;
+        if (idle==false && !string.IsNullOrWhiteSpace(expected) && expected==running) return Activity.Running;
+        return Activity.Unverified;
+    }
 
     public readonly record struct Report(int Total, int Completed, int Active, int Check, bool Running)
     {

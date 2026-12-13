@@ -95,6 +95,42 @@ internal static partial class Cli
             ["next_action"]=next, ["can_preview_remaining"]=continuation };
     }
 
+    static bool StopRequested(Obj job) => Str(job,"state")=="stopping" ||
+        (ActiveStates.Contains(Str(job,"state")) && RunId(Str(job,"id")) && File.Exists(StopPath(job)));
+
+    static Obj ActivityReport(Obj job,Obj? gui)
+    {
+        string id=Str(job,"id");
+        bool active=ActiveStates.Contains(Str(job,"state"));
+        bool? idle=gui?["idle"] is JsonValue flag && flag.TryGetValue<bool>(out bool value) ? value : null;
+        string? live=gui!=null && gui["run"] is Obj run && Str(run,"state")=="running" &&
+            !Flag(job,"submission_pending") && JsonNode.DeepEquals(Identity(gui),job["target"]) ? Str(run,"id") : null;
+        var observation=RunProgress.Observe(idle,active,StopRequested(job),Str(job,"receipt"),live);
+        var (state,next)=observation switch {
+            RunProgress.Activity.Idle=>("idle","none"),
+            RunProgress.Activity.Busy=>("maa_busy","check_maa"),
+            RunProgress.Activity.Running=>("running","wait"),
+            RunProgress.Activity.Stopping=>("stopping","wait"),
+            RunProgress.Activity.BetweenSteps=>("workflow","wait"),
+            RunProgress.Activity.Unavailable=>("unavailable","check_status"),
+            _=>("unverified","check_run")
+        };
+        var report=new Obj { ["state"]=state, ["workflow_active"]=active, ["next_action"]=next };
+        if (active && RunId(id))
+        {
+            report["workflow_id"]=id;
+            if (state!="stopping") report["stop_request"]=StopRequest(id);
+        }
+        // Prior receipts do not describe a busy GUI or prove a workflow
+        // can be resumed on a disconnected host.
+        if (idle!=true && job["progress"] is Obj progress && Flag(progress,"can_preview_remaining"))
+        {
+            progress["can_preview_remaining"]=false;
+            progress["next_action"]=next;
+        }
+        return report;
+    }
+
     static Obj PublicWorkflow()
     {
         var job=Current();

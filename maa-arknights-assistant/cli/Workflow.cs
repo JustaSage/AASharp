@@ -21,11 +21,27 @@ internal static partial class Cli
             ["error"] = "已请求正常关闭，5 秒后原进程仍在运行。请核对窗口或托盘状态，未强制结束进程" };
     }
 
-    private static Obj Stop()
+    static Obj StopRequest(string id) => new() { ["workflow_id"]=id };
+
+    private static Obj Stop(Obj input)
     {
+        bool targeted=input.ContainsKey("workflow_id");
+        string selected=Str(input,"workflow_id");
+        Require(input.Count==0 || input.Count==1 && RunId(selected),"请使用有效的工作流编号 workflow_id");
         var job = Current();
         bool active = ActiveStates.Contains(Str(job, "state"));
         void Cancel() { using var file = File.Open(StopPath(job), FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite); }
+        if (targeted)
+        {
+            if (!active || Str(job,"id")!=selected)
+                return Problem("WORKFLOW_CHANGED","指定任务已结束或已被另一轮接替。未停止其他任务，请查看当前状态。",
+                    "stop","check_status");
+            // A later queue may already be running when the client arrives.
+            // Only this job's worker can turn its cancellation into a GUI
+            // stop, using the receipt it verified against the live target.
+            Cancel();
+            return new Obj { ["ok"]=true, ["state"]="stopping", ["workflow_id"]=selected };
+        }
         if (Str(job, "scope") == "profiles" && Str(job, "state") == "preparing" && Str(job, "next_profile").Length > 0)
         {
             // The old process may already have exited. Do not target the next GUI.
@@ -144,7 +160,7 @@ internal static partial class Cli
             TerminalEvent(job);
             throw;
         }
-        return new Obj { ["ok"] = true, ["id"] = id, ["state"] = "queued", ["plan"] = preview,
+        return new Obj { ["ok"] = true, ["id"] = id, ["state"] = "queued", ["plan"] = preview, ["stop_request"]=StopRequest(id),
             ["event_cursor"] = cursor, ["updates"] = updates };
     }
 

@@ -154,6 +154,7 @@ def check(dotnet, mock, hook, exe, root):
             args = mcp.call("plan", **args)["start_request"]
         result = mcp.call("start", **args)
         assert result.get("ok") and result["state"] == "queued", result
+        assert result["stop_request"] == {"workflow_id":result["id"]}
         return result["id"]
 
     def finished(key):
@@ -190,6 +191,8 @@ def check(dotnet, mock, hook, exe, root):
             key = submit(mcp, **one)
             wait_for(runs, lambda entries: len(entries) == 1)
             row = wait_for(current, lambda j: j.get("id") == key and j.get("receipt"))
+            active=mcp.call("status")["activity"]
+            assert active["state"]=="running" and active["stop_request"]==dict(workflow_id=key),active
             assert row["worker_pid"] == proc.pid and row["target"][1] == proc.pid, row
             assert row["worker_pid"] != mcp.proc.pid
         # The client is gone, and the mock still cannot finish until released.
@@ -252,7 +255,9 @@ def check(dotnet, mock, hook, exe, root):
             checkpoint = current()
             assert checkpoint["id"] == key and checkpoint["next_profile"] == "夜班 / B"
             assert checkpoint["hosted_handoff"] and not checkpoint["completed"]
-            stop = mcp.call("stop")
+            wrong = mcp.call("stop",workflow_id="0"*32)
+            assert wrong["code"] == "WORKFLOW_CHANGED" and not (ipc / ("cancel-" + key)).exists()
+            stop = mcp.call("stop",workflow_id=key)
             assert stop["ok"] and stop["state"] == "stopping", stop
             assert (ipc / ("cancel-" + key)).exists()
         (ipc / "mock-hold-restart").unlink()

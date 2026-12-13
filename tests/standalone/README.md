@@ -9,7 +9,7 @@ AA# preview.10 起可直接运行 `aa# examples --export` 获得本示例，也�
 - `maa-arknights-assistant/bridge/windows/WindowLabels.cs` 格式化窗口和托盘的文字，保留自定义前缀，重复调用不会重复加标记。
 - `maa-arknights-assistant/cli/QueueReview.cs` 只接收内存数据。`Conflicts` 对同一客户端、同一设备的匹配串做规范化，只返回冲突位置。`Permissions` 核对作战、领奖和库存保持的授权，`Combat` 读取次数上限和连战倍率，`Effects` 列出可能的额外消耗。用法见 `Program.cs` 中的合成示例。
 - `maa-arknights-assistant/cli/DailyTimeline.cs` 推演本地时间的每日计划。输入时段、优先顺序、配置名、当前时刻和提前分钟数，返回下一次发生时刻、预计的活动配置和抢占关系。它不读取系统时间，也不登记或运行任何任务。
-- `maa-arknights-assistant/cli/RunProgress.cs` 核对任意顺序批处理。输入每项预期操作、完成序号、已确认回执及最后提交状态，`Assess` 返回逐项状态和可核对的中断位置。序号从 1 起，缺少证据或顺序矛盾时返回 `null`。`AtBoundary` 只说明完成进度，不代表授权。
+- `maa-arknights-assistant/cli/RunProgress.cs` 核对任意顺序批处理。输入每项预期操作、完成序号、已确认回执及最后提交状态，`Assess` 返回逐项状态和可核对的中断位置。序号从 1 起，缺少证据或顺序矛盾时返回 `null`。`AtBoundary` 只说明完成进度，不代表授权。`Observe` 用当前忙碌状态与运行回执区分外部操作、执行中、步骤之间和无法核对的情况。传入运行回执前应先核对目标。
 - `maa-arknights-assistant/bridge/windows/RemainingReview.cs` 用基础类库检查剩余配置清单。按 `Program.cs` 中的 JSON 示例构造预览，`FromPlan` 保存一份副本，`Take` 最多取出一次。它不调用任何任务接口。调用方仍需在提交时复核真实目标。
 
 - `maa-arknights-assistant/cli/ReviewWindow.cs` 在进程内临时保存预览。`Add` 返回随机编号，`Read` 可重复核对，`Take` 最多成功一次。示例使用可控时钟检查过期、容量和并发提交。调用方应只存不可变的摘要，并在取出前自行验证权限与当前数据。

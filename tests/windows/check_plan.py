@@ -122,6 +122,7 @@ class PlanBox(Mailbox):
         assert all_accounts["review"]["items"][0]["tasks"] == ["StartUp", "Award"]
         self.mode = "busy"
         assert self.preview({})["review"]["state"] == "blocked"
+        assert self.call("status")["activity"] == dict(state="maa_busy",workflow_active=False,next_action="check_maa")
         self.mode = "invalid"
         broken = self.preview(dict(scope="profiles", profiles=[*PROFILES, "absent"]), False)
         assert broken["code"] == "PROFILE_CONFLICT" and "runs" not in broken
@@ -209,6 +210,17 @@ class PlanBox(Mailbox):
         assert result["missing_allow"] == ["stone"] and len(result["runs"]) == 1
         request = result["remaining_request"]
         assert request == dict(prior, scope="profiles", profiles=PROFILES[1:])
+        self.mode="busy"
+        status=self.call("status")
+        assert status["activity"]["state"]=="maa_busy" and "stop_request" not in status["activity"]
+        assert not status["workflow"]["progress"]["can_preview_remaining"]
+        assert "no active run" in self.command("status")
+        before=len(self.requests)
+        stale=json.loads(self.command("--json","stop","--run",stopped["id"],ok=False))
+        assert stale["code"]=="WORKFLOW_CHANGED" and before==len(self.requests)
+        self.call("stop",{"workflow_id":None},False)
+        self.mode="cost"
+        assert self.call("status")["workflow"]["progress"]["can_preview_remaining"]
         assert self.call("start", request, False)["code"] == "RESOURCE_APPROVAL"
         for bad in (dict(ROTATE, **prior),dict(request,overrides={}),dict(request,remaining_from="latest"),
                     dict(request,remaining_from="0"*32),dict(request,preserve_inventory=True),prior):

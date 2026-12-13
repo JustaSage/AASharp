@@ -126,6 +126,12 @@ def check(exe, root):
             elif name == "maa_status":
                 assert {**tools[name], "description": spec["description"]} == spec
                 assert "can_preview_remaining" in tools[name]["description"]
+                assert "activity" in tools[name]["description"]
+            elif name == "maa_stop":
+                native = contract(tools[name])
+                assert native["inputSchema"]["properties"].pop("workflow_id") == {"type":"string"}
+                assert native == contract(spec)
+                assert "WORKFLOW_CHANGED" in tools[name]["description"]
             elif name == "maa_updates":
                 assert {**tools[name], "description": spec["description"]} == spec
                 assert "resource_update" in tools[name]["description"]

@@ -49,7 +49,7 @@ internal static partial class Cli
     static Obj Dispatch(string action, Obj p)
     {
         Require(Actions.Contains(action), "无效操作，请用 aa# catalog 查看命令");
-        if (action is not ("configure" or "plan" or "start" or "shutdown" or "accounts" or "docs" or "wait_event"))
+        if (action is not ("configure" or "plan" or "start" or "stop" or "shutdown" or "accounts" or "docs" or "wait_event"))
             Require(p.Count == 0, "此操作不需要参数");
         switch (action)
         {
@@ -63,7 +63,7 @@ internal static partial class Cli
             case "accounts": return Accounts(p);
             case "plan": return PreviewPlan(Connected(), p);
             case "start": return Submit(p);
-            case "stop": return Stop();
+            case "stop": return Stop(p);
             case "shutdown": return Shutdown(p);
             case "screenshot": return Screenshot();
             case "capture_test": return CaptureTest();
@@ -83,11 +83,17 @@ internal static partial class Cli
             var failed = new Obj { ["ok"]=false, ["connected"]=false, ["error"]=e.Message, ["workflow"]=PublicWorkflow(),
                 ["help"]=Docs("GUI 桥接 启动 日志") };
             if (action is "doctor" or "diagnose") failed["capture_tool"]="maa_capture";
+            if (action=="status") failed["activity"]=ActivityReport(failed["workflow"]!.AsObject(),null);
             return failed;
+        }
+        if (action=="status")
+        {
+            var workflow=PublicWorkflow();
+            return new Obj { ["ok"]=true, ["workflow"]=workflow, ["gui"]=Present(s),
+                ["activity"]=ActivityReport(workflow,s) };
         }
         return action switch
         {
-            "status" => new Obj { ["ok"]=true, ["workflow"]=PublicWorkflow(), ["gui"]=Present(s) },
             "settings" => Present(s),
             "doctor" => new Obj { ["ok"]=true, ["connected"]=true, ["gui"]=Present(s), ["diagnosis"]=Diagnosis(s) },
             "diagnose" => Diagnosis(s),
@@ -189,6 +195,7 @@ internal static partial class Cli
             if (args is ["install","--terminal"]) args=["install","{\"terminal\":true}"];
             if (args is ["install","--migrate"]) args=["install","{\"migrate\":true}"];
             if (args is ["setup","--resume"]) args=["setup","{\"resume\":true}"];
+            if (args is ["stop","--run",var runId] && RunId(runId)) args=["stop",Json(StopRequest(runId))];
             if (args is ["--launch","--skip-startup-auto-run"]) args=["--launch"];
             if (args is ["--launch"] or ["open"]) return PrintResult("open",OpenMaa(),machine);
             bool desktop = args.Length>0 && args[0]=="--desktop";

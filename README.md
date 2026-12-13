@@ -69,7 +69,7 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 
 开发版 preview.10 可用 `aa# desktop-status` 查看[安装进度](maa-arknights-assistant/references/native-mcp.md#查看安装进度)。模型调用 `maa_desktop_status` 时可通过 `readiness` 区分等待准备、需要操作、宿主已打开和上次验收通过。
 
-在「AA#」页点「停止任务」或对助手说「停止当前任务」，然后核对状态。关闭聊天或断开 MCP 不会停止已提交的任务。若 MAA 意外退出，请重新打开 AA# 并查看上次执行结果，避免重复提交。
+开发版 preview.10 的「AA# → 停止任务」只取消页面显示的那一轮。对助手说「只停刚才这一轮」时，助手也可以[按编号取消](maa-arknights-assistant/references/tasks.md#只停止指定的一轮)。若该轮已结束，不会误停后来启动的任务。手动 `aa# stop` 仍会请求停止当前任务，可能包括 MAA 自己启动的队列。关闭聊天或断开 MCP 不会停止已提交的任务。若 MAA 意外退出，请重新打开 AA# 并查看上次执行结果，避免重复提交。
 
 开发版 preview.10 会在「当前任务」和 `aa# status` 里分开显示已完成、待核对和尚未开始的队列。两份配置之间中断时，点「预览剩余配置」核对清单。无需额外资源授权时，勾选确认后可直接继续。也可以使用 `aa# plan --remaining` 或让助手[只继续剩余配置](maa-arknights-assistant/references/tasks.md#中断后只继续剩余配置)。
 
