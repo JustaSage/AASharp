@@ -117,9 +117,47 @@ internal static partial class Cli
                 saved.Bytes==offset+at && saved.Total==asset.Size && saved.Percent==0);
             Require(!File.Exists(Path.Combine(paused,".maa-install.claim")));
         }
+        string invalid=Path.Combine(home,MaaZipName(WindowsArch));
+        File.WriteAllBytes(invalid,prefix);
+        using (var network=new HttpClient(new Replies(_=>throw new Exception("offline request used the network"))))
+        {
+            foreach (string badPath in new[]{"","  ","relative.zip"})
+                Require(Str(ProvisionPrivateMaa(target,true,badPath,network),"code")=="MAA_INVALID_PACKAGE");
+            updates.Clear();
+            var result=ProvisionPrivateMaa(target,true,invalid,network,updates.Add);
+            Require(Str(result,"code")=="MAA_INVALID_PACKAGE" && !Path.Exists(target) &&
+                File.ReadAllBytes(invalid).SequenceEqual(prefix) && MaaProgress.Saved(target)?.Bytes==2*at &&
+                updates.Single() is {Step:MaaStep.Copying,CanPause:false,Bytes:0},"wrong offline ZIP changed the cache");
+        }
         Require(MaaCache.Remove(paused) && MaaProgress.Saved(target)==null);
+        Console.WriteLine("Wrong offline ZIP left the selected file and saved download intact, without a network fallback.");
         Console.WriteLine("Pausing twice retained both prefixes and released the installation claim.");
         Console.WriteLine("Private MAA cache: two interruptions, ranges, denial, foreign files, hard links and replacement passed.");
+    }
+
+    static Obj CheckLocalArchive(string root,string dest,string archive,(long Size,string Hash) asset)
+    {
+        Directory.CreateDirectory(root);
+        using (var cache=MaaCache.Acquire(root,asset))
+        {
+            Require(cache!=null);
+            cache.Write("previous interrupted download"u8);
+        }
+        using var network=new HttpClient(new Replies(_=>throw new Exception("unexpected HTTP for local ZIP")));
+        var updates=new List<MaaProgress>();
+        var result=ProvisionPrivateMaa(dest,true,archive,network,state=>{
+            if (updates.Count==0 || updates[^1].Step!=state.Step || state.Bytes==state.Total)
+                Require(MaaTransferView.Read(root)==state,"offline status");
+            updates.Add(state);
+        });
+        Require(updates.Select(x=>x.Step).Distinct().SequenceEqual(new[]{MaaStep.Copying,MaaStep.Extracting,MaaStep.Installing})
+            && updates.All(x=>x.Total==asset.Size && !x.Cached && !x.CanPause && x.Reused==0)
+            && updates[0].Bytes==0 && updates[^1].Bytes==asset.Size &&
+            updates.Select(x=>x.Bytes).SequenceEqual(updates.Select(x=>x.Bytes).Order()));
+        Require(!Directory.EnumerateFiles(root,"*.part").Any() && MaaCache.SavedBytes(root,asset)==null);
+        Require(BinaryHash(archive)==asset.Hash,"local ZIP changed");
+        Console.WriteLine("Offline ZIP verified independently, original file kept, prior download cache removed.");
+        return result;
     }
 
     // Opt in only. Seed a local prefix from the pinned archive. Allow the live

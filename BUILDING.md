@@ -30,6 +30,8 @@ dotnet run --project tests/standalone -c Release
 
 `dotnet run --project tests/windows/install-native -c Release` 在临时目录中模拟两次中断、错误响应和缓存被替换。独立示例也包含纯内存的 HTTP 测试。二者默认都不访问下载源。
 
+可用 `--official-maa` 测试本地 ZIP，包含切换来源、清理中断缓存和原文件未改动的断言。
+
 可选的 `dotnet run --project tests/windows/install-native -c Release -- --resume-official-maa <当前架构官方完整包的绝对路径>` 需要联网。它先核对本机已有 ZIP，将除末尾 64 KiB 外的内容复制到临时缓存，再向固定的官方地址请求末段，按整包 SHA-256 验证、解压、检查登记和卸载。它不会启动游戏或使用真实安装目录。此测试要求下载源支持该范围请求。
 
 ### 新功能怎样提供独立源码

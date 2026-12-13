@@ -45,6 +45,7 @@ def check(executable):
         assert b"--remaining" in plan and b'--profiles "Main" "Alt" --protect' in plan
         assert b"aa# stop --run ID" in run("stop","-h")
         assert b"aa# bootstrap --status" in run("help","bootstrap")
+        assert b"--install-only --maa-zip <path>" in run("help","bootstrap")
         assert b"aa# mcp --config" in run("help","mcp")
         schema=json.loads(run("status","--help","--json"))
         assert schema==json.loads(run("--json","help","status")) and schema["name"]=="maa_status"

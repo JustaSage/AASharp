@@ -350,6 +350,14 @@
 - **复用**　[进度窗口与缓存](maa-arknights-assistant/cli/InstallationDownload.cs)、[状态合并](maa-arknights-assistant/cli/Bootstrap.cs)和测试按 CC0 提供，依赖 Windows 和 AA# 的安装记录。独立传输模块仍不依赖宿主。合并发行物沿用 AGPL。
 - **下一步**　让网络受限的用户也能从窗口选用已有的官方 ZIP。
 
+### 第 44 轮 · 从安装窗口选择官方完整包
+
+- **问题**　网络受限或手边已有官方 ZIP 时，用户需要翻命令行参数。误选安装包后也缺少直接重选的入口。
+- **改进**　[中英文安装窗口](maa-arknights-assistant/cli/DesktopUi.cs)按本机架构显示文件名和大小。下载中断或文件不匹配时可直接重选。选择离线文件后绝不自行改为下载。[CLI 帮助](maa-arknights-assistant/cli/Human.cs)同步说明 `--maa-zip`。MCP 仍不接收任意本地文件。
+- **验证**　[控件测试](tests/native-diagnostics/Program.cs)检查两种语言、空缓存、部分缓存和完整缓存下的三个按钮。[离线测试](tests/windows/install-native/TransferChecks.cs)验证无效路径、名称正确但内容错误的 ZIP 不会改变原文件、丢失已有下载或触发 HTTP。官方 x64 完整包在隔离目录完成校验、安装与卸载。原 ZIP 的 SHA-256 未改变。
+- **复用**　[选择与校验流程](maa-arknights-assistant/cli/ProvisionMaa.cs)、双语控件和测试按 CC0 提供，依赖 AA# 项目与 Windows 桌面。官方 ZIP 和合并程序保留各自的许可。
+- **下一步**　核对慢速下载和耗时解压时是否能明确看出进度。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

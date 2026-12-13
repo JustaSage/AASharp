@@ -33,7 +33,8 @@ internal static partial class Cli
 
     // A native MessageBox always takes its button captions from Windows. Keep
     // every caption in the selected language, including on a mixed-language OS.
-    static F.Form SetupWindow(SetupText title,SetupText body,SetupText? action=null,bool destructive=false)
+    static F.Form SetupWindow(SetupText title,SetupText body,SetupText? action=null,bool destructive=false,
+        SetupText? alternative=null)
     {
         var dialog=new F.Form {
             StartPosition=F.FormStartPosition.CenterScreen, FormBorderStyle=F.FormBorderStyle.FixedDialog,
@@ -61,6 +62,10 @@ internal static partial class Cli
         };
         var accept=new F.Button { AutoSize=true, MinimumSize=new(92,32), DialogResult=F.DialogResult.OK };
         var cancel=new F.Button { AutoSize=true, MinimumSize=new(92,32), DialogResult=F.DialogResult.Cancel, Visible=action!=null };
+        var other=alternative==null ? null : new F.Button {
+            AutoSize=true, MinimumSize=new(104,32), DialogResult=F.DialogResult.Yes
+        };
+        if (other!=null) actions.Controls.Add(other);
         actions.Controls.AddRange([accept,cancel]);
         panel.Controls.Add(heading,0,0);
         panel.Controls.Add(language,1,0);
@@ -76,6 +81,7 @@ internal static partial class Cli
             dialog.Text=title.Value;
             message.Text=body.Value;
             accept.Text=action?.Value ?? (setupChinese ? "确定" : "OK");
+            if (other!=null) other.Text=alternative!.Value.Value;
             cancel.Text=setupChinese ? "取消" : "Cancel";
         };
         language.SelectedIndex=setupChinese ? 0 : 1;
@@ -102,7 +108,8 @@ internal static partial class Cli
         "MAA_DOWNLOAD_FAILED" or "MAA_DOWNLOAD_TIMEOUT" => DownloadIssue(false),
         "MAA_DOWNLOAD_PAUSED" => DownloadIssue(true),
         "MAA_INSTALL_BUSY" => new("正在准备 MAA，请稍后再试。","MAA setup is already in progress. Try again when it finishes."),
-        "MAA_INVALID_PACKAGE" => new("MAA 安装包校验失败，请重新下载。","The MAA package failed verification. Download it again."),
+        "MAA_INVALID_PACKAGE" => new("未能核对安装包。请选择对应版本的官方完整 ZIP，或重新下载。",
+            "The package failed verification. Choose the matching full official ZIP or download it again."),
         "BUSY" or "DESKTOP_RUNNING" or "BINARY_BUSY" or "GUI_BUSY" => new(
             "请等待任务结束，退出 MAA 后重试。","Wait for tasks to finish, then exit MAA and try again."),
         "PERMISSION_DENIED" => new("访问被拒绝。请检查当前用户的文件权限。","Access denied. Check your account's file permissions."),
@@ -153,19 +160,44 @@ internal static partial class Cli
         return new(zh+"下次打开 AA# 时可继续。",en+" Open AA# again to continue.");
     }
 
-    static bool ConfirmDependency(MaaProgress? saved)
+    static F.Form DependencyPrompt(MaaProgress? saved,SetupText? warning)
     {
-        if (saved==null) return ConfirmSetup(new("下载依赖","Download dependency"),
-            new("是否下载并安装所需依赖（MAA）？完成后会自动打开 MAA。",
-                "AA# needs to download and install MAA. MAA will open when setup finishes."),
-            new("下载并安装","Download and install"));
-        var full=saved.Bytes==saved.Total;
-        return ConfirmSetup(new("继续安装","Continue setup"),
-            full ? new("已保存 MAA 安装包。是否校验后继续安装？校验失败时会重新下载。",
-                "The MAA package is saved. Verify and install it? If verification fails, AA# will download it again.")
-            : new($"上次已保存 MAA 的 {saved.Amount}（{saved.Percent}%）。是否继续下载并安装？",
-                $"Saved {saved.Amount} ({saved.Percent}%) of MAA. Continue downloading and installing?"),
-            full ? new("校验并安装","Verify and install") : new("继续下载","Resume download"));
+        bool full=saved!=null && saved.Bytes==saved.Total;
+        SetupText body=saved==null
+            ? new("请选择如何安装所需依赖（MAA）。完成后会自动打开 MAA。",
+                "Choose how to install MAA. It will open when setup finishes.")
+            : full ? new("已保存 MAA 安装包。校验失败时会重新下载。",
+                "The MAA package is saved. AA# will download it again if verification fails.")
+            : new($"上次已保存 MAA 的 {saved.Amount}（{saved.Percent}%）。",
+                $"Saved {saved.Amount} ({saved.Percent}%) of MAA.");
+        SetupText primary=saved==null ? new("下载并安装","Download and install") :
+            full ? new("校验并安装","Verify and install") : new("继续下载","Resume download");
+        string zip=MaaZipName(WindowsArch);
+        string info=zip+"  ·  "+MaaProgress.Size(MaaAsset(WindowsArch).Size);
+        return SetupWindow(new("安装依赖","Install dependency"),
+            new((warning==null ? "" : warning.Value.Chinese+"\n\n")+body.Chinese+"\n\n"+info,
+                (warning==null ? "" : warning.Value.English+"\n\n")+body.English+"\n\n"+info),
+            primary,alternative:new("选择本地 ZIP…","Use local ZIP…"));
+    }
+
+    static bool ChooseDependency(MaaProgress? saved,SetupText? warning,out string? archive)
+    {
+        archive=null;
+        while (true)
+        {
+            using var prompt=DependencyPrompt(saved,warning);
+            var choice=prompt.ShowDialog();
+            if (choice==F.DialogResult.OK) return true;
+            if (choice!=F.DialogResult.Yes) return false;
+            using var pick=new F.OpenFileDialog {
+                Title=(setupChinese ? "选择官方完整包 " : "Choose the full official package ")+MaaZipName(WindowsArch),
+                Filter="ZIP (*.zip)|*.zip", CheckFileExists=true, Multiselect=false,
+                AddToRecent=false, RestoreDirectory=true
+            };
+            if (pick.ShowDialog()!=F.DialogResult.OK) continue;
+            archive=pick.FileName;
+            return true;
+        }
     }
 
     sealed class DependencyWindow : F.Form
@@ -234,7 +266,7 @@ internal static partial class Cli
         {
             if (pause.IsCancellationRequested || finished) return;
             title.Text=state.Heading(setupChinese);
-            bool measure=state.Step is MaaStep.Connecting or MaaStep.Downloading;
+            bool measure=state.Step is MaaStep.Connecting or MaaStep.Downloading or MaaStep.Copying;
             bar.Style=measure ? F.ProgressBarStyle.Continuous : F.ProgressBarStyle.Marquee;
             bar.Value=measure ? state.Percent : 0;
             percent.Text=measure ? $"{state.Percent}%" : "";
@@ -244,7 +276,7 @@ internal static partial class Cli
         }
     }
 
-    static Obj InstallPrivateMaa()
+    static Obj InstallPrivateMaa(string? archive)
     {
         using var pause=new CancellationTokenSource();
         using var dialog=new DependencyWindow(pause);
@@ -260,7 +292,7 @@ internal static partial class Cli
             timer.Start();
             try
             {
-                result=await Task.Run(()=>ProvisionPrivateMaa(DependencyFolder,true,null,
+                result=await Task.Run(()=>ProvisionPrivateMaa(DependencyFolder,true,archive,
                     report:state=>Interlocked.Exchange(ref pending,state),pause:pause.Token));
             }
             catch(Exception ex) { result=Failure(ex); }
@@ -295,8 +327,8 @@ internal static partial class Cli
                             "Wait for tasks to finish and exit MAA. The update refreshes official assistant guides, keeps your edits and opens AA#."),
                         new("更新并打开","Update and open"))
                     : ConfirmSetup(new("安装 AA#","Install AA#"),
-                        new("为当前 Windows 用户安装 AA#，在开始菜单中添加快捷方式，并在可用时将 aa# 命令加入用户 PATH。\n\n首次启动时将提示下载所需依赖（MAA）。",
-                            "Install AA# for this Windows account, add a Start menu shortcut and add the aa# command to your user PATH if available.\n\nOn first launch, you’ll be asked to download MAA."),
+                        new("为当前 Windows 用户安装 AA#，在开始菜单中添加快捷方式，并在可用时将 aa# 命令加入用户 PATH。\n\n首次启动时可下载所需依赖（MAA），也可使用已有的官方 ZIP。",
+                            "Install AA# for this Windows account, add a Start menu shortcut and add the aa# command to your user PATH if available.\n\nOn first launch, download MAA or choose a local official ZIP."),
                         new("安装并打开","Install and open"));
                 if (!confirmed) return 0;
                 Obj result;
@@ -343,8 +375,17 @@ internal static partial class Cli
                         pending.Summary(false)+". Wait for the current setup to finish."));
                     return 1;
                 }
-                if (!ConfirmDependency(MaaProgress.Saved(DependencyFolder))) return 1;
-                maa=InstallPrivateMaa();
+                SetupText? warning=null;
+                while (true)
+                {
+                    if (!ChooseDependency(MaaProgress.Saved(DependencyFolder),warning,out var archive)) return 1;
+                    maa=InstallPrivateMaa(archive);
+                    if (Str(maa,"code") is "MAA_DOWNLOAD_FAILED" or "MAA_DOWNLOAD_TIMEOUT")
+                        warning=new("下载中断。检查网络后可再次尝试，也可以选择本地 ZIP。",
+                            "Download interrupted. Check your connection and try again or use a local ZIP.");
+                    else if (Str(maa,"code")=="MAA_INVALID_PACKAGE") warning=SetupError(maa,DependencyFailure);
+                    else break;
+                }
                 if (!Flag(maa,"registered")) {
                     SetupMessage(SetupError(maa,DependencyFailure));
                     return 1;

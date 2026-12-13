@@ -11,6 +11,7 @@ internal static partial class Cli
     const string MaaReleaseRoot = "https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/download";
     static readonly string[] RequiredMaaFiles = ["MAA.exe", "MAA.dll", "MaaCore.dll", "MAA.runtimeconfig.json", "resource/tasks/tasks.json"];
     static string WindowsArch => RuntimeInformation.OSArchitecture switch { Architecture.X64 => "x64", Architecture.Arm64 => "arm64", _ => "" };
+    static string MaaZipName(string arch)=>$"MAA-{SupportedMaa}-win-{arch}.zip";
 
     // Identical pins to the source installer. Never trust a hash fetched alongside the ZIP.
     static (long Size,string Hash) MaaAsset(string arch) => arch switch
@@ -104,7 +105,7 @@ internal static partial class Cli
     static void DownloadMaa(Stream copy,string arch,(long Size,string Hash) asset,HttpClient? transport,
         Action<VerifiedTransfer.Update> report,CancellationToken pause)
     {
-        var source=new Uri($"{MaaReleaseRoot}/{SupportedMaa}/MAA-{SupportedMaa}-win-{arch}.zip");
+        var source=new Uri($"{MaaReleaseRoot}/{SupportedMaa}/{MaaZipName(arch)}");
         using var owned=transport==null ? new HttpClient(new HttpClientHandler {UseCookies=false})
             {Timeout=TimeSpan.FromSeconds(60)} : null;
         owned?.DefaultRequestHeaders.UserAgent.ParseAdd("AASharp/0.3");
@@ -148,7 +149,8 @@ internal static partial class Cli
             try
             {
                 string folder = Path.Combine(stage.FullName,"app");
-                bool local=!string.IsNullOrWhiteSpace(archive);
+                // An explicit offline request must never silently use the network.
+                bool local=archive!=null;
                 long reused=0;
                 bool cached=false;
                 using var progress=MaaTransferView.Start(root);
@@ -170,8 +172,11 @@ internal static partial class Cli
                     if (local)
                     {
                         Show(MaaStep.Copying,0);
-                        Require(IsRegularLocal(archive!), "需要本地 MAA 官方完整 ZIP 的绝对路径");
+                        if (!IsRegularLocal(archive!))
+                            return InstallFailure("MAA_INVALID_PACKAGE","需要本地 MAA 官方完整 ZIP 的绝对路径");
                         using var input = File.OpenRead(archive!);
+                        if (input.Length!=asset.Size)
+                            return InstallFailure("MAA_INVALID_PACKAGE",$"请提供官方完整包 {MaaZipName(arch)}");
                         CopyVerified(input,copy,asset.Size,asset.Hash,copied:bytes=>Show(MaaStep.Copying,bytes));
                     }
                     else

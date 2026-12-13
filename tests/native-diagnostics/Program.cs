@@ -25,6 +25,27 @@ internal static partial class Cli
             foreach (bool chinese in new[]{true,false})
             {
                 setupChinese=chinese;
+                var asset=MaaAsset(WindowsArch);
+                foreach (long size in new[]{0L,asset.Size/2,asset.Size})
+                {
+                    using var prompt=DependencyPrompt(size==0 ? null : new(MaaStep.Saved,size,asset.Size,0,true),null);
+                    var controls=(System.Windows.Forms.TableLayoutPanel)prompt.Controls[0];
+                    var languages=(System.Windows.Forms.ComboBox)controls.GetControlFromPosition(1,0)!;
+                    var message=controls.GetControlFromPosition(0,1)!;
+                    var actions=controls.GetControlFromPosition(0,2)!;
+                    var pick=actions.Controls.OfType<System.Windows.Forms.Button>()
+                        .Single(x=>x.DialogResult==System.Windows.Forms.DialogResult.Yes);
+                    var online=(System.Windows.Forms.Button)prompt.AcceptButton!;
+                    foreach (bool zh in new[]{chinese,!chinese,chinese})
+                    {
+                        languages.SelectedIndex=zh ? 0 : 1;
+                        string caption=size==0 ? zh ? "下载并安装" : "Download and install" : size==asset.Size
+                            ? zh ? "校验并安装" : "Verify and install" : zh ? "继续下载" : "Resume download";
+                        Require(online.Text==caption && pick.Text==(zh ? "选择本地 ZIP…" : "Use local ZIP…") &&
+                            message.Text.Contains(MaaZipName(WindowsArch)) && message.Text.Contains(MaaProgress.Size(asset.Size)) &&
+                            prompt.CancelButton!=pick && prompt.AcceptButton!=pick,"offline choice");
+                    }
+                }
                 using var cancellation=new CancellationTokenSource();
                 using var form=new DependencyWindow(cancellation);
                 var grid=(System.Windows.Forms.TableLayoutPanel)form.Controls[0];
@@ -47,6 +68,9 @@ internal static partial class Cli
                 form.Display(state with {Cached=false,Reused=0});
                 form.RequestPause();
                 Require(!button.Enabled && !cancellation.IsCancellationRequested && !detail.Text.Contains("50 MiB"),"no saved copy");
+                form.Display(state with {Step=MaaStep.Copying,Cached=false,Reused=0});
+                Require(!button.Enabled && bar.Value==75 && title.Text==(chinese ? "正在读取并核对本地 MAA 安装包"
+                    : "Checking the local MAA package"),"local ZIP progress");
                 form.Display(state);
                 form.RequestPause();
                 form.Display(state);

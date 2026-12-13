@@ -54,7 +54,9 @@ internal static partial class Cli
         "bootstrap"=>CommandRows(topic,31)+"\n"+
             "  aa# bootstrap --status       Check progress without starting setup\n"+
             "  aa# bootstrap --install-only Install AA# and open MAA\n"+
-            "  aa# bootstrap --queue        Hand setup to AA# and return early",
+            "  aa# bootstrap --queue        Hand setup to AA# and return early\n"+
+            "  aa# bootstrap --install-only --maa-zip <path>\n"+
+            $"      Use the full local path to {MaaZipName(WindowsArch)}.",
         "call"=>CommandRows(topic)+"\n  aa# call maa_status '{\"view\":\"recent\"}'\n"+
             "Use - in place of JSON to read arguments from standard input.",
         "install"=>"  aa# install              Install for this user\n"+
@@ -144,7 +146,7 @@ internal static partial class Cli
             "MAA_GUIDE_UNVERIFIED"=>"Check the AA# tab and the Arknights home screen.",
             "SETUP_INTERRUPTED"=>"Run the installation command again to continue.",
             "MAA_INSTALL_BUSY"=>"AA# is already setting up MAA. Wait for setup to finish.",
-            "MAA_INVALID_PACKAGE"=>"The MAA package could not be verified. Use the original supported ZIP.",
+            "MAA_INVALID_PACKAGE"=>$"The MAA package could not be verified. Use the full official {MaaZipName(WindowsArch)}.",
             "RESOURCE_APPROVAL"=>"Check resource use in aa# plan. Nothing started.",
             "REMAINING_STALE" or "REMAINING_CHANGED"=>"The previous run or profile settings changed. Review aa# status and make a new plan.",
             "REMAINING_UNAVAILABLE"=>"No confirmed break between profiles. Check aa# status before restarting.",

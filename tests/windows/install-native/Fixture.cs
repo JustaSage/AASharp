@@ -392,7 +392,7 @@ internal static partial class Cli
         Require(new FileInfo(archive).Length==asset.Size && BinaryHash(archive)==asset.Hash,"Wrong archive digest");
         Console.WriteLine($"Verified {WindowsArch} ZIP: {asset.Size} bytes, SHA-256 {asset.Hash}");
         var elapsed=Stopwatch.StartNew();
-        var result=resume ? ResumeOfficialArchive(root,dest,archive,asset) : ProvisionPrivateMaa(dest,true,archive);
+        var result=resume ? ResumeOfficialArchive(root,dest,archive,asset) : CheckLocalArchive(root,dest,archive,asset);
         Require(Flag(result,"ok") && Str(result,"state")=="installed",result.ToJsonString());
         string exe=Path.Combine(dest,"MAA.exe");
         var info=FileVersionInfo.GetVersionInfo(exe);
