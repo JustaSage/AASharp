@@ -80,7 +80,7 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 
 **今天跑过哪些任务？** 展开「AA# → 当前任务 → [今日回执](maa-arknights-assistant/references/tasks.md#今天跑过哪些任务)」，或用 `aa# status --today`。上午跑完「早班」，晚上接着跑「晚班」，两轮都能看到。面板打开时会随完成进度和本地日期自动刷新。
 
-**游戏刷新后跑过什么？** 用 [`aa# status --game-day`](maa-arknights-assistant/references/tasks.md#游戏刷新后完成了什么) 合看 AA# 和 MAA 定时。凌晨 00:10 仍能查到前一晚的队列，服务器时间 04:00 起算新一天。离线可指定参考服，例如 `aa# status --game-day Official`。只按完成时间筛选，可能包含其他服。
+**游戏刷新后跑过什么？** 点「今日回执 → 按游戏日看」，或用 [`aa# status --game-day`](maa-arknights-assistant/references/tasks.md#游戏刷新后完成了什么) 合看 AA# 和 MAA 定时。凌晨 00:10 仍能查到前一晚的队列，服务器时间 04:00 起算新一天。离线可指定参考服，例如 `aa# status --game-day Official`。只按完成时间筛选，可能包含其他服。
 
 **昨晚到现在呢？** 在回执里点「[合看近 24 小时](maa-arknights-assistant/references/tasks.md#合看近-24-小时)」，或用 `aa# status --recent`。昨晚 AA# 领奖、凌晨 MAA 定时作战，会按各自的完成时间列出。配置名和账号序号只用于核对。要看定时是否跳过或中断，另查 `aa# schedule --recent`。
 

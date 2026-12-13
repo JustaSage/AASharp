@@ -36,7 +36,7 @@ internal static partial class Cli
         SetElement("CopyMcpTest","ToolTip",AssistantCheckPrompt);
         SetElement("Version","Text","v"+BuildVersion.Split('+')[0]);
         foreach(var button in new[]{"Copy","CheckMcp","CopyMcpTest","Stop","Verify","Setup","Website","ShowAnnouncements","RetryResources",
-            "Preview","PreviewRemaining","StartRemaining","StartProtected","DismissPreview","Today","TodayRange","TodayRefresh",
+            "Preview","PreviewRemaining","StartRemaining","StartProtected","DismissPreview","Today","TodayGame","TodayRange","TodayRefresh",
             "ClearProfiles","ReloadProfiles","TimerDetails","TimerHistory"})
         {
             object target=Element(button);

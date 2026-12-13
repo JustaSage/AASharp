@@ -406,6 +406,14 @@
 - **复用**　[ServiceDay.cs](maa-arknights-assistant/cli/ServiceDay.cs) 以 CC0 独立导出，只需 .NET 基础库。支持自选固定 UTC 偏移和每日刷新时刻。客户端对应关系放在 [GameClock.cs](maa-arknights-assistant/cli/GameClock.cs)。合并程序仍为 AGPL。
 - **下一步**　让 AA# 页的回执面板能切换到游戏日，并在跨刷新点或更换参考服时主动更新。
 
+### 第 51 轮 · 在 AA# 页直接按游戏日看
+
+- **问题**　核对刷新后的任务还要打开终端。面板保持打开时，跨过 04:00 或切换客户端都可能改变该显示的回执。
+- **改进**　在「今日回执」增加「按游戏日看」。面板标出参考服和下次刷新时间，失去参考服时清除旧结果。随时可切换到近 24 小时，收起后重开默认回到本地今日。
+- **验证**　[WPF 测试](tests/windows/check_host_page.ps1)检查 720、872 和 1152 宽度，覆盖跨午夜、原地跨刷新点、同分钟切换时区、过期答复、未知服及恢复。全程用测试记录，没有提交任务。
+- **复用**　界面控制器与 XAML 沿用 CC0 或 AGPL 双重许可，布局测试采用 CC0。读取 MAA 配置和绑定按钮的上游适配代码保留 AGPL。独立程序可直接复用 CC0 的 [LatestSnapshot](maa-arknights-assistant/cli/LatestSnapshot.cs) 与 [ServiceDay](maa-arknights-assistant/cli/ServiceDay.cs)。
+- **下一步**　让多配置运行预览按每份配置的游戏日提示重复任务，避免用户手工对照昨晚的回执。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

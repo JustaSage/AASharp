@@ -474,6 +474,37 @@ function Assert-RecentReceipts([int] $ProcessId,$Result,[long] $At) {
         if ($Result.Current.Name -notmatch '已确认 1 份队列' -or $Result.Current.Name.Contains('作战')) {
             throw 'Switching back to the local day left a timer in the AA# list.'
         }
+        $game=Find-FixtureControl $ProcessId TodayGame
+        $game.GetCurrentPattern($invoke).Invoke()
+        $deadline=[datetime]::UtcNow.AddSeconds(15)
+        while ($Result.Current.Name -notmatch '游戏日 \d{4}-\d{2}-\d{2}' -and [datetime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 100
+        }
+        $report=Invoke-FixtureTool maa_status @{view='game_day'}
+        $from=[DateTimeOffset]::Parse($report.since)
+        $reset=[DateTimeOffset]::Parse($report.next_reset_at)
+        $expectedAA=[int]([DateTimeOffset]::FromUnixTimeSeconds($At) -ge $from)
+        $expectedTimer=[int]([DateTimeOffset]::FromUnixTimeMilliseconds($ending) -ge $from)
+        $count=$expectedAA+$expectedTimer
+        $summary=$Result.Current.Name
+        if (!$report.ok -or $report.view -ne 'game_day' -or $report.client_source -ne 'active_profile' -or
+            $report.reference_client -ne 'Official' -or $report.server_offset -ne '+08:00' -or
+            $reset-$from -ne [TimeSpan]::FromDays(1) -or $from.ToOffset([TimeSpan]::FromHours(8)).TimeOfDay -ne [TimeSpan]::FromHours(4) -or
+            !$summary.Contains("游戏日 $($report.game_date)") -or !$summary.Contains('Official') -or
+            !$summary.Contains("已确认 $count 份队列") -or !$summary.Contains($reset.ToString('MM-dd HH:mm')) -or
+            $summary.Contains('MAA 定时 · Default · 作战') -ne [bool]$expectedTimer -or
+            $summary.Contains('AA# · 当时的当前账号 · 领奖') -ne [bool]$expectedAA -or
+            $report.aa_confirmed -ne $expectedAA -or $report.timer_confirmed -ne $expectedTimer) {
+            throw "Server day, next reset or receipt count disagrees between WPF and MCP. $summary"
+        }
+        $game.GetCurrentPattern($invoke).Invoke()
+        $deadline=[datetime]::UtcNow.AddSeconds(15)
+        while (($Result.Current.Name.Contains('游戏日') -or !$Result.Current.Name.Contains('AA# 已确认 1 份队列')) -and
+            [datetime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+        if ($Result.Current.Name.Contains('游戏日') -or !$Result.Current.Name.Contains('AA# 已确认 1 份队列')) {
+            throw 'The receipt panel did not return to the local calendar day.'
+        }
+        Write-Output 'WPF and MCP agreed on the active server clock, next reset and both receipt counts.'
     } finally {
         if ([IO.File]::ReadAllText($store) -cne $saved) { throw 'Unexpected timer edit. Preserving the record.' }
         [IO.File]::Delete($store)

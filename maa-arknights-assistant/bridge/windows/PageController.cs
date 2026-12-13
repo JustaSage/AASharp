@@ -104,7 +104,18 @@ internal static partial class Cli
     }
     static void RenderPage(Obj job)
     {
-        if (TodayOpen) _=FollowToday(job,DateTimeOffset.UtcNow,TimeZoneInfo.Local);
+        if (TodayOpen)
+        {
+            string client="";
+            if (receiptPeriod==ReceiptPeriod.GameDay)
+            {
+                // Read the active profile on MAA's dispatcher. A failed read
+                // must not leave the previous profile's clock on the screen.
+                try { client=Gui.Client; }
+                catch { }
+            }
+            _=FollowToday(job,DateTimeOffset.UtcNow,TimeZoneInfo.Local,client);
+        }
         ExpireMcpLabel();
         var state=Str(job,"state");
         bool active=ActiveStates.Contains(state);
@@ -442,16 +453,18 @@ internal static partial class Cli
 
     static bool viewingHistory;
     static bool TodayOpen=>Property(Element("TodayBody"),"Visibility")?.ToString()=="Visible";
-    static bool recentReceipts;
+    static ReceiptPeriod receiptPeriod;
+    static (string Client,DateOnly Date)? displayedGameDay;
     readonly record struct TodayVersion(DateOnly Date,TimeSpan Offset,string Zone,string Run,int Count,string State,
-        long? RollingMinute,long TimerRevision);
-    readonly record struct TodayInput(Obj Job,DateTimeOffset Now,TimeZoneInfo Zone,bool Recent);
+        long? RollingMinute,long TimerRevision,string? Client);
+    readonly record struct TodayInput(Obj Job,DateTimeOffset Now,TimeZoneInfo Zone,ReceiptPeriod Period,GameClock? Clock);
     static readonly LatestSnapshot<TodayVersion,TodayInput> TodayReads=new();
 
     static void CloseToday()
     {
         TodayReads.Reset();
-        recentReceipts=false;
+        receiptPeriod=ReceiptPeriod.Today;
+        displayedGameDay=null;
         SetVisibility(Element("TodayBody"),false);
         SetElement("Today","Content","今日回执");
         SetElement("TodayResult","Text","");
@@ -463,10 +476,25 @@ internal static partial class Cli
         if (refresh && !TodayOpen) return;
         TodayReads.Reset(); // The click's regular RenderPage call supplies the snapshot.
         SetElement("Today","Content","收起回执");
-        SetElement("TodayRange","Content",recentReceipts?"只看今日 AA#":"合看近 24 小时");
+        bool recent=receiptPeriod==ReceiptPeriod.Recent, game=receiptPeriod==ReceiptPeriod.GameDay;
+        SetElement("TodayRange","Content",recent?"只看今日 AA#":"合看近 24 小时");
+        SetElement("TodayGame","Content",game?"只看今日 AA#":"按游戏日看");
+        const string todayHint="回到今天零点以来的 AA# 回执。";
+        SetElement("TodayRange","ToolTip",recent?todayHint:"合看近 24 小时 AA# 与 MAA 定时的完成回执。");
+        SetElement("TodayGame","ToolTip",game?todayHint:"按当前配置的服务器时间 04:00 换日，合看两种来源。仅按时间筛选。");
         SetElement("TodayRefresh","IsEnabled",false);
-        SetElement("TodayResult","Text",recentReceipts?"正在核对近 24 小时的完成回执…":"正在核对今天收到的完成回执…");
+        SetElement("TodayResult","Text",game?"正在核对本次游戏刷新后的回执…":
+            recent?"正在核对近 24 小时的完成回执…":"正在核对今天收到的完成回执…");
         SetVisibility(Element("TodayBody"),true);
+    }
+
+    static void ChangeReceiptPeriod(string button)
+    {
+        if (!TodayOpen) return;
+        var selected=button=="TodayGame" ? ReceiptPeriod.GameDay : ReceiptPeriod.Recent;
+        receiptPeriod=receiptPeriod==selected ? ReceiptPeriod.Today : selected;
+        displayedGameDay=null;
+        ShowToday(true);
     }
 
     static void TodayUnavailable()
@@ -478,24 +506,43 @@ internal static partial class Cli
 
     // The existing page observer already has the job. Ignore unrelated status
     // changes, and resolve profile names only when the displayed evidence changes.
-    static async Task FollowToday(Obj job,DateTimeOffset now,TimeZoneInfo zone)
+    static async Task FollowToday(Obj job,DateTimeOffset now,TimeZoneInfo zone,string client)
     {
         if (!TodayOpen) return;
+        GameClock? clock=null;
+        if (receiptPeriod==ReceiptPeriod.GameDay)
+        {
+            clock=GameClock.For(client,now);
+            if (clock==null)
+            {
+                TodayReads.Reset();
+                displayedGameDay=null;
+                SetElement("TodayResult","Text","无法确定当前配置的服务器，请检查 MAA 的客户端设置，或合看近 24 小时。");
+                SetElement("TodayRefresh","IsEnabled",true);
+                return;
+            }
+            var reference=(clock.Client,clock.Day.Date);
+            if (displayedGameDay!=reference)
+            {
+                displayedGameDay=reference;
+                SetElement("TodayResult","Text","正在核对本次游戏刷新后的回执…");
+            }
+        }
         var local=TimeZoneInfo.ConvertTime(now,zone);
         string state=Str(job,"state");
         // A rolling interval can lose entries without a queue notification.
-        // Re-evaluate on each displayed minute and on native timer callbacks.
+        // Both combined ranges also refresh on native timer callbacks.
+        bool combined=receiptPeriod!=ReceiptPeriod.Today;
         var key=new TodayVersion(DateOnly.FromDateTime(local.DateTime),local.Offset,zone.Id,Str(job,"id"),
             (job["completed"] as Arr)?.Count ?? 0,ActiveStates.Contains(state) ? "active" : state,
-            recentReceipts ? now.ToUnixTimeSeconds()/60 : null,recentReceipts ? Interlocked.Read(ref timerRevision) : 0);
-        var request=TodayReads.Offer(key,new(job,now,zone,recentReceipts));
+            combined ? now.ToUnixTimeSeconds()/60 : null,combined ? Interlocked.Read(ref timerRevision) : 0,clock?.Client);
+        var request=TodayReads.Offer(key,new(job,now,zone,receiptPeriod,clock));
         while (request!=null)
         {
             SetElement("TodayRefresh","IsEnabled",false);
             var data=request.Input;
             string? result;
-            try { result=await Task.Run(()=>ReceiptText(ReceiptView(data.Job,data.Now,data.Zone,
-                data.Recent ? ReceiptPeriod.Recent : ReceiptPeriod.Today),true)); }
+            try { result=await Task.Run(()=>ReceiptText(ReceiptView(data.Job,data.Now,data.Zone,data.Period,data.Clock),true)); }
             catch (Exception) { result=null; }
             if (TodayReads.Finish(request,out var next))
             {
@@ -650,11 +697,8 @@ internal static partial class Cli
                     ShowToday(name=="TodayRefresh");
                     break;
                 case "TodayRange":
-                    if (TodayOpen)
-                    {
-                        recentReceipts=!recentReceipts;
-                        ShowToday(true);
-                    }
+                case "TodayGame":
+                    ChangeReceiptPeriod(name);
                     break;
                 case "DismissPreview":
                     previewGeneration++;

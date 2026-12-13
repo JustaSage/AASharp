@@ -51,7 +51,7 @@ if ((Get-PageControl McpDetails).Visibility -ne 'Collapsed' -or (Get-PageControl
 foreach ($width in 720,872,1152) { Assert-Layout $width ($normal + @('McpResult','CopyMcpTest')) }
 foreach ($name in $details) { (Get-PageControl $name).Visibility='Visible' }
 (Get-PageControl TodayResult).Text = "2026-12-13 · 截至 21:40 · AA# 已确认 2 份队列，来自 2 轮任务`n21:39 · 晚班 · 唤醒、领奖、作战`n20:31 · 早班 · 唤醒、领奖、作战、公招、基建"
-foreach ($width in 720,872,1152) { Assert-Layout $width ($normal + @('TodayRange','TodayRefresh','TodayResult')) }
+foreach ($width in 720,872,1152) { Assert-Layout $width ($normal + @('TodayGame','TodayRange','TodayRefresh','TodayResult')) }
 (Get-PageControl RunDetails).Text = "已核对完成 1 / 2`n晚班 · 已完成 · 唤醒、领奖、作战、信用商店、公招、基建`n夜班 B · 尚未开始`n回执未提供作战次数、掉落或实际消耗。"
 (Get-PageControl PreviewResult).Text = "仅预览 · 1 份配置`n保护仓库已开启。`n夜班 B · 唤醒、领奖"
 (Get-PageControl TimerResult).Text = "未来 24 小时`n23:55 · 夜班 B`n00:05 · 默认"
@@ -156,7 +156,7 @@ if ($FixtureBridge) {
                 [Windows.Threading.DispatcherSynchronizationContext]::new($view.Dispatcher))
             $closeDay.Invoke($null,@())
             $openDay.Invoke($null,[object[]]@($false))
-            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($blank,$before,$utc)))
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($blank,$before,$utc,'')))
             if (!$dayResult.Text.Contains('已确认 0 份队列')) { throw 'Initial receipt count should be zero.' }
             # Keep the run ID, state, day and zone constant. Only the number of
             # confirmed queues should wake the view during the same active run.
@@ -175,48 +175,91 @@ if ($FixtureBridge) {
                     confirmed_time=($seconds-2+$position);evidence=@('StartUp:Completed')
                 }
                 $item=[Text.Json.Nodes.JsonNode]::Parse(($running|ConvertTo-Json -Compress -Depth 8))
-                Wait-DayRender ($observeDay.Invoke($null,[object[]]@($item,$before,$utc)))
+                Wait-DayRender ($observeDay.Invoke($null,[object[]]@($item,$before,$utc,'')))
                 if (!$dayResult.Text.Contains("已确认 $position 份队列") -or !$dayResult.Text.Contains('First') -or
                     $dayResult.Text.Contains('Second') -ne ($position -eq 2)) {
                     throw "The open view missed a completion in the same active run. $($dayResult.Text)"
                 }
             }
-            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$before,$utc)))
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$before,$utc,'')))
             if (!$dayResult.Text.Contains('已确认 1 份队列') -or !$dayResult.Text.Contains('领奖')) {
                 throw "A new completion did not appear while the panel stayed open. $($dayResult.Text)"
             }
-            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$nextDay,$utc)))
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$nextDay,$utc,'')))
             if (!$dayResult.Text.Contains('2027-01-02') -or !$dayResult.Text.Contains('已确认 0 份队列') -or
                 $dayResult.Text.Contains('领奖')) { throw 'Midnight left yesterday''s result on screen.' }
-            $rolling=$cli.GetField('recentReceipts',$flags)
-            $rolling.SetValue($null,$true)
-            $openDay.Invoke($null,[object[]]@($true))
-            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$nextDay,$utc)))
+            $toggle=$cli.GetMethod('ChangeReceiptPeriod',$flags)
+            $toggle.Invoke($null,[object[]]@('TodayRange'))
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$nextDay,$utc,'')))
             if (!$dayResult.Text.Contains('近 24 小时') -or !$dayResult.Text.Contains('01-01 23:59 · AA#') -or
                 !$dayResult.Text.Contains('领奖') -or (Get-PageControl TodayRange).Content -ne '只看今日 AA#') {
                 throw 'Rolling window did not retain the previous calendar day.'
             }
             foreach ($width in 720,872,1152) {
-                Assert-Layout $width ($review + @('TodayRange','TodayRefresh','TodayResult'))
+                Assert-Layout $width ($review + @('TodayGame','TodayRange','TodayRefresh','TodayResult'))
             }
             # Use midday so the next refresh cannot be caused by a date change.
             $nearExpiry=$before.AddHours(12)
             $noon=$completed.DeepClone()
             foreach ($key in 'created','updated') { $noon[$key]=[Text.Json.Nodes.JsonValue]::Create([long]($seconds-43200)) }
             $noon['receipts'][0]['confirmed_time']=[Text.Json.Nodes.JsonValue]::Create([long]($seconds-43200))
-            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($noon,$nearExpiry,$utc)))
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($noon,$nearExpiry,$utc,'')))
             if (!$dayResult.Text.Contains('领奖')) { throw 'Lost a receipt exactly 24 hours old.' }
-            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($noon,$nearExpiry.AddMinutes(1),$utc)))
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($noon,$nearExpiry.AddMinutes(1),$utc,'')))
             if ($dayResult.Text.Contains('领奖') -or !$dayResult.Text.Contains('已确认 0 份队列')) {
                 throw 'The rolling window failed to expire the previous day.'
             }
+            # The same UTC minute straddles different game days. Exercise a
+            # clock change while the first background read is still in flight.
+            $toggle.Invoke($null,[object[]]@('TodayGame'))
+            $cutoff=$nextDay.AddHours(11)
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$nextDay,$utc,'Official')))
+            if (!$dayResult.Text.Contains('游戏日 2027-01-02') -or !$dayResult.Text.Contains('领奖') -or
+                !$dayResult.Text.Contains('Official') -or (Get-PageControl TodayGame).Content -ne '只看今日 AA#') {
+                throw "Failed to change directly from rolling to game day. $($dayResult.Text)"
+            }
+            foreach ($width in 720,872,1152) {
+                Assert-Layout $width ($review + @('TodayGame','TodayRange','TodayRefresh','TodayResult'))
+            }
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$cutoff.AddSeconds(-1),$utc,'YoStarEN')))
+            if (!$dayResult.Text.Contains('游戏日 2027-01-01') -or !$dayResult.Text.Contains('领奖')) {
+                throw 'The open view missed the day before the server reset.'
+            }
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$cutoff,$utc,'YoStarEN')))
+            if (!$dayResult.Text.Contains('游戏日 2027-01-02') -or $dayResult.Text.Contains('领奖')) {
+                throw 'A receipt from the previous game day survived the 04:00 reset.'
+            }
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$cutoff,$utc,'Official')))
+            if (!$dayResult.Text.Contains('领奖') -or $dayResult.Text.Contains('YoStarEN')) {
+                throw 'A client change in the same minute must redraw the receipt view.'
+            }
+            $inFlight=$observeDay.Invoke($null,[object[]]@($completed,$cutoff,$utc,'Bilibili'))
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$cutoff,$utc,'YoStarEN')))
+            Wait-DayRender $inFlight
+            if (!$dayResult.Text.Contains('YoStarEN') -or $dayResult.Text.Contains('领奖')) {
+                throw 'A late result replaced the selected reference clock.'
+            }
+            $inFlight=$observeDay.Invoke($null,[object[]]@($completed,$cutoff,$utc,'Official'))
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$cutoff,$utc,'unknown')))
+            Wait-DayRender $inFlight
+            if (!$dayResult.Text.Contains('无法确定') -or $dayResult.Text.Contains('领奖') -or
+                !(Get-PageControl TodayRefresh).IsEnabled) { throw 'No fallback is safe for an unknown clock.' }
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$cutoff,$utc,'Official')))
+            if (!$dayResult.Text.Contains('领奖')) { throw 'Missing client recovery required closing the panel.' }
+            $toggle.Invoke($null,[object[]]@('TodayGame'))
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$cutoff,$utc,'')))
+            if ($dayResult.Text.Contains('游戏日') -or $dayResult.Text.Contains('领奖')) {
+                throw 'Switching from game day to local day did not return to AA# today.'
+            }
+            Write-Output 'Receipt game day: midnight, server reset, same-minute change, stale and unknown clock checks passed.'
+            $toggle.Invoke($null,[object[]]@('TodayGame'))
             $closeDay.Invoke($null,@())
             $openDay.Invoke($null,[object[]]@($false))
-            if ($rolling.GetValue($null) -or (Get-PageControl TodayRange).Content -ne '合看近 24 小时') {
+            if ((Get-PageControl TodayGame).Content -ne '按游戏日看' -or (Get-PageControl TodayRange).Content -ne '合看近 24 小时') {
                 throw 'Reopening the daily view must restore its original scope.'
             }
             $west=[TimeZoneInfo]::CreateCustomTimeZone('West',[TimeSpan]::FromHours(-1),'West','West')
-            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$nextDay,$west)))
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$nextDay,$west,'')))
             if (!$dayResult.Text.Contains('2027-01-01') -or !$dayResult.Text.Contains('领奖')) {
                 throw 'Changing the display zone did not re-evaluate the date.'
             }
@@ -224,12 +267,12 @@ if ($FixtureBridge) {
             if ($dayResult.Text.Contains('领奖') -or !(Get-PageControl TodayRefresh).IsEnabled) {
                 throw 'A read failure left a stale entry or disabled manual refresh.'
             }
-            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$nextDay,$west)))
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$nextDay,$west,'')))
             if (!$dayResult.Text.Contains('领奖')) { throw 'An unchanged record did not recover after a read failure.' }
-            $oldRead=$observeDay.Invoke($null,[object[]]@($blank,$nextDay,$utc))
+            $oldRead=$observeDay.Invoke($null,[object[]]@($blank,$nextDay,$utc,''))
             $closeDay.Invoke($null,@())
             Wait-DayRender $oldRead
-            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$nextDay,$west)))
+            Wait-DayRender ($observeDay.Invoke($null,[object[]]@($completed,$nextDay,$west,'')))
             if ($dayResult.Text -or (Get-PageControl TodayBody).Visibility -ne 'Collapsed') {
                 throw 'A late reply or hidden poll repopulated the closed panel.'
             }
