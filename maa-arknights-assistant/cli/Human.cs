@@ -233,13 +233,16 @@ internal static partial class Cli
         int total=Int(progress,"total"),check=items.Count(i=>Str(i,"state")=="check");
         string units=Str(progress,"scope")=="profiles" ? (total==1?"profile":"profiles") : (total==1?"account":"accounts");
         string state=Str(result["workflow"],"state");
-        string detail=state is "failed" or "stopped" or "needs_attention" ? StateName(state)+" · " : "";
+        string detail=!CheckStartingProfile(progress) && state is ("failed" or "stopped" or "needs_attention")
+            ? StateName(state)+" · " : "";
         detail+=$"{Int(progress,"confirmed")} of {total} {units} confirmed";
         if (check>0) detail+=$" · {check} to check";
         if (Int(progress,"not_started")>0) detail+=$" · {Int(progress,"not_started")} not started";
         detail+=" · "+(when==""?"Update time unavailable":when);
         if (progress["rotation"] is Obj rotation)
             detail=RotationText(rotation,false)+"\nThis run · "+detail;
+        if (progress["profile_return"] is Obj)
+            detail+="\n"+ProfileReturnText(CheckStartingProfile(progress),false);
         if (items.FirstOrDefault(row=>Str(row,"state")=="check") is Obj item && item["review_step"] is Obj step)
         {
             string label=Str(progress,"scope") switch {
@@ -264,6 +267,7 @@ internal static partial class Cli
             case "stopping": return "Stop requested. Waiting for AA# to confirm.";
             case "unverified": return "An AA# run is active. Its current MAA task is unconfirmed. Check MAA before retrying.";
         }
+        if (job?["progress"] is Obj finished && CheckStartingProfile(finished)) return ProgressText(finished,false);
         bool offline=!Flag(r,"connected",true) || !Flag(gui,"connected",true) || !Flag(gui["mumu_capture"],"connected",true);
         var state=Str(job,"state",Str(r,"state"));
         var status=state switch {

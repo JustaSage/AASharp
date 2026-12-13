@@ -26,11 +26,13 @@ Windows 开发版 preview.10 可点「AA# → 当前任务 → 今日回执」�
 
 开发版的「运行预览」会列出今天同名配置完成过的同类任务，分开标注 AA# 和 MAA 定时。比如看见「作战」，请先核对是不是同一玩家、同一关卡。预览不会自动删掉这些任务。只完成唤醒不计入重复提醒。接续时定时记录单独按中断时刻核对。
 
-Windows v6.23.3 的每份官方配置可以有自己的任务勾选、作战计划和“开始唤醒”账号。用 `profiles` 查看当前配置及可选的配置全名。配置名与游戏登录名是两个字段。
+Windows v6.23.3 的每份官方配置可以有自己的任务勾选、作战计划和“开始唤醒”账号。助手用 `maa_profiles` 查看当前配置及可选的配置全名。配置名与游戏登录名是两个字段。
 
-- 已配置的号直接走 `plan {"scope":"profiles","profiles":["主号","小号"]}`，核对两份计划后才按同样参数 `start`。每个配置应启用唯一的“开始唤醒”、开启账号切换并填好游戏登录标识。工具会先核对所有计划的资源授权，顺序切换配置，再核对官方 GUI 实际加载的配置和设备。唤醒成功才继续该号其余已勾选任务。整个流程无需扫描、同步或重新填写登录名。若两条历史记录确实使用同一标识，换用不同的 Profile 名也不能让游戏区分它们。
-- 若玩家已提供登录标识并要求建配置，`accounts {"sync":true,"names":[...]}` 可复用同客户端和设备已配置的账号，缺失项从当前配置复制并在 GUI 回读。未指定 `names` 的 `accounts` 仍读取游戏里的登录列表。添加配置不会登录游戏，也无法验证游戏中是否保存了该账号。
-- [官方配置切换](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/src/MaaWpfGui/ViewModels/UI/SettingsViewModel.cs#L685-L709)会重启 MAA。桥接跳过这次启动时的自动执行，在新进程回读配置后才提交任务。不会重启 MuMu。全部完成后重新载入起始配置，游戏仍停留在最后一个登录账号。收到停止、配置被手动修改或某号唤醒失败时保留现场，不执行下一个号。
+- 已有配置时，助手调用 `maa_plan {"scope":"profiles","profiles":["主号","小号"]}`。核对两份计划、消耗和授权，确认要运行后把返回的 `start_request` 原样传给 `maa_start`，只另加本次获准的 `allow`。每个配置应启用唯一的“开始唤醒”、开启账号切换并填好游戏登录标识。工具会先核对所有计划的资源授权，顺序切换配置，再核对官方 GUI 实际加载的配置和设备。唤醒成功才继续该号其余已勾选任务。整个流程无需扫描、同步或重新填写登录名。若两条历史记录确实使用同一标识，换用不同的 Profile 名也不能让游戏区分它们。
+- 若玩家已提供登录标识并要求建配置，`maa_accounts {"sync":true,"names":[...]}` 可复用同客户端和设备已配置的账号，缺失项从当前配置复制并在 GUI 回读。未指定 `names` 的 `maa_accounts` 仍读取游戏里的登录列表。添加配置不会登录游戏，也无法验证游戏中是否保存了该账号。
+- [官方配置切换](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/src/MaaWpfGui/ViewModels/UI/SettingsViewModel.cs#L685-L709)会重启 MAA。桥接跳过这次启动时的自动执行，在新进程回读配置后才提交任务。不会重启 MuMu。队列完成后尝试恢复本轮开始时的 MAA 配置，游戏仍停留在最后一个登录账号。收到停止、配置被手动修改或某号唤醒失败时保留现场，不执行下一个号。
+
+开发版 preview.10 的 `maa_status {"view":"brief"}` 在切换期间返回 `workflow.progress.handoff`。等待期间勿重复启动。接续后以 `rotation.confirmed` 和 `rotation.total` 核对整次进度。`profile_return.state=unconfirmed` 表示队列已完成，起始配置还需要核对。请在 MAA 查看当前配置，无需重跑。
 
 ## WPF 切换账号的真实限制
 

@@ -214,6 +214,11 @@ internal static partial class Cli
             result["handoff"]=handoff;
             result["next_action"]=Str(handoff,"next_action");
         }
+        if (ProfileReturn(job,report) is {} restored)
+        {
+            result["profile_return"]=new Obj { ["state"]=restored,["source"]="aa_workflow" };
+            if (restored=="unconfirmed") result["next_action"]="check_run";
+        }
         return result;
     }
 
@@ -357,6 +362,7 @@ internal static partial class Cli
         var lines=new List<string>();
         var handoff=progress["handoff"] as Obj;
         if (handoff!=null) lines.Add(HandoffText(handoff,zh));
+        if (progress["profile_return"] is Obj) lines.Add(ProfileReturnText(CheckStartingProfile(progress),zh));
         var rotation=progress["rotation"] as Obj;
         if (rotation!=null) lines.Add(RotationText(rotation,zh));
         bool combat=false;

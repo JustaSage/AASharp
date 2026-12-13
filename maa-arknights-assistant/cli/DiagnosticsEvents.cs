@@ -122,7 +122,7 @@ internal static partial class Cli
         or "Roguelike" or "UserDataUpdate" or "Copilot" or "Reclamation" or "Depot" or "Custom" ? task : "Unknown";
     static string? AlertCode(string? code) => code is "bridge" or "authorization" or "verification" or "account" or "permission"
         or "version" or "resolution" or "screenshot" or "touch" or "stage" or "sanity" or "maintenance" or "config"
-        or "connection" or "incomplete" or "hazards" or "active" ? code : null;
+        or "connection" or "incomplete" or "hazards" or "active" or "profile_return_unconfirmed" ? code : null;
     static Arr AlertActions(string? kind) => kind switch {
         "task_failed" or "workflow_failed" or "needs_attention" or "stalled" => new Arr("maa_status", "maa_diagnose"),
         "progress_resumed" => new Arr("maa_status"),
@@ -169,6 +169,12 @@ internal static partial class Cli
             receipt.Length > 0 && Str(job, "failed_receipt") == receipt ? "task_failed" : "workflow_failed";
         string? code = ((job["diagnosis"] as Obj)?["diagnoses"] as Arr)?.OfType<Obj>()
             .Select(d => Str(d, "code")).FirstOrDefault(c => c is not ("" or "active"));
+        if (Str(job,"scope")=="profiles" && ProfileReturn(job,ReadProgress(job))=="unconfirmed")
+        {
+            kind="needs_attention";
+            code="profile_return_unconfirmed";
+            receipt=""; // Do not attribute the interruption to the last successful queue.
+        }
         string key = kind == "task_failed" ? $"receipt-failure:{receipt}:{workflow}:{task}" : "terminal:" + workflow;
         PublishAlert(new Alert(kind, task, key, receipt, workflow, Code: code), terminal: true);
     }

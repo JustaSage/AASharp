@@ -363,6 +363,8 @@ def check(dotnet, mock, hook, exe, root):
         with MCP(exe, ipc, env) as mcp:
             host(mcp, final)
             status = mcp.call("status")["workflow"]
+            assert status["progress"]["profile_return"]==dict(state="confirmed",source="aa_workflow")
+            assert "hosted_origin" not in status and "handoff" not in status["progress"]
             duplicate = mcp.call("start", **rotation)
             assert duplicate["code"] == "PLAN_SUBMITTED" and duplicate["workflow"]["id"] == key
             assert "plan_submission" not in status and rotation["plan_id"] not in json.dumps(current())
@@ -497,6 +499,7 @@ def check(dotnet, mock, hook, exe, root):
             assert result["continued_from"] == batch and result["completed"] == [1]
             projected=mcp.call("status",view="brief")["workflow"]
             assert projected["progress"]["confirmed"]==projected["progress"]["total"]==1
+            assert projected["progress"]["profile_return"]["state"]=="confirmed"
             rotation=projected["progress"]["rotation"]
             assert rotation["confirmed"]==rotation["total"]==rotation["runs"]==2
             assert "earlier" not in rotation

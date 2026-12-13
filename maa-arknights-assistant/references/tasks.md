@@ -245,6 +245,10 @@ Windows 开发版 preview.10 可在「AA# → 当前任务」点「今日回执�
 - `state=waiting` 表示仍在等待期。`expires_at` 是带 UTC 偏移的本地截止时间。`stopping` 表示已请求停止，须再查停止结果。`expired` 或 `unverified` 时，先核对 MAA 当前配置与任务记录，勿自动重试。
 - `live=false` 时，当前进程状态仍无法确认。离线、忙碌或仍在切换时都不能据此开始新的接续。旧版没有该字段时，仅按已知记录汇报。
 
+**任务结束后**，`workflow.progress.profile_return` 单独回答本轮是否恢复起始配置。`state=confirmed` 表示结束时记录的 MAA 配置、客户端与设备和本轮开始时一致。此后玩家可以手动切换配置。该记录不能证明现在的配置或游戏账号。
+
+`state=unconfirmed` 表示队列均已确认完成，起始配置还需要核对。检查 MAA 当前配置即可，不需要重跑队列。若收到 `maa_wait_event` 的 `profile_return_unconfirmed` 提醒，用工作流编号核对同一轮的状态。旧记录缺少起始配置时不会补报恢复成功。
+
 ## 中断后只继续剩余配置
 
 Windows AA# preview.10 起，先看 AA# 页的「当前任务」、`aa# status` 或 `maa_status` 的 `workflow.progress`。每份配置单独列出，`confirmed` 只统计有完整回执的队列。配置管理里的名字可能与游戏里的登录名不同。

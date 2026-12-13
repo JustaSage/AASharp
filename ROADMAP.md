@@ -494,6 +494,14 @@
 - **复用**　独立模块 [RunProgress.cs](maa-arknights-assistant/cli/RunProgress.cs) 的 `HasOpenStep` 与[示例](tests/standalone/Program.cs)采用 CC0。[HandoffReport.cs](maa-arknights-assistant/cli/HandoffReport.cs) 同为 CC0，依赖 AA#。MAA 桥接适配文件 [Profiles.cs](maa-arknights-assistant/bridge/windows/Profiles.cs) 与 [MaaGuiAdapter.cs](maa-arknights-assistant/bridge/windows/MaaGuiAdapter.cs) 及合并程序保留 AGPL。
 - **下一步**　切换结束后保留可核对的结果，让后来连接的助手也能区分恢复失败和任务失败。
 
+### 第 62 轮 · 队列完成和配置还原分开报告
+
+- **问题**　最后一次重启落到错误配置时，助手容易把「需要核对」解释为刚刚执行的任务失败。
+- **改进**　结束后按已保存的起始、结束配置和完整回执核对结果。恢复无法确认时明确提示不用重跑，提醒不再指向成功的回执。核对基于本次提交，不读取玩家后来切换的配置。
+- **验证**　[重启故障测试](tests/windows/check_hosted_flow.py)模拟最后一次进入错误配置。1 / 1 队列仍完成，仅发核对配置的提醒，拒绝再次接续。[模拟 MAA 的 MCP 测试](tests/windows/check_maa_host.py)核对跨进程正常恢复。[记录测试](tests/native-diagnostics/RotationChecks.cs)覆盖客户端、设备和进程变化。
+- **复用**　[HandoffReport.cs](maa-arknights-assistant/cli/HandoffReport.cs) 和[结果测试](tests/native-diagnostics/RotationChecks.cs)采用 CC0，依赖 AA# 的记录格式。独立的 [RunProgress.cs](maa-arknights-assistant/cli/RunProgress.cs) 只负责核对队列。原有事件适配和合并程序的授权保持不变。
+- **下一步**　检查助手自带的操作说明，消除旧参数和重复提交示例，让刚接入的客户端也能完成预览、提交和重连核对。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

@@ -135,6 +135,7 @@ internal static partial class Cli
             status=Str(pending,"state")=="waiting" ?
                 Str(pending,"phase")=="restore_profile"?"等待恢复初始配置":"等待切换配置" : "需要核对配置切换";
         if (state=="completed" && UnconfirmedRun(report)) status="需要确认上次执行结果";
+        if (CheckStartingProfile(report)) status="队列已完成，请核对 MAA 配置";
         if (active && Int(job,"total")>0 && Int(job,"index")>0)
             status+=$"  ·  {(report?["rotation"]!=null?"本次接续 ":"")}{Int(job,"index")} / {Int(job,"total")}";
         if (nativeBusy) status="MAA 正在执行任务，请在主页查看";

@@ -95,14 +95,39 @@ class HostBox(Mailbox):
         assert "index" not in returning["handoff"] and "默认" not in json.dumps(returning,ensure_ascii=False)
         done = self.host(self.token)
         assert done["state"] == "completed" and done["target"][2] == "默认", done
-        assert "handoff" not in self.call("status",{"view":"brief"})["workflow"]["progress"]
+        finished=self.call("status",{"view":"brief"})["workflow"]["progress"]
+        assert "handoff" not in finished and finished["profile_return"]==dict(state="confirmed",source="aa_workflow")
         assert len({j["worker_pid"] for j in (initial, mid, restore, done)}) == 4
         assert [r.get("mode", r["action"]) for r in self.requests] == [
             "switch_profile", "switch", "remaining", "switch_profile", "switch", "remaining", "switch_profile"]
         assert len(done["receipts"]) == 4 and not done.get("hosted_handoff")
 
+        # A completed queue is still completed if the last restart lands on
+        # another profile. The alert must not blame the last successful receipt.
+        self.requests.clear()
+        self.host(request=dict(scope="profiles",profiles=PROFILES[:1]))
+        pending=self.host(self.token)
+        assert pending["next_profile"]=="默认" and pending["completed"]==[1]
+        self.profile=PROFILES[0]
+        interrupted=self.host(self.token)
+        assert interrupted["state"]=="needs_attention" and interrupted["completed"]==[1]
+        for view in (None, {"view":"brief"}):
+            saved=self.call("status",view)["workflow"]["progress"]
+            assert saved["profile_return"]["state"]=="unconfirmed" and saved["state"]=="queues_completed"
+            assert saved["confirmed"]==saved["total"]==1 and not saved["can_preview_remaining"]
+            assert saved["next_action"]=="check_run" and "handoff" not in saved
+        for args in (["status"],["status","--brief"]):
+            text=subprocess.check_output([self.exe,"--text",*args],cwd=self.root,encoding="utf-8",timeout=15)
+            assert "Do not rerun the queues" in text and "Last run failed" not in text
+        alert,=self.call("wait_event",dict(workflow_id=interrupted["id"],after=0,timeout=1))["events"]
+        assert alert["kind"]=="needs_attention" and alert["code"]=="profile_return_unconfirmed" and "receipt_id" not in alert
+        assert self.call("plan",dict(remaining_from=interrupted["id"]),False)["code"]=="REMAINING_UNAVAILABLE"
+        assert [r["mode"] for r in self.requests if r["action"]=="start"]==["switch","remaining"]
+        print("One completed queue, mismatched final profile, precise alert and no replay passed.")
+
         # Interrupt a real handoff after A. A separate observer can preview
         # the exact tail, but cannot auto-submit it nor reuse the old job ID.
+        self.profile="默认"
         self.requests.clear()
         self.host()
         checkpoint = self.host(self.token)

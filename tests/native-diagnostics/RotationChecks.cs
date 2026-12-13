@@ -58,6 +58,30 @@ internal static partial class Cli
             Int(midway,"total")==3 && Int(midway,"confirmed")==1 && Flag(midway,"can_preview_remaining") &&
             Int(midway["items"]![2],"rotation_index")==5,"first continuation retains local numbering and boundary");
         var summary=DescribeProgress(third)!;
+        Check(summary["profile_return"]==null,"a legacy run without the starting identity cannot confirm restoration");
+        var returned=third.DeepClone().AsObject();
+        returned["worker_pid"]=319;
+        returned["target"]=new Arr("windows",319,"private profile","Official","adb","private device");
+        returned["hosted_origin"]=new Arr("windows",315,"private profile","Official","adb","private device");
+        var final=DescribeProgress(returned)!;
+        Check(Str(final["profile_return"],"state")=="confirmed" && Str(final,"next_action")=="done" &&
+            !Json(final).Contains("private") && ProgressText(final,false).Contains("starting profile at completion"),
+            "successful final profile is verified against this submission's starting identity without exposing it");
+        foreach (var edit in new Action<Obj>[] {
+            data=>data["state"]="stopped", data=>data["state"]="needs_attention", data=>data["state"]="failed",
+            data=>data["target"]![2]="other profile", data=>data["target"]![3]="Bilibili",
+            data=>data["target"]![5]="another device", data=>data["target"]![1]=314,
+            data=>data["hosted_origin"]=new Arr(), data=>data["hosted_origin"]![1]=null
+        })
+        {
+            var changed=returned.DeepClone().AsObject();
+            edit(changed);
+            var ended=DescribeProgress(changed)!;
+            Check(CheckStartingProfile(ended) && Str(ended,"next_action")=="check_run" &&
+                Int(ended["rotation"],"confirmed")==5 && Str(ended,"state")=="queues_completed" &&
+                !Flag(ended,"can_preview_remaining") && ProgressText(ended,true).Contains("无需重跑") &&
+                !Json(ended).Contains("private"),"unconfirmed restoration does not erase successful queues or offer a replay");
+        }
         var full=summary["rotation"]!;
         Check(Int(full,"total")==5 && Int(full,"confirmed")==5 && Int(full,"runs")==3 &&
             Int(full,"earlier_confirmed")==3 && Int(summary,"total")==2 && Int(summary,"confirmed")==2 &&
@@ -125,7 +149,7 @@ internal static partial class Cli
         checking["completed"]=new Arr(1);
         checking["state"]="failed";
         var check=DescribeProgress(checking)!;
-        Check(Int(check["rotation"],"confirmed")==4 && Str(check["items"]![1],"state")=="check" &&
+        Check(check["profile_return"]==null && Int(check["rotation"],"confirmed")==4 && Str(check["items"]![1],"state")=="check" &&
             !Flag(check,"can_preview_remaining"),"an unfinished current profile cannot count as completed");
         var running=Run(5,0,["Delta","Omega"],62,second);
         running["state"]="preparing";
