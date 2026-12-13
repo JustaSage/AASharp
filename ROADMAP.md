@@ -366,6 +366,14 @@
 - **复用**　上述流程和测试按 CC0 提供。单个文件解压使用 [.NET ExtractToFile](https://learn.microsoft.com/en-us/dotnet/api/system.io.compression.zipfileextensions.extracttofile?view=net-10.0)，运行需要 Windows 和 AA# 安装逻辑。合并发行物沿用 AGPL。
 - **下一步**　把固定的下载总时限改为识别真正没有进展的连接。
 
+### 第 46 轮 · 慢速下载继续，停滞下载及时提示
+
+- **问题**　原有 10 分钟总时限会在慢速连接持续收到内容时打断安装。完全停滞又可能要等很久才有反馈。
+- **改进**　下载 MAA 时使用 90 秒无进展时限，连接与每次写入进度都会重新计时，整包本地校验阶段停表。用户暂停单独处理。脚本自身等待时限和 AA# 程序更新流程保持不变。
+- **验证**　[纯内存示例](tests/standalone/Program.cs)通过模拟时钟每 45 秒传入一字节，持续超过 10 分钟，随后完成校验。另测中途停滞 91 秒、从第 5 字节继续以及手动取消。未更改系统时间。
+- **复用**　[VerifiedTransfer.cs](maa-arknights-assistant/cli/VerifiedTransfer.cs) 的可选超时重载和时钟示例按 CC0 提供。依赖 .NET 基础库，使用 [CancelAfter](https://learn.microsoft.com/en-us/dotnet/api/system.threading.cancellationtokensource.cancelafter?view=net-10.0) 重新计时，不依赖 AA# 和 Windows。合并发行物沿用 AGPL。
+- **下一步**　继续核对不同助手的进程生命周期，在真实部署时区分下载中断与客户端失去回复。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

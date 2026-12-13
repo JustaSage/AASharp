@@ -206,6 +206,28 @@ static async Task CheckTransfer()
     replies.Peek().Content.Headers.ContentLength=null;
     await Get();
     Check(ranges[^1]==9 && events[^1].Reused==9 && replies.Count==0);
+    var clock=new TransferClock();
+    TimeSpan limit=TimeSpan.FromSeconds(90);
+    Task Timed(Action<VerifiedTransfer.Update>? observer=null,CancellationToken token=default)=>
+        VerifiedTransfer.FetchAsync(client,source,scratch,bytes.Length,pin,limit,observer,clock,token);
+    Reset([]);
+    replies.Enqueue(new(HttpStatusCode.OK){Content=new StreamContent(new SlowBody(bytes,clock))});
+    await Timed(update=>{
+        if (update.Stage==VerifiedTransfer.Phase.Verifying) clock.Advance(600);
+    });
+    Check(scratch.ToArray().SequenceEqual(bytes) && clock.Seconds>1200 && ranges.Single()==0);
+    Reset([]);
+    replies.Enqueue(new(HttpStatusCode.OK){Content=new StreamContent(new SlowBody(bytes,clock,stallAt:4))});
+    await Fails<TimeoutException>(Timed());
+    Check(scratch.ToArray().SequenceEqual(bytes[..4]));
+    Answer(bytes[4..],4);
+    await Timed();
+    Check(ranges.SequenceEqual(new long[]{0,4}) && scratch.ToArray().SequenceEqual(bytes));
+    Reset([]);
+    using var abort=new CancellationTokenSource();
+    await Fails<OperationCanceledException>(Timed(_=>abort.Cancel(),abort.Token));
+    Check(ranges.Count==0 && replies.Count==0);
+    Console.WriteLine("Virtual time: continued beyond ten minutes, timed out on a 91-second stall and resumed; manual cancellation remained distinct.");
     Console.WriteLine("Resumable downloads: interruption, cancellation, ranges, ignored Range, cached file and digest checks passed.");
 }
 await CheckTransfer();
@@ -578,6 +600,51 @@ previews.Clear();
 Check(previews.Take(third)==null);
 if (args.Contains("--check-clocks")) ClockCheck.Run();
 Console.WriteLine("CC0 sources work without MAA, game data, Windows UI, network access or bridge binaries.");
+
+// Model a slow network without sleeping or changing the machine clock.
+sealed class TransferClock : TimeProvider
+{
+    public long Seconds { get; private set; }
+    Deadline? next;
+    public override ITimer CreateTimer(TimerCallback callback,object? state,TimeSpan dueTime,TimeSpan period)
+    {
+        next=new Deadline(this,callback,state);
+        next.Change(dueTime,period);
+        return next;
+    }
+    public void Advance(int seconds)
+    {
+        Seconds+=seconds;
+        next?.FireIfDue();
+    }
+    sealed class Deadline(TransferClock owner,TimerCallback callback,object? state) : ITimer
+    {
+        long due=long.MaxValue;
+        public bool Change(TimeSpan delay,TimeSpan period)
+        {
+            if (period!=Timeout.InfiniteTimeSpan) throw new InvalidOperationException();
+            due=delay==Timeout.InfiniteTimeSpan ? long.MaxValue : owner.Seconds+(long)delay.TotalSeconds;
+            return true;
+        }
+        public void FireIfDue()
+        {
+            if (owner.Seconds<due) return;
+            due=long.MaxValue;
+            callback(state);
+        }
+        public void Dispose()=>due=long.MaxValue;
+        public ValueTask DisposeAsync() { Dispose();return ValueTask.CompletedTask; }
+    }
+}
+
+sealed class SlowBody(byte[] data,TransferClock clock,int stallAt=-1) : MemoryStream(data)
+{
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer,CancellationToken cancellationToken=default)
+    {
+        clock.Advance(Position==stallAt ? 91 : 45);
+        return base.ReadAsync(buffer[..Math.Min(1,buffer.Length)],cancellationToken);
+    }
+}
 
 sealed class OfflineReplies(Func<HttpRequestMessage,HttpResponseMessage> reply) : HttpMessageHandler
 {

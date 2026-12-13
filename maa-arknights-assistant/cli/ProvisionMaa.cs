@@ -124,12 +124,10 @@ internal static partial class Cli
     {
         var source=new Uri($"{MaaReleaseRoot}/{SupportedMaa}/{MaaZipName(arch)}");
         using var owned=transport==null ? new HttpClient(new HttpClientHandler {UseCookies=false})
-            {Timeout=TimeSpan.FromSeconds(60)} : null;
+            {Timeout=Timeout.InfiniteTimeSpan} : null;
         owned?.DefaultRequestHeaders.UserAgent.ParseAdd("AASharp/0.3");
-        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(pause);
-        timeout.CancelAfter(TimeSpan.FromMinutes(10));
         VerifiedTransfer.FetchAsync(transport ?? owned!,source,copy,asset.Size,asset.Hash,
-            report,timeout.Token).GetAwaiter().GetResult();
+            TimeSpan.FromSeconds(90),report,cancellationToken:pause).GetAwaiter().GetResult();
     }
 
     static Obj ProvisionPrivateMaa(string dest,bool install,string? archive,HttpClient? transport=null,
@@ -198,7 +196,8 @@ internal static partial class Cli
                     }
                     else
                     {
-                        DownloadMaa(copy,arch,asset,transport,update=>{
+                        void OnTransfer(VerifiedTransfer.Update update)
+                        {
                             reused=update.Reused;
                             if (update.Stage!=VerifiedTransfer.Phase.Verified)
                                 Show(update.Stage switch {
@@ -206,7 +205,10 @@ internal static partial class Cli
                                     VerifiedTransfer.Phase.Downloading=>MaaStep.Downloading,
                                     _=>MaaStep.Verifying
                                 },update.Bytes);
-                        },pause);
+                        }
+                        try { DownloadMaa(copy,arch,asset,transport,OnTransfer,pause); }
+                        catch (TimeoutException)
+                        { return InstallFailure("MAA_DOWNLOAD_TIMEOUT","MAA 下载连续 90 秒没有进展。请检查网络连接。"); }
                         pause.ThrowIfCancellationRequested();
                     }
                     var files=UnpackMaa(copy,folder,(done,count)=>Show(MaaStep.Extracting,asset.Size,done,count));

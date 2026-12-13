@@ -6,7 +6,7 @@ AA# preview.10 起可直接运行 `aa# examples --export` 获得本示例，也�
 
 要复测定时冲突，可加 `-- --check-clocks`。这会用固定种子生成 5,000 个本地日的计划，再按分钟模拟，核对下一动作、开始时的配置和同分钟优先顺序。测试使用自定义时区，不更改系统时间。
 
-- `maa-arknights-assistant/cli/VerifiedTransfer.cs` 用于有固定长度和 SHA-256 的 HTTPS 文件。调用 `await VerifiedTransfer.FetchAsync(client, uri, scratch, length, sha256, report, token)`，由调用方选择可信地址和重定向策略，提供独占、可读写且可定位的临时流。请关闭 HTTP 自动解压。网络中断或取消后保留流内容，下次用同一份文件和相同校验值继续。`report` 可能在后台线程执行，`Reused` 表示本次沿用的前缀长度。直到正常返回才可使用从零开始的流。见 `CheckTransfer`，示例只生成模拟响应。
+- `maa-arknights-assistant/cli/VerifiedTransfer.cs` 用于有固定长度和 SHA-256 的 HTTPS 文件。调用 `await VerifiedTransfer.FetchAsync(client, uri, scratch, length, sha256, report, token)`，由调用方选择可信地址和重定向策略，提供独占、可读写且可定位的临时流。请关闭 HTTP 自动解压。网络中断或取消后保留流内容，下次用同一份文件和相同校验值继续。`report` 可能在后台线程执行，`Reused` 表示本次沿用的前缀长度。直到正常返回才可使用从零开始的流。如需限制没有进展的时间，可在 `sha256` 后传入 `TimeSpan.FromSeconds(90)`，再按名指定 `report` 和 `cancellationToken`。该重载在连接与写入进度时重置计时，校验阶段停表。停滞抛出 `TimeoutException`，主动取消仍是 `OperationCanceledException`。调用方还可设置自己的总时限。见 `CheckTransfer`，示例只生成模拟响应。
 
 - `maa-arknights-assistant/cli/JsonLineRpc.cs` 只依赖 .NET 基础库。向 `new JsonLineRpc(读取回复的流, 写入请求的流)` 提供两个流，顺序调用 `CallAsync` 或 `NotifyAsync`。每条回复必须是单行 UTF-8，默认上限 1 MiB，结果必须是与请求编号匹配的对象。默认拒绝主动推送。可将 `ignoreNotification` 设为允许略过的方法名，每次等待最多略过 32 条同名且不含编号的通知。调用者负责超时、关闭流和结束进程。失败后不再使用原通道。
 - `maa-arknights-assistant/cli/SourceZip.cs` 用 `SourceZip.Create` 将相对路径和 UTF-8 文件内容组成 ZIP。文件名按序排列，CRLF 统一为 LF，使用固定时间、文件属性和无压缩存储。`SourceZip.Matches(stream, expected)` 从流的当前位置比到末尾，最多读预期长度加一字节，不解压。用于比对已知内容，不验证签名。

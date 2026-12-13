@@ -18,6 +18,30 @@ public static class VerifiedTransfer
     public enum Phase { Connecting, Downloading, Verifying, Verified }
     public readonly record struct Update(Phase Stage,long Bytes,long Length,long Reused);
 
+    /// <summary>Limit inactivity rather than total transfer time. Connecting and
+    /// successfully writing data renew the deadline. Local verification has no
+    /// network deadline. Caller cancellation stays distinct from a stall.</summary>
+    public static async Task FetchAsync(HttpClient client,Uri source,Stream scratch,long length,string sha256,
+        TimeSpan idleTimeout,Action<Update>? report=null,TimeProvider? clock=null,
+        CancellationToken cancellationToken=default)
+    {
+        if (idleTimeout<TimeSpan.FromMilliseconds(1)) throw new ArgumentOutOfRangeException(nameof(idleTimeout));
+        using var idle=new CancellationTokenSource(idleTimeout,clock ?? TimeProvider.System);
+        using var stop=CancellationTokenSource.CreateLinkedTokenSource(cancellationToken,idle.Token);
+        try
+        {
+            await FetchAsync(client,source,scratch,length,sha256,update=>{
+                idle.CancelAfter(update.Stage is Phase.Connecting or Phase.Downloading
+                    ? idleTimeout : Timeout.InfiniteTimeSpan);
+                report?.Invoke(update);
+            },stop.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException e) when (idle.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException("The download stopped making progress.",e);
+        }
+    }
+
     /// <summary>Use an exclusively owned scratch stream. Cancellation or an interrupted
     /// body leaves the prefix available for another call. No request URI is persisted.</summary>
     public static async Task FetchAsync(HttpClient client,Uri source,Stream scratch,long length,string sha256,
