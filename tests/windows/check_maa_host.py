@@ -254,6 +254,11 @@ def check(dotnet, mock, hook, exe, root):
             row = wait_for(current, lambda j: j.get("id") == key and j.get("receipt"))
             active=mcp.call("status")["activity"]
             assert active["state"]=="running" and active["stop_request"]==dict(workflow_id=key),active
+            brief=mcp.call("status",view="brief")
+            assert brief["live"] and brief["activity"]==active
+            assert set(brief)=={"ok","view","live","workflow","activity"}
+            assert set(brief["workflow"])=={"id","scope","state","progress"}
+            assert brief["workflow"]["id"]==key and brief["workflow"]["progress"]["items"][0]["state"]=="active"
             assert row["worker_pid"] == proc.pid and row["target"][1] == proc.pid, row
             assert row["worker_pid"] != mcp.proc.pid
         # The client is gone, and the mock still cannot finish until released.
@@ -354,6 +359,10 @@ def check(dotnet, mock, hook, exe, root):
             w = mcp.call("status")["workflow"]
             assert w["id"] == batch and w["progress"]["can_preview_remaining"], w
             assert [i["state"] for i in w["progress"]["items"]] == ["completed", "not_started"]
+            short=mcp.call("status",view="brief")
+            assert short["workflow"]["progress"]==w["progress"] and short["workflow"]["id"]==batch
+            assert not any(s in json.dumps(short) for s in ("never-export-this","hosted_handoff","AccountName","receipts"))
+            assert "stop_request" not in short["activity"]
             plan = mcp.call("plan", remaining_from=batch)
             request = plan["remaining_request"]
             assert request == dict(scope="profiles", profiles=["test"], preserve_inventory=True, remaining_from=batch)

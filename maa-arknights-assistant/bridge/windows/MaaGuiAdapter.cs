@@ -419,9 +419,18 @@ internal static partial class Gui
         }
     }
 
-    static object Snapshot(bool withTimers)
+    static object Snapshot(bool withTimers,bool activityOnly)
     {
         bool tracking=WatchNativeRuns();
+        if (activityOnly)
+        {
+            // The host needs this identity to verify the current receipt.
+            // Do not inspect the queue settings, capture engine, logs or timers.
+            return new { ok=true, platform="windows", pid=Environment.ProcessId,
+                idle=Idle && !busy, profile=ActiveProfile, client=Client,
+                connection=Pc ? "PC":"adb", address=Get(Connect,"Address"),
+                maa_dir=AppContext.BaseDirectory, run=new {id=runId,state=runState} };
+        }
         var rows = ((IEnumerable)Get(Queue,"TaskItemViewModels")).Cast<object>().ToArray();
         var tasks = Items(Current).Select((item,index) => {
             string kind = Kind(item);
@@ -609,7 +618,9 @@ internal static partial class Gui
     public static object Handle(JsonElement req)
     {
         string action=req.GetProperty("action").GetString()!;
-        if (action=="status") return Snapshot(req.TryGetProperty("with_timers",out var timers) && timers.ValueKind==JsonValueKind.True);
+        if (action=="status") return Snapshot(
+            req.TryGetProperty("with_timers",out var timers) && timers.ValueKind==JsonValueKind.True,
+            req.TryGetProperty("activity_only",out var brief) && brief.ValueKind==JsonValueKind.True);
         if (req.TryGetProperty("pid",out var pid) && pid.GetInt32()!=Environment.ProcessId) throw new Exception("MAA 实例已变更");
         if (action=="profiles") return Profiles(req);
         if (action=="schedule") return ReadTimers(includeHistory:true);

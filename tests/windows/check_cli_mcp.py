@@ -127,7 +127,9 @@ def check(exe, root):
                 assert native == contract(spec)
                 assert "Award" in tools[name]["inputSchema"]["properties"]["task"]["description"]
             elif name == "maa_status":
-                assert {**tools[name], "description": spec["description"]} == spec
+                native = contract(tools[name])
+                assert native["inputSchema"]["properties"].pop("view") == {"type":"string","enum":["brief"]}
+                assert native == contract(spec) and "view=brief" in tools[name]["description"]
                 assert "can_preview_remaining" in tools[name]["description"]
                 assert "activity" in tools[name]["description"]
                 assert "completed_tasks" in tools[name]["description"]
@@ -175,6 +177,10 @@ def check(exe, root):
         assert offline["code"] == "DESKTOP_REQUIRED" and not offline["readiness"]["ready"]
         assert offline["readiness"]["next_action"] == "open_desktop"
         assert not (root / "bootstrap-v1.json").exists()
+        compact = once("call", "maa_status", '{"view":"brief"}')
+        assert not compact["ok"] and not compact["live"] and compact["code"] == "LIVE_STATUS_UNVERIFIED"
+        assert compact["activity"]["state"] == "unavailable" and "gui" not in compact
+        assert not (root / "bootstrap-v1.json").exists() and not (root / "workflow.json").exists()
         assert once("call", "maa_docs", "-", payload='{"query":"应用保活"}'.encode())["hits"]
         assert not once("call", "maa_start", '{"scope":"everything"}')["ok"]
         assert not once("call", "maa_setup", '{"account":true}')["ok"]
@@ -192,6 +198,8 @@ def check(exe, root):
         for name, args in [("accounts", {"sync":"no"}), ("setup", {"command":"ignored"}),
                            ("schedule", {"view":"future"}), ("schedule", {"view":True}),
                            ("schedule", {"view":"recent", "allow":["all"]}),
+                           ("status", {"view":"recent"}), ("status", {"view":1}),
+                           ("status", {"view":"brief","allow":["stone"]}),
                            ("confirm_agreement", {}), ("confirm_agreement", {"accept":"yes"}),
                            ("setup", {"offline_maa":"blocked"}), ("setup", {"host":"blocked"}),
                            ("connect", {"provider":"blocked"}), ("self_update", {"apply":True}),

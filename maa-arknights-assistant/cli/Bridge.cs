@@ -255,10 +255,11 @@ internal static partial class Cli
 #endif
         return gui;
     }
-    static Obj Connected(bool launch=false,bool skipAutoRun=true,bool withTimers=false)
+    static Obj Connected(bool launch=false,bool skipAutoRun=true,bool withTimers=false,bool activityOnly=false)
     {
         var exe=AppPath() ?? throw new InvalidOperationException("尚未安装 AA# 安装的 MAA，请运行 aa# setup");
-        Obj Status(double timeout) => VerifiedApp(Rpc("status",withTimers ? new Obj {["with_timers"]=true} : null,timeout),exe);
+        Obj? fields=activityOnly ? new Obj {["activity_only"]=true} : withTimers ? new Obj {["with_timers"]=true} : null;
+        Obj Status(double timeout) => VerifiedApp(Rpc("status",fields,timeout),exe);
 #if MAA_HOST
         if (InMaaHost) return Status(3);
 #endif

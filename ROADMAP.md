@@ -198,6 +198,14 @@
 - **复用**　[RunTimeline.CompareActivity](maa-arknights-assistant/cli/RunTimeline.cs) 和[独立测试](tests/standalone/Program.cs)为 CC0。只传入带时差的时间即可比较时段先后和交叠，不需要设备、账号或日志。MAA 专用观察入口保留上游许可。
 - **下一步**　核对从不同宿主读取同一回执时的字段和提示，特别是资料缺失与离线场景。
 
+### 第 25 轮 · 一眼看完进度
+
+- **问题**　只问「两个号跑完了吗」时，完整状态还会传输界面设置、诊断和逐条回执。短会话容易把以前的结果误认为正在执行的任务。
+- **改进**　[精简查询](maa-arknights-assistant/references/native-mcp.md#只查任务进度)用 `maa_status {"view":"brief"}` 或 `aa# status --brief`，原有无参数调用不变。保留实时性、逐项证据、停止参数和接续条件。离线时标明只读到保存的结果，取消接续建议。
+- **验证**　[双号中断样例](tests/windows/check_plan.py)固定在同一次停止后，紧凑 UTF-8 JSON 从 2,839 字节降到 855 字节，任务活动和进度逐项相同。实际大小随任务和名称变化。[MCP 测试](tests/windows/check_cli_mcp.py)检查无效参数和离线结果。[宿主测试](tests/windows/check_maa_host.py)核对运行中的停止参数与中断后的进度。
+- **复用**　[状态摘要](maa-arknights-assistant/cli/RunReport.cs)、[终端显示](maa-arknights-assistant/cli/Human.cs)及测试按 CC0 提供。独立示例中的 [RunProgress](maa-arknights-assistant/cli/RunProgress.cs) 可用于其他分步任务。读取宿主活动的适配代码遵循 AGPL。
+- **下一步**　继续以不同宿主收到的实际回执检验离线、切换和意外中断的处理。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

@@ -229,6 +229,31 @@ internal static partial class Cli
         return report;
     }
 
+    // Use the same progress and live-run checks as status. Nothing from the
+    // raw workflow or host snapshot is copied wholesale into the short view.
+    static Obj BriefStatus()
+    {
+        Obj? gui;
+        try { gui=Connected(activityOnly:true); }
+        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or IOException)
+        { gui=null; }
+        var job=PublicWorkflow();
+        var activity=ActivityReport(job,gui);
+        var brief=new Obj { ["state"]=Str(job,"state","idle") };
+        if (RunId(Str(job,"id"))) brief["id"]=Str(job,"id");
+        if (Str(job,"scope") is "current" or "all" or "profiles") brief["scope"]=Str(job,"scope");
+        if (job["progress"] is Obj progress) brief["progress"]=progress.DeepClone();
+        var result=new Obj { ["ok"]=gui!=null,["view"]="brief",["live"]=gui!=null,
+            ["activity"]=activity,["workflow"]=brief };
+        if (gui==null)
+        {
+            result["code"]="LIVE_STATUS_UNVERIFIED";
+            result["message"]="无法核对实时状态，仅显示保存的 AA# 记录。";
+            result["next_action"]=Str(activity,"next_action","check_status");
+        }
+        return result;
+    }
+
     static Obj PublicWorkflow()
     {
         var job=Current();

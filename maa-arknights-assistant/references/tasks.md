@@ -170,6 +170,8 @@ Windows AA# preview.10 起，先看 AA# 页的「当前任务」、`aa# status` 
 
 ### 分清正在运行的任务与历史记录
 
+只需数量时，运行 `aa# status --brief`。要看各号或配置的任务名称，用 `aa# status`。助手可以用 [`maa_status {"view":"brief"}`](native-mcp.md#只查任务进度) 获取逐项进度。实时状态不可用时只展示保存的记录，暂不建议接续。
+
 `maa_status.activity` 表示实时状态。`workflow` 记录最近一轮 AA# 的回执，可能早已结束。
 
 | `activity.state` | 含义 |

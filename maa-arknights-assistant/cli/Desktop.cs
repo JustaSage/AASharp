@@ -184,7 +184,7 @@ internal static partial class Cli
                 return Problem("TARGET_CHANGED","当前 MAA 宿主与目标不一致。");
         }
         var result=Invoke(action,p);
-        if (action=="status")
+        if (action=="status" && Str(p,"view")!="brief")
         {
             var desk=DesktopRequest("desktop-status",new());
             if (desk["setup"]!=null) result["setup"]=desk["setup"]!.DeepClone();
@@ -238,6 +238,7 @@ internal static partial class Cli
         {
             case "status":
                 var status=Invoke(action,p);
+                if (Str(p,"view")=="brief") return status;
                 if (DesktopStatus()["setup"] is Obj setup) status["setup"]=setup.DeepClone();
                 return status;
             case "wait_event":

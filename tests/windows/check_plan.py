@@ -71,6 +71,12 @@ class PlanBox(Mailbox):
     def reply(self, request):
         if request["action"] in ("status", "profiles"):
             self.reads.append(request["action"])
+        if request["action"]=="status" and request.get("activity_only"):
+            assert "with_timers" not in request
+            result=super().reply(request)
+            if self.mode=="wrong-host":
+                result["maa_dir"]=str(self.root/"private unrelated host")
+            return {k:result[k] for k in ("ok","id","platform","pid","profile","client","connection","address","maa_dir","idle","run")}
         if self.native_profile is not None and request["action"] == "status" and request.get("with_timers"):
             reply = super().reply(request)
             due = datetime.now() + timedelta(minutes=10)
@@ -323,6 +329,27 @@ class PlanBox(Mailbox):
         assert [item["state"] for item in report["items"]] == ["completed", "not_started"]
         assert report["items"][0]["completed_tasks"] == ["StartUp","Award","Fight"]
         assert "completed_tasks" not in report["items"][1]
+        self.reads.clear()
+        full=self.call("status")
+        brief=json.loads(self.command("--json","status","--brief"))
+        assert self.reads==["status","status"] and not self.requests
+        assert brief["live"] and brief["view"]=="brief" and brief["activity"]==full["activity"]
+        assert brief["workflow"]["progress"]==full["workflow"]["progress"]==report
+        assert set(brief["workflow"])=={"id","scope","state","progress"} and brief["workflow"]["id"]==stopped["id"]
+        assert "gui" not in brief and "setup" not in brief and not any(n in json.dumps(brief) for n in NAMES)
+        assert len(json.dumps(brief))<len(json.dumps(full))//2
+        short_text=self.command("status","--brief")
+        assert "1 of 2 profiles confirmed" in short_text and "aa# plan --remaining" in short_text
+        assert not self.call("status",{"view":"recent"},success=False)["ok"]
+        self.mode="wrong-host"
+        offline=self.call("status",{"view":"brief"},success=False)
+        assert not offline["live"] and offline["code"]=="LIVE_STATUS_UNVERIFIED"
+        previous=offline["workflow"]["progress"]
+        assert previous["items"]==report["items"] and not previous["can_preview_remaining"]
+        assert "private unrelated host" not in json.dumps(offline) and not self.requests
+        saved_text=self.command("status","--brief",ok=False)
+        assert "saved AA# records" in saved_text and "plan --remaining" not in saved_text
+        self.mode="cost"
         assert "aa# plan --remaining" in self.command("status")
         prior = {"remaining_from":stopped["id"]}
         result = self.preview(prior)

@@ -49,11 +49,14 @@ internal static partial class Cli
     static Obj Dispatch(string action, Obj p)
     {
         Require(Actions.Contains(action), "无效操作，请用 aa# catalog 查看命令");
-        if (action is not ("configure" or "plan" or "start" or "stop" or "shutdown" or "accounts" or "docs" or "wait_event" or "schedule"))
+        if (action is not ("configure" or "plan" or "start" or "stop" or "shutdown" or "accounts" or "docs" or "wait_event" or "schedule" or "status"))
             Require(p.Count == 0, "此操作不需要参数");
         switch (action)
         {
             case "catalog": return Catalog();
+            case "status" when p.Count!=0:
+                Require(p.Count==1 && Str(p,"view")=="brief","请用 aa# status 或 aa# status --brief");
+                return BriefStatus();
             case "docs":
                 Require(p.Count == 1 && Str(p,"query").Trim().Length is > 0 and <= 160, "请提供 query");
                 return Docs(Str(p,"query"));
@@ -198,6 +201,7 @@ internal static partial class Cli
             if (args is ["install","--migrate"]) args=["install","{\"migrate\":true}"];
             if (args is ["setup","--resume"]) args=["setup","{\"resume\":true}"];
             if (args is ["schedule","--recent"]) args=["schedule","{\"view\":\"recent\"}"];
+            if (args is ["status","--brief"]) args=["status","{\"view\":\"brief\"}"];
             if (args is ["stop","--run",var runId] && RunId(runId)) args=["stop",Json(StopRequest(runId))];
             if (args is ["--launch","--skip-startup-auto-run"]) args=["--launch"];
             if (args is ["--launch"] or ["open"]) return PrintResult("open",OpenMaa(),machine);

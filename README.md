@@ -72,7 +72,7 @@ Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日�
 
 开发版 preview.10 的「AA# → 停止任务」只取消页面显示的那一轮。对助手说「只停刚才这一轮」时，助手也可以[按编号取消](maa-arknights-assistant/references/tasks.md#只停止指定的一轮)。若该轮已结束，不会误停后来启动的任务。手动 `aa# stop` 仍会请求停止当前任务，可能包括 MAA 自己启动的队列。关闭聊天或断开 MCP 不会停止已提交的任务。若 MAA 意外退出，请重新打开 AA# 并查看上次执行结果，避免重复提交。
 
-开发版 preview.10 在 AA# 页的「当前任务」和 `aa# status` 里按账号或配置显示结果。例如「早班 · 已完成 · 唤醒、领奖、作战」「晚班 · 尚未开始」。[完成清单](maa-arknights-assistant/references/tasks.md#查看各账号的完成清单)来自 MAA 回执，之后改动勾选项不会改写记录。跨零点时会标明哪天提交、每个账号哪天收到完成回执。仅凭「作战已完成」无法知道刷了几次或消耗了多少理智。
+开发版 preview.10 用 `aa# status --brief` 看一眼完成数量。AA# 页的「当前任务」和 `aa# status` 按账号或配置显示结果。例如「早班 · 已完成 · 唤醒、领奖、作战」「晚班 · 尚未开始」。助手也可用[精简查询](maa-arknights-assistant/references/native-mcp.md#只查任务进度)读取逐项进度。[完成清单](maa-arknights-assistant/references/tasks.md#查看各账号的完成清单)来自 MAA 回执，之后改动勾选项不会改写记录。跨零点时会标明哪天提交、每个账号哪天收到完成回执。仅凭「作战已完成」无法知道刷了几次或消耗了多少理智。
 
 两份配置之间中断时，点「预览剩余配置」或运行 `aa# plan --remaining`。如果中断期间 MAA 定时跑过同名配置，预览会标出记录中已完成的同类任务，同时提示下一次可能切换配置或启动的时刻。无需额外资源授权时，核对后可直接继续。也可以让助手[只继续剩余配置](maa-arknights-assistant/references/tasks.md#中断后只继续剩余配置)。
 

@@ -22,6 +22,7 @@ internal static partial class Cli
           aa# plan --protect  Preview with inventory protection for this run
           aa# profiles        List MAA profile names and wake-up settings
           aa# status          Check connection and progress
+          aa# status --brief  Show activity and confirmed counts
           aa# examples        List reusable C# examples and export a CC0 ZIP
           aa# start           Run the current MAA task list
           aa# stop            Stop the current run
@@ -169,6 +170,33 @@ internal static partial class Cli
         return action=="setup" && Str(r,"next_action")=="resume" ? message+" Then run aa# setup --resume." : message;
     }
 
+    static string HumanBrief(Obj result)
+    {
+        string activity=!Flag(result,"live") ? "Live status unavailable. Showing saved AA# records." :
+            Str(result["activity"],"state") switch {
+                "idle"=>"No active AA# run.",
+                "maa_busy"=>"MAA is busy. No active AA# run.",
+                "running"=>"AA# is running.",
+                "stopping"=>"Stop requested. Waiting for confirmation.",
+                "workflow"=>"AA# is between steps.",
+                _=>"Current task unconfirmed. Check MAA before retrying."
+            };
+        if (result["workflow"]?["progress"] is not Obj progress)
+            return Flag(result,"live") ? activity : "Live status unavailable. No saved AA# progress.";
+        if (progress["items"] is not Arr items) return activity+"\n"+ProgressText(progress,false);
+        string when=MomentText(progress["timeline"],"updated",false);
+        int total=Int(progress,"total"),check=items.Count(i=>Str(i,"state")=="check");
+        string units=Str(progress,"scope")=="profiles" ? (total==1?"profile":"profiles") : (total==1?"account":"accounts");
+        string state=Str(result["workflow"],"state");
+        string detail=state is "failed" or "stopped" or "needs_attention" ? StateName(state)+" · " : "";
+        detail+=$"{Int(progress,"confirmed")} of {total} {units} confirmed";
+        if (check>0) detail+=$" · {check} to check";
+        if (Int(progress,"not_started")>0) detail+=$" · {Int(progress,"not_started")} not started";
+        detail+=" · "+(when==""?"Update time unavailable":when);
+        if (Flag(progress,"can_preview_remaining")) detail+="\nPreview the remaining profiles with aa# plan --remaining.";
+        return activity+"\n"+detail;
+    }
+
     static string HumanStatus(Obj r)
     {
         var gui=r["gui"] as Obj ?? r;
@@ -226,6 +254,7 @@ internal static partial class Cli
             return HumanFailure(action,check);
         }
         if (action=="plan" && r["review"] is Obj) return ReviewText(r,false);
+        if (action=="status" && Str(r,"view")=="brief") return HumanBrief(r);
         if (action=="status" && !Flag(r,"ok") && r["workflow"]?["progress"] is Obj progress)
             return HumanFailure(action,r)+"\n"+ProgressText(progress,false);
         if (!Flag(r,"ok")) return HumanFailure(action,r);

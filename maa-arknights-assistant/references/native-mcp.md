@@ -47,6 +47,14 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 
 若 `maa_desktop_status.readiness.code` 为 `BRIDGE_UPDATE_REQUIRED`，请等待任务完成，退出 MAA 并从 AA# 重开。恢复连接后先查 `maa_status`，确认上一条任务是否提交过。
 
+## 只查任务进度
+
+Windows preview.10 支持 `maa_status {"view":"brief"}`。适合回答「两个号跑完了吗」或在助手重新连接后核对上一轮。只读一次当前状态，不拉起 MAA，也不要求原客户端持续在线。
+
+- `live=true` 表示可核对当前 MAA 宿主。先看 `activity.state`，再看 `workflow.progress` 和各项的 `confirmed_at`。停止本轮仍使用 `activity.stop_request`。此查询不验证游戏画面。
+- `LIVE_STATUS_UNVERIFIED` 时，工具返回 `ok=false`、`live=false`。即使 `structuredContent.workflow` 保留已核实的旧回执，也不能据此推断当前游戏状态或直接接续。
+- 精简结果不含设备地址、任务设置、截图信息、日志、原始回执或安装进度。需要完整任务诊断时用 `maa_status {}`。终端对应 `aa# status --brief`，加 `--json` 可保留结构化的逐号记录。
+
 ## 查看安装进度
 
 Windows preview.10 的 `maa_desktop_status` 可附带 `guide_health`。AA# 每次只读核对已登记的助手说明。`matched` 统计当前版本，`outdated` 统计已识别的旧版，`preserved` 统计有修改或无法核实的文件，`missing` 统计已删除的说明。没有登记技能时，`not_registered` 不影响直接使用 MCP。请依照当前 `tools/list` 返回的定义使用工具，保留用户手动修改的内容。
