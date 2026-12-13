@@ -529,6 +529,28 @@ function Assert-ReceiptRefresh([int] $ProcessId,$Result) {
     }
     Write-Output 'Open WPF view followed a synthetic terminal receipt and its removal without manual refresh.'
 }
+function Assert-ReceiptClosed($Button,$Result) {
+    # UI Automation Invoke may return before WPF handles the click. Observe
+    # both changes without ever invoking the toggle a second time.
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    $workflow=Join-Path $TestDir 'workflow.json'
+    do {
+        if (Test-Path -LiteralPath $workflow) { throw 'Closing the receipt summary created a workflow.' }
+        $closed=$Button.Current.Name -eq '今日回执'
+        $cleared=$false
+        if ($closed) {
+            try { $cleared=[string]::IsNullOrEmpty($Result.Current.Name) }
+            catch [System.Windows.Automation.ElementNotAvailableException] { $cleared=$true }
+            if ($cleared) {
+                if (Test-Path -LiteralPath $workflow) { throw 'A workflow appeared during receipt close.' }
+                return
+            }
+        }
+        Start-Sleep -Milliseconds 50
+    } while ($clock.ElapsedMilliseconds -lt 5000)
+    if (!$closed) { throw 'The receipt control did not return to its closed state.' }
+    throw 'The receipt control closed but retained the old result.'
+}
 function Assert-FixturePreview([int] $ProcessId) {
     $invoke=[System.Windows.Automation.InvokePattern]::Pattern
     $button=Find-FixtureControl $ProcessId Preview
@@ -601,9 +623,7 @@ function Assert-FixturePreview([int] $ProcessId) {
     }
     Assert-ReceiptRefresh $ProcessId $result
     $today.GetCurrentPattern($invoke).Invoke()
-    if ((Test-Path -LiteralPath (Join-Path $TestDir 'workflow.json')) -or $today.Current.Name -ne '今日回执') {
-        throw 'Closing the receipt summary should not leave a workflow or stale view.'
-    }
+    Assert-ReceiptClosed $today $result
     Write-Output 'Opened, refreshed and closed AA# daily receipts on an official test host.'
     $day=Find-FixtureControl $ProcessId TimerDetails
     $day.GetCurrentPattern($invoke).Invoke()
