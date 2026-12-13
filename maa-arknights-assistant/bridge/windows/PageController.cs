@@ -46,8 +46,18 @@ internal static partial class Cli
             var plan=DescribeSchedule(Gui.ReadTimers(),local,"unchecked");
             if (plan["next"] is not Obj next)
             {
-                SetElement("NextTimer","Text","还没有启用定时任务");
-                SetElement("TimerNote","Text","可在 MAA 的「设置」中设定执行时间和唤醒方式。");
+                if (Int(plan,"enabled_count")==0)
+                {
+                    SetElement("NextTimer","Text","还没有启用定时任务");
+                    SetElement("TimerNote","Text","可在 MAA 的「设置」中设定执行时间和唤醒方式。");
+                    return;
+                }
+                SetElement("NextTimer","Text",$"已启用 {Int(plan,"enabled_count")} 项  ·  暂无可预告的下一次开始时间");
+                SetElement("TimerNote","Text",Flag(plan,"clock_behind")
+                    ? $"时间已回拨。当前进程要等到 {Str(plan,"last_timer_minute").Replace('T',' ')} 之后才会检查新的定时。"
+                    : plan["warnings"]!.AsArray().Any(w=>Str(w,"code")=="CLOCK_VISITED")
+                        ? "本分钟已到。请在「过去 24 小时」核对实际执行情况。"
+                        : "请在「未来 24 小时」查看本地时间与定时设置。");
                 return;
             }
             string When(string field)
@@ -57,9 +67,17 @@ internal static partial class Cli
                 return day+date.ToString(" HH:mm",CultureInfo.InvariantCulture);
             }
             SetElement("NextTimer","Text",$"{When("start_at")}  ·  {Str(next,"profile")}  ·  已启用 {Int(plan,"enabled_count")} 项");
-            var notes=new List<string> { Flag(plan,"wake_enabled") ? $"计划在{When("wake_at")} 唤醒" : "未开启定时唤醒，请保持 MAA 运行" };
-            if (next["switch_at"]!=null) notes.Add($"计划在{When("switch_at")} 切换配置");
+            var notes=new List<string> { !Flag(plan,"wake_enabled") ? "未开启定时唤醒，请保持 MAA 运行" :
+                Str(next,"wake_clock")=="missing" ? "本机时钟将跳过唤醒时间，请保持 MAA 运行" : $"计划在{When("wake_at")} 唤醒" };
+            if (next["switch_at"]!=null) notes.Add(Str(next,"switch_clock") switch {
+                "missing" or "behind"=>"切换时刻可能被跳过，请核对当前配置",
+                "visited"=>"已到切换时刻，请核对当前配置",
+                _=>$"计划在{When("switch_at")} 切换配置"
+            });
             var warnings=plan["warnings"]!.AsArray();
+            if (Flag(plan,"clock_behind")) notes.Add("本机时间已回拨，请核对定时明细");
+            else if (warnings.Any(w=>Str(w,"code") is "CLOCK_MISSING" or "CLOCK_AMBIGUOUS"))
+                notes.Add("本地时间会跳过或重复，请核对明细");
             if (warnings.Any(w=>Str(w,"code") is "DUPLICATE_TIME" or "PROFILE_TIME_COLLISION" or "START_PREEMPTED"))
                 notes.Add("定时可能冲突，请查看明细");
             if (warnings.Any(w=>Str(w,"code") is "PROFILE_MISMATCH_RISK" or "PROFILE_MISMATCH_SKIP" or "PROFILE_MISSING"))

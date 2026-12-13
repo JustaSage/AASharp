@@ -133,6 +133,24 @@ var later=earlier.AddMinutes(30);
 var fall=RunTimeline.Project(earlier,later,[earlier,later],later,seasonal);
 Check(fall is { OffsetChanged:true, SpansDates:false } && fall.First.Local.Minute==45 && fall.Last?.Local.Minute==15);
 
+// A spring jump can remove a switch without removing the start two minutes later.
+var spring=new DateTime(2026,3,8,1,57,50);
+var skipped=DailyTimeline.Project([new(1,new(2,58),"B"),new(2,new(3,0),"C")],spring,"A",2,null,seasonal);
+Check(skipped[0].StartClock==DailyTimeline.ClockState.Missing && !skipped[0].Mismatch);
+Check(skipped[1].PrepareClock==DailyTimeline.ClockState.Missing && skipped[1].Mismatch);
+Check(skipped[1].ActiveAtStart=="A" && skipped[1].CompetingStart==null && skipped[0].StartPreemptedBy==null);
+var jump=DailyTimeline.Project([new(1,new(2,0),"B"),new(2,new(3,5))],spring,"A",2,null,seasonal);
+Check(jump[0].StartClock==DailyTimeline.ClockState.Missing && jump[1].ActiveAtStart=="B");
+var afterFallback=TimeZoneInfo.ConvertTime(later,seasonal).DateTime;
+var repeated=DailyTimeline.Project([new(1,new(1,35))],afterFallback,"A",2,null,seasonal);
+Check(repeated.Count==1 && repeated[0].StartClock==DailyTimeline.ClockState.Ambiguous);
+var held=DailyTimeline.Project([new(1,new(1,45),"B"),new(2,new(1,46),"C")],
+    afterFallback,"A",2,earlier.DateTime,seasonal);
+Check(held[0].StartClock==DailyTimeline.ClockState.Behind && !DailyTimeline.CanMatch(held[0].StartClock));
+Check(held[1].PrepareClock==DailyTimeline.ClockState.Behind && held[1].Mismatch && held[1].ActiveAtStart=="A");
+Check(DailyTimeline.CheckClock(midnight,midnight.AddSeconds(35),midnight,TimeZoneInfo.Utc)==DailyTimeline.ClockState.Visited);
+Check(DailyTimeline.CheckClock(midnight.AddMinutes(1),midnight,midnight,TimeZoneInfo.Utc)==DailyTimeline.ClockState.Open);
+
 // A reviewed plan is a one-use copy. A late click cannot submit a different batch.
 var readyTail=JsonNode.Parse("""
     {"ok":true,"scope":"profiles","hazards":[],"missing_allow":[],

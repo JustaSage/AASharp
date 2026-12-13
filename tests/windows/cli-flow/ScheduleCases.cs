@@ -34,6 +34,41 @@ internal static partial class Cli
         raw["slots"]=new Arr();
         plan=DescribeSchedule(raw,start,"off");
         Require(plan["next"]==null && Int(plan,"enabled_count")==0 && HumanSchedule(plan).Contains("No enabled"),"empty");
+        // A clock tick may have started without a task ever entering a queue.
+        var clock=raw.DeepClone().AsObject();
+        clock["slots"]=new Arr(Timer(1,23,41));
+        clock["last_timer_minute"]="2026-12-31T23:41";
+        var seen=DescribeSchedule(clock,start,"off",TimeZoneInfo.Utc);
+        Require(seen["next"]==null && Int(seen,"enabled_count")==1 && Has(seen,"CLOCK_VISITED") &&
+            Str(seen["slots"]![0],"projection")=="clock_blocked" && HumanSchedule(seen).Contains("minute already seen") &&
+            ForecastText(seen,true).Contains("本分钟已到") && !HumanSchedule(seen).Contains("No enabled"),"current tick");
+        clock["slots"]=new Arr(Timer(1,23,42,"Morning"),Timer(2,0,3,"Morning"));
+        clock["last_timer_minute"]="2027-01-01T00:01";
+        clock["wake_enabled"]=true;
+        var held=DescribeSchedule(clock,start,"verified",TimeZoneInfo.Utc);
+        Require(Has(held,"CLOCK_ROLLBACK") && Has(held,"CLOCK_BEHIND") && Int(held["next"],"slot")==2 &&
+            Str(held["next"],"switch_clock")=="behind" && held["next"]!["wake_clock"]==null &&
+            Str(held["next"],"projection")=="check_profile" && Str(held["next"],"projected_profile")=="Default" &&
+            HumanSchedule(held).Contains("2027-01-01 00:01"),"clock rollback, independent Windows wake");
+        clock["last_timer_minute"]="unreadable private date";
+        var unknown=DescribeSchedule(clock,start,"verified",TimeZoneInfo.Utc);
+        Require(!Has(unknown,"CLOCK_ROLLBACK") && !Json(unknown).Contains("private") && Int(unknown["next"],"slot")==1,
+            "unavailable callback must preserve configured times");
+        var atTwo=new DateTime(1,1,1,2,0,0);
+        var season=TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(new(2026,1,1),new(2026,12,31),TimeSpan.FromHours(1),
+            TimeZoneInfo.TransitionTime.CreateFixedDateRule(atTwo,3,8),
+            TimeZoneInfo.TransitionTime.CreateFixedDateRule(atTwo,11,1));
+        var zone=TimeZoneInfo.CreateCustomTimeZone("Timers",TimeSpan.FromHours(-5),"Timers","STD","DST",[season]);
+        clock["slots"]=new Arr(Timer(1,2,58,"Morning"),Timer(2,3,0,"Morning"));
+        var jump=DescribeSchedule(clock,new DateTime(2026,3,8,1,55,0),"verified",zone);
+        Require(Int(jump["next"],"slot")==2 && !Has(jump,"PROFILE_TIME_COLLISION") &&
+            Str(jump["next"],"switch_clock")=="missing" && Str(jump["next"],"wake_clock")=="missing" &&
+            Str(jump["next"],"projection")=="check_profile" && Str(jump["next"],"projected_profile")=="Default" &&
+            HumanSchedule(jump).Contains("does not exist") && ForecastText(jump,true).Contains("时钟会跳过"),"spring gap");
+        clock["slots"]=new Arr(Timer(1,1,30));
+        var repeated=DescribeSchedule(clock,new DateTime(2026,11,1,0,57,0),"verified",zone);
+        Require(Has(repeated,"CLOCK_AMBIGUOUS") && Str(repeated["next"],"start_clock")=="ambiguous" &&
+            HumanSchedule(repeated).Contains("local time repeats") && repeated["order"]!.AsArray().Count==1,"fall repeat");
         // Two different targets one minute apart: the second pre-switch
         // happens before the first start, even when the first target was active.
         raw["slots"]=new Arr(Timer(1,0,5),Timer(2,0,6,"Morning"));

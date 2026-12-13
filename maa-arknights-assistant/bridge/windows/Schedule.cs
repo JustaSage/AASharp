@@ -39,6 +39,16 @@ internal static partial class Gui
             ["skip_startup_run"]=Environment.GetCommandLineArgs().Contains("--skip-startup-auto-run",StringComparer.OrdinalIgnoreCase),
             ["auto_load"]=StartupHook.Managed,["slots"]=slots
         };
+        // The timer callback records this local minute before attempting any
+        // action. It only limits the forecast for this process, never history.
+        try
+        {
+            var queue=Queue;
+            var last=queue.GetType().GetField("_lastTimerElapsed",BindingFlags.NonPublic|BindingFlags.Instance);
+            if (last?.FieldType==typeof(DateTime) && last.GetValue(queue) is DateTime seen && seen!=DateTime.MinValue)
+                result["last_timer_minute"]=seen.ToString("yyyy-MM-dd'T'HH:mm",System.Globalization.CultureInfo.InvariantCulture);
+        }
+        catch { /* Optional field. Preserve the configured times on older hosts. */ }
         if (includeHistory)
         {
             result["timer_tracking"]=ObserveTimersWhenReady();

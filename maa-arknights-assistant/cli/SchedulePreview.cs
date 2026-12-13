@@ -83,7 +83,7 @@ internal static partial class Cli
 
     static string ForecastText(Obj plan,bool zh)
     {
-        if (plan["next"]==null)
+        if (plan["next"]==null && plan["order"] is not Arr {Count:>0})
             return Int(plan,"enabled_count")>0
                 ? (zh?"没有有效的定时时间，请在 MAA 中核对。":"No valid timer times. Check MAA settings.")
                 : (zh?"没有启用定时任务。":"No enabled MAA timers. Set one in MAA Settings.");
@@ -91,6 +91,19 @@ internal static partial class Cli
             zh?"未来 24 小时 · MAA 原生定时，按本机时间显示":"Next 24 hours · native MAA timers · local time",
             zh?"假设任务按时完成。AA# 的临时保护和授权不会改变这些定时。":
                 "Assumes tasks finish on time. AA# overrides and approvals do not apply to these timers."
+        };
+        if (Flag(plan,"clock_behind"))
+        {
+            string stamp=Str(plan,"last_timer_minute").Replace('T',' ');
+            lines.Add(zh?$"本机时间已回拨。当前 MAA 进程要等到 {stamp} 之后才会检查新的定时。":
+                $"The clock moved back. This MAA process will check timers again after {stamp}.");
+        }
+        string ClockLabel(JsonNode? state)=>state?.GetValue<string>() switch {
+            "visited"=>zh?"（本分钟已到，请查看过去 24 小时）":" (minute already seen, check recent activity)",
+            "behind"=>zh?"（时钟回拨，当前进程不会再次匹配）":" (clock moved back, no second check in this process)",
+            "missing"=>zh?"（本地时钟会跳过这个时间）":" (this local time does not exist)",
+            "ambiguous"=>zh?"（本地时间会重复，请核对执行记录）":" (local time repeats, check activity)",
+            _=>""
         };
         string When(JsonNode? time)
         {
@@ -132,15 +145,19 @@ internal static partial class Cli
         {
             string name=VisibleLabel(Str(row,"profile"));
             string heading=$"{When(row["start_at"])}  ·  #{Int(row,"slot")}  {name}";
-            if (Flag(row,"current_minute")) heading+=zh?"  本分钟，请核对执行状态":"  Due now, check status";
+            heading+=ClockLabel(row["start_clock"]);
+            if (Flag(row,"current_minute") && row["start_clock"]==null)
+                heading+=zh?"  本分钟，请核对执行状态":"  Due now, check status";
             if (Flag(row,"temporary")) heading+=zh?"  临时定时":"  Temporary";
             lines.Add(heading);
             var events=new List<string>();
             if (row["wake_at"]!=null)
-                events.Add((zh?"唤醒 ":"Wake ")+When(row["wake_at"])+(Flag(row,"wake_time_passed")?(zh?"（时间已过）":" (past)"):""));
+                events.Add((zh?"唤醒 ":"Wake ")+When(row["wake_at"])+ClockLabel(row["wake_clock"])+
+                    (Flag(row,"wake_time_passed")?(zh?"（时间已过）":" (past)"):""));
             if (row["switch_at"]!=null)
-                events.Add((zh?"切换配置 ":"Switch ")+When(row["switch_at"]));
+                events.Add((zh?"切换配置 ":"Switch ")+When(row["switch_at"])+ClockLabel(row["switch_clock"]));
             if (events.Count!=0) lines.Add("   "+string.Join(" · ",events));
+            if (Str(row,"projection")=="clock_blocked") continue;
             if (!Flag(row,"profile_exists")) lines.Add(zh?"   配置不存在":"   Profile missing");
             if (row["switch_preempted_by"]!=null)
                 lines.Add(zh?$"   #{Int(row,"switch_preempted_by")} 先匹配，可能来不及切配置":

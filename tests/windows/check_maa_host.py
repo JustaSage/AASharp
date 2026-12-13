@@ -187,6 +187,7 @@ def check(dotnet, mock, hook, exe, root):
             assert timers["slots"][1]["temporary"] and timers["slots"][1]["shadowed_by"] == 1
             assert timers["wake_registration"] == "off" and "task_name" not in timers
             assert timers["native_schedule"] and timers["order"] == [1, 2]
+            assert timers["last_timer_minute"].endswith("T00:00") and not timers.get("clock_behind")
             assert timers["recent"]["tracking"]=="available" and not timers["recent"]["runs"]
             assert "timer_observations" not in timers and "timer_tracking" not in timers
             assert timers["next"]["queue"]["account_mode"] == "configured"

@@ -11,6 +11,8 @@ AA# 负责启动 MAA、选择设备、识别游戏画面和执行任务。只调
 
 收到 `MCP_CLIENT_CHANGED` 时，告知玩家当前 MCP 入口已失效。请从 MAA 的「AA#」页重新复制接入配置、替换 `maa-gui` 并重连。重连后先查 `maa_status`，不得直接重复原请求。
 
+收到 `PERMISSION_DENIED` 或 `next_action=review_host_policy` 时，按 `stage` 告知玩家在哪一步被拒绝并停止。`installed=true` 只确认 AA# 已安装，`installed=null` 代表未知。不要重装或换通道。玩家处理权限后先只读核对进度。
+
 优先使用当前宿主提供的 `maa_*` 工具。Windows 已安装 AA#，但宿主没有原生 MCP 连接器时，可在已获准的本机 PowerShell 中通过 AA# 自带的 MCP 客户端调用同名工具。直接使用下面的模板，每次只替换最后一行的工具名和 JSON 参数。无需手写 JSON-RPC。此方式不代表宿主已注册连接器。权限被拒绝后停止，不切换通道重试。
 
 ```powershell
@@ -43,6 +45,7 @@ if ($hash -ne $app.sha256) { throw 'Invalid AA# installation' }
 
 - 问“昨晚定时有没有跑”时，调用 `maa_schedule {"view":"recent"}`。按 `recent.runs` 的日期、配置和结果回答。`recent.triggers` 只表示定时触发或跳过，不能用时间接近、手动提交的回执、唤醒登记或当前设置代替执行证据。记录不全时不要自动补跑。
 - 用 `maa_schedule` 只读查看 MAA 原生定时、系统本地时间、配置切换和冲突。`wake_registration=verified` 仅代表 Windows 计划任务已匹配。用户仍须登录，唤醒受电源策略影响。定时不等于已执行。
+- 问下次定时时先看 `next`。`projection=clock_blocked` 表示本轮时钟已到或跳过了该时刻。`next=null` 时还要看 `enabled_count` 和 `warnings`。`last_timer_minute` 是当前进程记录的分钟，不能证明有任务启动。遇到重复的本地时间，不要推断会执行两次。
 - AA# 随它安装的 MAA.exe 自动加载。开启「启动后自动运行」时直接打开 MAA 可能提交勾选任务。不要替用户创建额外定时或在预计触发时间补发任务。
 
 ## 日常

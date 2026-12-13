@@ -276,6 +276,9 @@ namespace MaaWpfGui.Helper {
  }
  public class Row {public bool? IsEnable{get;set;}=true;public string StatusDisplay {get;set;}="Idle";}
  public class QueueVM {
+    // A previous-day tick exercises the optional native clock field without
+    // making our fixed 00:01 timer sensitive to the time of this test.
+    private readonly DateTime _lastTimerElapsed=DateTime.Today.AddDays(-1);
     public void RefreshTaskModel(BaseTask task) {
         if (TaskItemViewModels[1].IsEnable!=task.IsEnable) throw new Exception("Stale checkbox");
     }

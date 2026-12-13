@@ -60,7 +60,7 @@
 
 Windows x64 已在开启应用保活的 MuMu 上，由豆包发起全账号日常，实测两个官服账号依次唤醒、作战、公招检查、信用和领奖。保护仓库时会跳过可能消耗库存交付订单的基建。官方 Profile 轮换已通过模拟宿主测试。建议先预览计划。遇到登录验证，请本人处理并核对上次任务结果。
 
-开发版 preview.10 可从「AA# → 运行预览」或 `aa# plan --profiles` 检查所有官方配置。加上 `--protect` 比较保护仓库后的任务变化。助手用 `maa_plan` 获取同一份[逐项预览](maa-arknights-assistant/references/tasks.md#运行预览)。预览不扫描账号、不保存设置，也不会启动任务。在「MAA 定时执行」点[未来 24 小时](maa-arknights-assistant/references/manual/06-schedule.md#未来-24-小时)，可核对各时段的队列、消耗和配置冲突。
+开发版 preview.10 可从「AA# → 运行预览」或 `aa# plan --profiles` 检查所有官方配置。加上 `--protect` 比较保护仓库后的任务变化。助手用 `maa_plan` 获取同一份[逐项预览](maa-arknights-assistant/references/tasks.md#运行预览)。预览不扫描账号、不保存设置，也不会启动任务。在「MAA 定时执行」点[未来 24 小时](maa-arknights-assistant/references/manual/06-schedule.md#未来-24-小时)，可核对各时段的队列、消耗和配置冲突。遇到[本地时钟回拨或跳时](maa-arknights-assistant/references/manual/06-schedule.md#调时或唤醒后怎样看下一次)，页面会提示哪次开始或切换配置可能被跳过。
 
 想直接跑一轮又不想改长期设置，可以在「AA# → 运行预览」选择当前账号或全部已登录账号，勾选[保护仓库](maa-arknights-assistant/references/tasks.md#保护仓库)。核对范围、任务和理智消耗后，从预览下方确认运行。**MAA 主页与定时任务仍用原设置。**
 

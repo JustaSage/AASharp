@@ -11,7 +11,7 @@ internal static partial class Cli
     static readonly (string File,string Description)[] Examples = [
         ("cli/AccountsNames.cs","Validate and distinguish masked account names"),
         ("cli/QueueReview.cs","Review conflicts, limits and resource permissions"),
-        ("cli/DailyTimeline.cs","Forecast recurring schedules across midnight"),
+        ("cli/DailyTimeline.cs","Forecast daily schedules across midnight and clock changes"),
         ("cli/RunProgress.cs","Check which batch operations finished"),
         ("cli/RunTimeline.cs","Date ordered receipts across midnight and clock changes"),
         ("cli/ReviewWindow.cs","Expire and consume reviewed requests across clients"),

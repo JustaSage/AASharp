@@ -346,6 +346,22 @@ try {
     $setting = Find-FixtureControl $hostId HideAnnouncements
     if ($setting.GetCurrentPattern($toggle).Current.ToggleState -ne 'On') { throw 'Tab and dialog disagree.' }
     Assert-FixturePreview $hostId
+    # The first native tick is 30 seconds after initialization. The forecast
+    # can report this minute even with all timers off. A tick is not a run.
+    $deadline = [DateTime]::UtcNow.AddSeconds(48)
+    do {
+        $clock = Invoke-FixtureTool maa_schedule
+        if ($clock.last_timer_minute) { break }
+        Start-Sleep -Seconds 2
+    } while ([DateTime]::UtcNow -lt $deadline)
+    $minute = [datetime]::MinValue
+    if (![DateTime]::TryParseExact([string]$clock.last_timer_minute,"yyyy-MM-dd'T'HH:mm",
+        [Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$minute) -or
+        [Math]::Abs(([datetime]::Now-$minute).TotalMinutes) -gt 2 -or
+        $clock.enabled_count -ne 0 -or $clock.next -or $clock.recent.runs.Count -ne 0) {
+        throw 'Native timer clock was unavailable, stale, or counted as a run.'
+    }
+    Write-Output 'Read a live MAA timer tick without enabling a timer or recording a run.'
     (Find-FixtureControl $hostId ShowAnnouncements).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $check = Find-FixtureControl $hostId AASharpHideAnnouncements
     if ($check.GetCurrentPattern($toggle).Current.ToggleState -ne 'On') { throw 'Manual view lost preference.' }

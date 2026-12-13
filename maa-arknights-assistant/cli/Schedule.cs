@@ -50,7 +50,7 @@ internal static partial class Cli
     }
 
     const string ClockFormat="yyyy-MM-dd'T'HH:mm";
-    static Obj DescribeSchedule(Obj snapshot,DateTime local,string registration)
+    static Obj DescribeSchedule(Obj snapshot,DateTime local,string registration,TimeZoneInfo? zone=null)
     {
         var result=snapshot.DeepClone().AsObject();
         result.Remove("task_name");
@@ -62,6 +62,11 @@ internal static partial class Cli
         bool custom=Flag(result,"custom_profile"),force=Flag(result,"forced");
         var now=new DateTime(local.Year,local.Month,local.Day,local.Hour,local.Minute,0);
         string Stamp(DateTime value)=>value.ToString(ClockFormat,CultureInfo.InvariantCulture);
+        zone??=TimeZoneInfo.Local;
+        DateTime? last=null;
+        if (DateTime.TryParseExact(Str(result,"last_timer_minute"),ClockFormat,CultureInfo.InvariantCulture,
+            DateTimeStyles.None,out var seen) && seen!=DateTime.MinValue) last=seen;
+        else result.Remove("last_timer_minute");
         result["local_time"]=Stamp(now);
         result["wake_registration"]=registration;
         result["warnings"]=warnings;
@@ -79,8 +84,16 @@ internal static partial class Cli
             if (other>0) item["other_slot"]=other;
             warnings.Add(item);
         }
+        void ClockNote(Obj row,string action,DailyTimeline.ClockState state)
+        {
+            if (state==DailyTimeline.ClockState.Open) return;
+            string value=state.ToString().ToLowerInvariant();
+            row[action+"_clock"]=value;
+            warnings.Add(new Obj { ["code"]="CLOCK_"+value.ToUpperInvariant(),["slot"]=Int(row,"slot"),["event"]=action });
+        }
         if (rows.Count>0)
         {
+            if (last>now) { result["clock_behind"]=true; Warn("CLOCK_ROLLBACK"); }
             if (!Flag(result,"auto_load")) Warn("AUTO_LOAD_UNVERIFIED");
             if (!Flag(result,"wake_enabled")) Warn("KEEP_MAA_OPEN");
             else if (registration is not ("verified" or "unchecked")) Warn("WAKE_"+registration.ToUpperInvariant());
@@ -106,7 +119,7 @@ internal static partial class Cli
         var times=new Dictionary<DateTime,int>();
         // MAA v6.23.3 checks the slots in order and consumes one action per
         // minute. A switch from an earlier timer persists into later checks.
-        foreach (var item in DailyTimeline.Project(timeline,now,Str(result,"profile"),2))
+        foreach (var item in DailyTimeline.Project(timeline,now,Str(result,"profile"),2,last,zone))
         {
             int slot=item.Slot.Number;
             var row=indexed[slot];
@@ -115,18 +128,30 @@ internal static partial class Cli
             row["time"]=start.ToString("HH:mm",CultureInfo.InvariantCulture);
             row["start_at"]=Stamp(start);
             row["projected_profile"]=item.ActiveAtStart;
+            ClockNote(row,"start",item.StartClock);
             if (start==now) row["current_minute"]=true;
             if (Flag(result,"wake_enabled"))
             {
                 row["wake_at"]=Stamp(start.AddMinutes(-5));
                 row["wake_time_passed"]=start.AddMinutes(-5)<now;
+                // Windows handles wake independently of MAA's last callback.
+                ClockNote(row,"wake",DailyTimeline.CheckClock(start.AddMinutes(-5),now,null,zone));
             }
             if (Flag(row,"temporary")) Warn("TEMPORARY_TIMER",slot);
             if (!Flag(row,"profile_exists")) Warn("PROFILE_MISSING",slot);
             if (custom && item.PrepareAt is { } change)
             {
                 row["switch_at"]=Stamp(change);
-                if (item.MissedPreparation) Warn(force?"SWITCH_MISSED_SKIP":"SWITCH_MISSED_CHECK_PROFILE",slot);
+                ClockNote(row,"switch",item.PrepareClock);
+                if (item.MissedPreparation && DailyTimeline.CanMatch(item.StartClock))
+                    Warn(force?"SWITCH_MISSED_SKIP":"SWITCH_MISSED_CHECK_PROFILE",slot);
+            }
+            if (!DailyTimeline.CanMatch(item.StartClock))
+            {
+                // Retain the configured slot, but do not label it as an upcoming
+                // start, a collision winner, or an observed run.
+                row["projection"]="clock_blocked";
+                continue;
             }
             if (!times.TryAdd(start,slot))
             {

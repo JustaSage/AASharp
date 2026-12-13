@@ -33,13 +33,22 @@ AA# 在本机 `state/timer-history-v1.json` 保存最多 32 条最近观察，�
 
 | MCP 字段 | 含义 |
 | --- | --- |
-| `order` 和 `slots` | `order` 按发生顺序列槽位号。`slots` 保留 MAA 槽位顺序，`next` 为名义上最早的一项。 |
+| `order` 和 `slots` | `order` 按计划时刻列槽位号。`slots` 保留 MAA 槽位顺序。`next` 取时钟仍可能匹配的第一项，仍需核对配置与冲突。 |
 | `queue` | 所设配置的勾选任务、关卡与上限、可能的消耗、脚本或结束动作。缺少快照时保留定时信息并告警。 |
 | `projected_profile` 和 `projected_queue` | 预计活动配置。普通定时可能运行另一份配置时，额外列出那份队列。 |
-| `projection` | `scheduled` 表示未发现时间冲突，`preempted` 表示同分钟有更早槽位，`check_profile` 表示可能用错配置，`skip` 表示强制模式下配置不符。 |
+| `projection` | `scheduled` 表示未发现时间冲突，`preempted` 表示同分钟有更早槽位，`check_profile` 表示可能用错配置，`skip` 表示强制模式下配置不符。`clock_blocked` 表示当前进程的时钟不再匹配该次开始时间。 |
+| `start_clock`、`switch_clock`、`wake_clock` | 分别标注开始、切换配置和唤醒的特殊时刻。`visited` 表示本分钟已到，`behind` 表示时钟回拨后尚未超过上次记录，`missing` 表示本地时间不存在，`ambiguous` 表示本地时间重复。Windows 唤醒只检查后两项。 |
 | `start_preempted_by` 和 `switch_preempted_by` | 分别表示哪个槽位可能占用了启动或切换时刻。 |
 
 推演假设 MAA 在计划时刻可操作，切换成功，当前配置保留到下次切换。临时勾选、预计时长、登录状态、系统休眠或手动修改均可能改变实际结果。只读预览不等于已执行。实际情况以 MAA 的任务记录为准。
+
+## 调时或唤醒后怎样看下一次
+
+例如，02:00 直接跳到 03:00 时，03:00 的开始时间仍然存在，02:58 切换配置的机会却消失了。AA# 会保留这项定时并提示核对实际配置。重复出现的时间只列一项，不推断会跑两次。预览按本地时钟向前列一天，调时当天经过的实际时长可能不同。
+
+[MAA 6.23.3 的计时回调](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.23.3/src/MaaWpfGui/ViewModels/UI/TaskQueueViewModel.cs#L893-L921)在处理任务之前记录本地分钟。`last_timer_minute` 仅限当前进程。当前时间回拨时，`clock_behind=true`，该进程要等到超过上次记录才会继续检查。新进程和读取不到该字段的版本按配置推演。休眠错过的时间不自动补跑。
+
+`next=null` 时先看 `enabled_count`。大于零说明仍有定时启用，请核对 `warnings`。本分钟已到不说明执行成功，也不说明被跳过，实际进度请查看「过去 24 小时」。
 
 ## 定时冲突、跨日和强制执行
 

@@ -174,6 +174,14 @@
 - **复用**　[脚本](packaging/install.ps1)中的权限分类、停止提示和对应测试按 CC0 提供。原生适配沿用各文件许可，合并程序继续按 AGPL 分发。
 - **下一步**　继续核对跨时区与系统调时对原生定时的影响，让下一次计划和上一次执行证据分开呈现。
 
+### 第 22 轮 · 调时后看清下一次定时
+
+- **问题**　MAA 已记录的本地分钟仍会显示在「下一项」。夏令时跳时还可能让切换配置的时刻消失，开始时用错配置。
+- **改进**　[定时预览](maa-arknights-assistant/references/manual/06-schedule.md#调时或唤醒后怎样看下一次)区分当前进程已记录、时钟回拨、缺失和重复的分钟。保留原槽位，只把时钟仍可能匹配的开始列为下一项。受阻的切换不改变后续配置，Windows 唤醒独立检查。
+- **验证**　[独立示例](tests/standalone/Program.cs)通过自定义时区重现跳时和回拨。[终端与结构化结果](tests/windows/cli-flow/ScheduleCases.cs)覆盖跨日回拨、重复分钟、失效字段、切换失败及唤醒时间。[官方宿主测试](tests/windows/check_managed_startup.ps1)在全部定时关闭时读取真实计时回调并检查运行记录仍为空。没有修改系统时区或触发游戏任务。
+- **复用**　[DailyTimeline.cs](maa-arknights-assistant/cli/DailyTimeline.cs)与独立用例按 CC0 提供。旧的四参数调用保留，可选传入时区和调度器上次检查的分钟。MAA 内部字段的读取留在 [AGPL 适配层](maa-arknights-assistant/bridge/windows/Schedule.cs)。
+- **下一步**　把任务中断后的核对结果与下一次原生定时放在一起，帮助用户决定是否继续，防止误把原生定时当成有仓库保护的 AA# 轮换。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。

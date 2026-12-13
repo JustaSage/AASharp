@@ -145,6 +145,7 @@ def check(exe, root):
         assert tools["maa_schedule"]["annotations"]["readOnlyHint"]
         assert tools["maa_schedule"]["inputSchema"]["properties"]["view"]["enum"]==["recent"]
         assert "recent.triggers" in tools["maa_schedule"]["description"]
+        assert "clock_blocked" in tools["maa_schedule"]["description"]
         for name in ("connect", "setup", "verify", "confirm_agreement"):
             assert not tools["maa_" + name]["annotations"]["readOnlyHint"]
         assert tools["maa_self_update"]["annotations"]["readOnlyHint"]
