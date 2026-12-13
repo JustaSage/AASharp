@@ -76,7 +76,9 @@ python -B tests/windows/check_hosted_flow.py (Get-Command dotnet).Source
 
 运行 `./tests/windows/check_installer_receipt.ps1 -PreviousFixture <旧测试程序> -FixtureExe <新测试程序>` 可核对完整安装脚本。在临时目录内，测试副本使用离线包、独立用户目录及测试构建的哈希，正式脚本仍拒绝测试构建。默认用损坏的离线依赖检查升级成功但依赖失败时的回执。给 `check_managed_startup.ps1` 增加 `-PreviousFixture <旧测试程序>` 则用同一流程升级并启动官方 MAA。需要两个不同版本的单文件测试构建，测试程序不能发布给用户。
 
-`check_bootstrap_eof.py` 让短时 PowerShell 客户端先退出，分别检查输出流关闭和延迟命令的完成情况。测试只使用本地模拟程序。在 PowerShell 7 上分别验证默认路径和旧运行时的兼容路径，Windows PowerShell 5.1 仍需单独验收。
+`check_bootstrap_eof.py` 计时到短时 PowerShell 客户端退出、父进程读到输出结束。先用不启动程序的测试对象模拟 `Start()` 阻塞和权限拒绝，再让本地模拟程序延迟完成，检查普通调用、后台准备都只执行一次。PowerShell 7 分别运行默认和旧运行时兼容分支，Windows PowerShell 5.1 仍需单独验收。
+
+要独立复用 [安装脚本](packaging/install.ps1) 中的 `Invoke-AASharpProcess`，只提取该函数。提供已经核实的 Windows 程序路径、参数数组和以毫秒计的等待时限。返回 `$null` 时命令是否已执行可能未知，请先核对状态。`-Queue` 的参数和快速回执约定属于 AA#。函数不下载文件，不修改执行策略。旧运行时会在需要处理重定向管道时使用自带的 `Add-Type`。
 
 `check_host_page.ps1` 可独立检查 WPF 控件在不同宽度下的布局。给它加上 `-FixtureBridge <测试版 MaaGuiBridge.dll>` 会校验勾选、取消、变更范围和离开页面时撤销确认。`check_plan.py` 用模拟账号检查受保护的页面请求与 MCP 预览分离、过期提交拒绝、双号各执行一次。真实 MAA 只测试按钮状态，绝不点击运行。用 `-p:AASharpFixture=true` 和单独的 `--artifacts-path` 构建该测试版，详见 [Windows 测试流程](tests/check.yml.example)。它不需要网络，也不启动 MAA。
 

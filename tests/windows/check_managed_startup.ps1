@@ -394,8 +394,14 @@ function Assert-NestedPowerShell {
     try {
         $stdout = $child.StandardOutput.ReadToEndAsync()
         $stderr = $child.StandardError.ReadToEndAsync()
-        if (!$child.WaitForExit(60000) -or !$stdout.Wait(5000) -or !$stderr.Wait(5000)) {
-            throw 'MAA retained an outer harness pipe.'
+        if (!$child.WaitForExit(60000)) {
+            # The caller itself is still alive. Keep the fixture available
+            # for orderly cleanup if its one outstanding launch finishes late.
+            $finished = $child.WaitForExit(150000)
+            throw "Windows PowerShell exceeded 60 s before exit. Late exit observed: $finished. EOF not tested."
+        }
+        if (!$stdout.Wait(5000) -or !$stderr.Wait(5000)) {
+            throw 'Windows PowerShell exited but the outer harness did not receive EOF.'
         }
         $receipt = $stdout.Result | ConvertFrom-Json
         if ($child.ExitCode -or $stderr.Result -or $receipt.code -ne 'INSTALLED' -or !$receipt.tab_ready -or
@@ -407,6 +413,9 @@ try {
     $exe = $FixtureExe
     if ((Invoke-FixtureCli --bundle-info).fixture -ne $true) { throw 'Requires an AASharpFixture executable.' }
     if ($PreviousFixture) {
+        # Keep an independent, same-build test client available for cleanup
+        # even if the post-install status assertion fails before returning.
+        Start-FixtureClient
         $setup = & "$PSScriptRoot/check_installer_receipt.ps1" -FixtureExe $FixtureExe `
             -PreviousFixture $PreviousFixture -TestDir $TestDir -MaaZip $MaaZip
     } else {
@@ -414,6 +423,9 @@ try {
     }
     $exe = (Get-Content -LiteralPath (Join-Path $root 'current.json') -Raw | ConvertFrom-Json).path
     if (![IO.Path]::GetFullPath($exe).StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Not an isolated install.' }
+    # Only the registered executable reports guide health. Use the actual
+    # installation for all assertions after the installer has returned.
+    if ($PreviousFixture) { Close-FixtureClient }
     Start-FixtureClient
     if (!$PreviousFixture) { $setup = Invoke-FixtureCli bootstrap --install-only --maa-zip $MaaZip --json }
     if (!$setup.tab_ready -or !$setup.auto_load -or $setup.ready -or $setup.code -ne 'INSTALLED') { throw 'Unexpected setup receipt.' }
@@ -497,7 +509,10 @@ try {
     'Direct launch, scheduled-wake arguments, persistent announcement suppression and manual view passed.'
 } finally {
     try {
-        if ($script:client -and $exe -ne $FixtureExe -and (Test-Path -LiteralPath $maa)) { Stop-FixtureHost }
+        if ($script:client -and (Test-Path -LiteralPath $maa) -and
+            (Get-Process -Name MAA -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $maa })) {
+            Stop-FixtureHost
+        }
     } finally {
         try { Close-FixtureClient } finally {
             $env:MAA_BRIDGE_DIR = $oldDir

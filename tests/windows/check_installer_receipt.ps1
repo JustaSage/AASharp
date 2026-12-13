@@ -23,6 +23,13 @@ function Invoke-InstallerFixture {
     if ($LASTEXITCODE -or $lines.Count -ne 1) { throw 'Expected a single JSON receipt.' }
     return $lines[0] | ConvertFrom-Json
 }
+function Format-FixtureOutcome($Receipt) {
+    # Only stable machine fields. Never copy native error text, paths or guide data into CI.
+    $code = if ([string]$Receipt.code -cmatch '\A[A-Z][A-Z0-9_]{0,55}\z') { $Receipt.code } else { 'UNKNOWN' }
+    $stage = if ([string]$Receipt.stage -cmatch '\A[a-z_]{1,32}\z') { $Receipt.stage } else { 'unknown' }
+    $next = if ([string]$Receipt.next_action -cmatch '\A[a-z_]{1,32}\z') { $Receipt.next_action } else { 'unknown' }
+    "code=$code stage=$stage next=$next"
+}
 try {
     $env:MAA_BRIDGE_DIR = $root
     $env:AA_TEST_RELEASE = $fixture
@@ -72,7 +79,7 @@ try {
     if ($reply.skill_sync.updated -ne 1 -or $reply.skill_sync.preserved -ne 1 -or
         $reply.guide_health.matched -ne 1 -or $reply.guide_health.preserved -ne 1 -or
         $reply.guide_health.state -ne 'review' -or !$reply.installed -or $reply.ready) {
-        throw ('Missing installer or guide result. ' + ($reply | ConvertTo-Json -Depth 5))
+        throw ('Missing installer or guide result. ' + (Format-FixtureOutcome $reply))
     }
     if (($reply | ConvertTo-Json -Depth 10) -match 'fixture-home|host_link|keep local edits|guide_restore') {
         throw 'Installer receipt included local files.'
@@ -88,9 +95,13 @@ try {
 
     $after = (Get-FileHash -LiteralPath $record).Hash
     $status = Invoke-InstallerFixture -Status
-    if ($status.skill_sync -or $status.guide_health.matched -ne 1 -or
-        $status.guide_health.outdated -ne [int]$invalid -or $status.code -ne $reply.code -or
-        $after -ne (Get-FileHash -LiteralPath $record).Hash) { throw 'Status must recheck the guides without reinstalling.' }
+    if ($after -ne (Get-FileHash -LiteralPath $record).Hash) { throw 'Status changed the installation record.' }
+    if ($status.code -ne $reply.code) {
+        throw ('Independent status disagrees. Install ' + (Format-FixtureOutcome $reply) + '. Status ' + (Format-FixtureOutcome $status))
+    }
+    if ($status.skill_sync -or $status.guide_health.matched -ne 1 -or $status.guide_health.outdated -ne [int]$invalid) {
+        throw ('Status must recheck the guides without reinstalling. ' + (Format-FixtureOutcome $status))
+    }
     Write-Host 'One-line upgrade, local edits, package result and independent status passed.'
     return $reply
 } finally {

@@ -39,51 +39,42 @@ function Invoke-AASharpProcess {
         [int] $TimeoutMs,
         [switch] $Queue
     )
-    $runner = [PowerShell]::Create()
-    $async = $null
-    try {
-        $invoke = {
-            param($Program, [string[]] $Arguments, $Queue, $Until)
-            $ErrorActionPreference = 'Stop'
-            if ([DateTime]::UtcNow -gt $Until) { return }
-            if ($Queue) {
-                $proc = Start-Process -FilePath $Program -ArgumentList 'bootstrap','--queue' -WindowStyle Hidden -PassThru
-                try {
-                    [PSCustomObject]@{ Running = (-not $proc.WaitForExit(1200)) }
-                } finally { $proc.Dispose() }
-            } else {
-                # A native PowerShell pipeline can terminate its child when
-                # the short-lived caller exits after a timeout. Own only the
-                # process handle and pipes. Keep the caller's user and policy.
-                $start = [Diagnostics.ProcessStartInfo]::new($Program)
-                $start.UseShellExecute = $false
-                $start.CreateNoWindow = $true
-                $start.RedirectStandardInput = $true
-                $start.RedirectStandardOutput = $true
-                $start.RedirectStandardError = $true
-                $start.StandardOutputEncoding = [Text.Encoding]::UTF8
-                # Inherit only the three dedicated streams. Inheriting a
-                # second copy of the outer host's pipe delays EOF after timeout.
-                $modern = $null -ne $start.PSObject.Properties['InheritedHandles']
-                if ($modern) {
-                    $start.InheritedHandles = [Runtime.InteropServices.SafeHandle[]]::new(0)
-                } elseif ([Console]::IsOutputRedirected -or [Console]::IsErrorRedirected) {
-                    # Older runtimes have no explicit handle list. Only during
-                    # Start(), keep the caller's own stdout/stderr pipes local.
-                    if (-not ('AASharp.Setup.PipeScopeV1' -as [type])) {
-                        Add-Type -TypeDefinition @'
+    if ($TimeoutMs -le 0) { return $null }
+    $elapsed = [Diagnostics.Stopwatch]::StartNew()
+    $start = [Diagnostics.ProcessStartInfo]::new($Program)
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+    if ($Queue) { $Arguments = @('bootstrap','--queue','--json') }
+    # Even a queued process that emits no output must have its own handles.
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.StandardOutputEncoding = [Text.Encoding]::UTF8
+    # Do not let the child keep the outer assistant's pipes open.
+    $modern = $null -ne $start.PSObject.Properties['InheritedHandles']
+    $scopePipes = !$modern -and ([Console]::IsOutputRedirected -or [Console]::IsErrorRedirected)
+    if ($modern) {
+        $start.InheritedHandles = [Runtime.InteropServices.SafeHandle[]]::new(0)
+    } elseif ($scopePipes) {
+        # Older runtimes have no explicit handle list. Only during
+        # Start(), keep the caller's own stdout/stderr pipes local.
+        if (-not ('AASharp.Setup.PipeScopeV2' -as [type])) {
+            Add-Type -TypeDefinition @'
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 namespace AASharp.Setup {
-    public static class PipeScopeV1 {
+    public sealed class PipeScopeV2 {
+        readonly Process process;
+        public PipeScopeV2(Process process) { this.process = process; }
         [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int id);
         [DllImport("kernel32.dll")] static extern uint GetFileType(IntPtr h);
         [DllImport("kernel32.dll", SetLastError=true)] static extern bool GetHandleInformation(IntPtr h, out uint flags);
         [DllImport("kernel32.dll", SetLastError=true)] static extern bool SetHandleInformation(IntPtr h, uint mask, uint flags);
         static readonly object Gate = new object();
-        public static Process Start(ProcessStartInfo info) {
+        public bool Start() {
             lock (Gate) {
                 var changed = new IntPtr[2];
                 int count = 0;
@@ -97,7 +88,7 @@ namespace AASharp.Setup {
                         if (!SetHandleInformation(handle, 1, 0)) throw new Win32Exception();
                         changed[count++] = handle;
                     }
-                    return Process.Start(info);
+                    return process.Start();
                 } finally {
                     for (int i=0; i<count; i++) SetHandleInformation(changed[i], 1, 1);
                 }
@@ -106,48 +97,58 @@ namespace AASharp.Setup {
     }
 }
 '@
-                    }
-                }
-                if ($null -ne $start.PSObject.Properties['ArgumentList']) {
-                    foreach ($value in $Arguments) { $start.ArgumentList.Add($value) }
-                } else {
-                    # Windows PowerShell 5.1 uses .NET Framework. Quote each
-                    # argv entry, doubling slashes before quotes and at the end.
-                    $quoted = foreach ($value in $Arguments) {
-                        $escaped = ($value -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1'
-                        '"' + $escaped + '"'
-                    }
-                    $start.Arguments = $quoted -join ' '
-                }
-                if ([DateTime]::UtcNow -ge $Until) { return }
-                $proc = if (!$modern -and ([Console]::IsOutputRedirected -or [Console]::IsErrorRedirected)) {
-                    [AASharp.Setup.PipeScopeV1]::Start($start)
-                } else { [Diagnostics.Process]::Start($start) }
-                try {
-                    $proc.StandardInput.Close()
-                    $output = $proc.StandardOutput.ReadToEndAsync()
-                    $errors = $proc.StandardError.ReadToEndAsync()
-                    $wait = [int][Math]::Max(0.0, ($Until - [DateTime]::UtcNow).TotalMilliseconds)
-                    if (!$proc.WaitForExit($wait)) { return }
-                    $remaining = [int][Math]::Max(0.0, ($Until - [DateTime]::UtcNow).TotalMilliseconds)
-                    if (![Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($output,$errors),$remaining)) { return }
-                    [PSCustomObject]@{ Output = $output.Result.TrimEnd([char[]](13,10)); ExitCode = $proc.ExitCode }
-                } finally { $proc.Dispose() }
-            }
         }
-        $null = $runner.AddScript($invoke.ToString()).AddArgument($Program).AddArgument($Arguments).AddArgument($Queue.IsPresent).AddArgument([DateTime]::UtcNow.AddMilliseconds($TimeoutMs))
-        $async = $runner.BeginInvoke()
-        if (-not $async.AsyncWaitHandle.WaitOne($TimeoutMs)) { return $null }
-        $results = $runner.EndInvoke($async)
-        # Keep the program's structured response, including VERSION_CONFLICT.
-        if ($runner.Streams.Error.Count -gt 0) { throw $runner.Streams.Error[0] }
-        if ($results.Count -eq 1) { return $results[0] }
-        if ($results.Count -gt 1) { throw 'Unexpected number of command receipts.' }
-        return $null
+    }
+    if ($null -ne $start.PSObject.Properties['ArgumentList']) {
+        foreach ($value in $Arguments) { $start.ArgumentList.Add($value) }
+    } else {
+        # Windows PowerShell 5.1 uses .NET Framework. Quote each
+        # argv entry, doubling slashes before quotes and at the end.
+        $quoted = foreach ($value in $Arguments) {
+            $escaped = ($value -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1'
+            '"' + $escaped + '"'
+        }
+        $start.Arguments = $quoted -join ' '
+    }
+
+    # A PowerShell runspace is joined on host exit even if BeginInvoke
+    # timed out. Bind only the CLR Start method to a worker. No PowerShell
+    # runs there and there is no second attempt or change of user/policy.
+    $proc = [Diagnostics.Process]::new()
+    $proc.StartInfo = $start
+    $launch = $null
+    $pending = [Threading.CancellationTokenSource]::new()
+    try {
+        $owner = if ($scopePipes) { [AASharp.Setup.PipeScopeV2]::new($proc) } else { $proc }
+        $begin = [Delegate]::CreateDelegate([Func[bool]], $owner, 'Start')
+        $wait = $TimeoutMs - $elapsed.ElapsedMilliseconds
+        if ($wait -le 0) { return $null }
+        $launch = [Threading.Tasks.Task[bool]]::Factory.StartNew($begin, $pending.Token,
+            [Threading.Tasks.TaskCreationOptions]::DenyChildAttach, [Threading.Tasks.TaskScheduler]::Default)
+        if (-not $launch.Wait([int]$wait)) {
+            # Cancel only a launch still waiting for its worker. A running
+            # Start cannot be cancelled, so its outcome remains unknown.
+            $pending.Cancel()
+            return $null
+        }
+        if (-not $launch.Result) { return $null }
+        $proc.StandardInput.Close()
+        $output = $proc.StandardOutput.ReadToEndAsync()
+        $errors = $proc.StandardError.ReadToEndAsync()
+        $wait = [int][Math]::Max(0.0, $TimeoutMs - $elapsed.ElapsedMilliseconds)
+        if ($Queue) { $wait = [Math]::Min(1200, $wait) }
+        if (!$proc.WaitForExit($wait)) {
+            if ($Queue) { return [PSCustomObject]@{ Running = $true } }
+            return $null
+        }
+        $remaining = [int][Math]::Max(0.0, $TimeoutMs - $elapsed.ElapsedMilliseconds)
+        if (![Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($output,$errors),$remaining)) { return $null }
+        return [PSCustomObject]@{ Running = $false; Output = $output.Result.TrimEnd([char[]](13,10)); ExitCode = $proc.ExitCode }
     } finally {
-        # Never stop or replay an unacknowledged installation. Disposing a
-        # still-running pipeline would block this caller again.
-        if (-not $async -or $async.IsCompleted) { $runner.Dispose() }
+        $pending.Dispose()
+        # Never dispose a Process concurrently with Start or terminate a
+        # late installation. A pending task retains the object until it ends.
+        if ($null -eq $launch -or $launch.IsCompleted) { $proc.Dispose() }
     }
 }
 
@@ -397,8 +398,14 @@ try {
             Write-AASharpResult ([ordered]@{ok=$true;installed=$true;ready=$false;state='preparing';code='PREPARING';version=$version;next_action='check_status';message='AA# is preparing MAA. Check progress with -Status.'})
             return
         }
-        $Status = $true
-        $stage = 'status'
+        # A fast --queue reply may contain a denial or a prompt, while a
+        # subsequent status call could be reporting an earlier operation.
+        $pendingStep = 'setup'
+        $receipt = $proc.Output | ConvertFrom-Json
+        if ($receipt.ok -isnot [bool] -or ($proc.ExitCode -ne 0 -and $receipt.ok)) { throw $hint }
+        $pendingStep = $null
+        Write-AASharpResult $receipt
+        return
     }
     # The installed CLI launches the GUI independently. Keep the exact result
     # of this request, including any prompt that requires the user's attention.

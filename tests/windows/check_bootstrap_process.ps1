@@ -75,6 +75,10 @@ function Invoke-AASharpProcess {
     $observed.Add($stage)
     if ($stage -eq $blocked) { throw [ComponentModel.Win32Exception]::new(5,'private command') }
     if ($stage -eq 'setup' -and $blocked -eq 'invalid') { return [pscustomobject]@{Output='invalid';ExitCode=1} }
+    if ($stage -eq 'setup' -and $blocked -eq 'queued') { return [pscustomobject]@{Running=$true} }
+    if ($stage -eq 'setup' -and $blocked -eq 'answered') {
+        return [pscustomobject]@{Running=$false;Output='{"ok":true,"code":"PREPARING","installed":true,"next_action":"check_status"}';ExitCode=0}
+    }
     $outcome = switch ($stage) {
         verify { @{fixture=$false;ok=$true;version=$version;architecture=$arch;runtime='dotnet-single-file';bridge_sha256=('a'*64)} }
         install { @{ok=$false;code='VERSION_CONFLICT';version_relation='newer'} }
@@ -121,7 +125,22 @@ foreach ($blocked in 'legacy','invalid') {
         throw 'The native result was replayed, leaked data, or lost installation evidence.'
     }
 }
-Write-Output 'Access denials preserved installation and guide evidence without replay or private data.'
+foreach ($blocked in 'legacy','invalid','queued','answered','setup') {
+    $observed.Clear()
+    $raw = & $isolated -Start -Json
+    $receipt = $raw | ConvertFrom-Json
+    $expected = switch ($blocked) {
+        'invalid' { 'RECEIPT_UNKNOWN' }
+        'queued' { 'PREPARING' }
+        'answered' { 'PREPARING' }
+        default { 'PERMISSION_DENIED' }
+    }
+    if (($observed -join ',') -ne 'verify,install,upgrade,setup' -or $receipt.code -ne $expected -or
+        $raw -match 'private' -or !$receipt.installed -or $receipt.retryable -or $receipt.skill_sync.updated -ne 1) {
+        throw 'A queue acknowledgement was lost or replaced by an unsolicited status request.'
+    }
+}
+Write-Output 'Queue and access results preserved installation and guide evidence without replay or private data.'
 $hostFile = (Get-Process -Id $PID).Path
 $probe = Join-Path ([IO.Path]::GetTempPath()) ("AA# timeout test " + [guid]::NewGuid().ToString('N') + '.ps1')
 $log = "$probe.log"

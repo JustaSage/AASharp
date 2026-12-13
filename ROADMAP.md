@@ -238,6 +238,14 @@
 - **复用**　终端和桌面共用 [McpCheck.cs](maa-arknights-assistant/cli/McpCheck.cs)。[JsonLineRpc.cs](maa-arknights-assistant/cli/JsonLineRpc.cs) 和 [ReviewWindow.cs](maa-arknights-assistant/cli/ReviewWindow.cs) 作为 CC0 独立模块，分别提供通信核对和基于单调时钟的过期逻辑。WPF 适配沿用原许可。
 - **下一步**　继续检查安装和版本切换时不同宿主会看到哪些回执，避免把一次成功的连接误认为游戏已经就绪。
 
+### 第 30 轮 · 安装脚本按时交还控制
+
+- **问题**　启动程序本身可能停住。用延迟测试复现时，脚本约 2.4 秒生成超时回执，但调用它的短时 PowerShell 约 8.6 秒才退出。静默的后台任务也可能一直占着外层输出管道。
+- **改进**　只把进程启动交给 .NET 任务，使用单调计时核对剩余等待时间。普通调用和后台准备都使用独立输入输出。提前收到的准备结果直接返回，超时不重放写操作，权限拒绝保持停止。未改发布版本或包校验值。
+- **验证**　[短时客户端测试](tests/windows/check_bootstrap_eof.py)分别模拟两次 9.5 秒的启动阻塞，在总计约 4 秒后读到两份回执。两种兼容路径还验证延迟任务仅完成一次。[进程测试](tests/windows/check_bootstrap_process.ps1)核对快速拒绝、损坏回执、后台准备及升级信息。[安装验收](tests/windows/check_installer_receipt.ps1)分开报告安装和后续查询的结果。
+- **复用**　[Invoke-AASharpProcess](packaging/install.ps1) 和上述进程测试按 CC0 提供。通用调用仅依赖 Windows PowerShell 或 PowerShell，后台准备参数属于 AA#。见[开发说明](BUILDING.md)。
+- **下一步**　继续用真实宿主核对短时调用、原生连接器和用户自行修改的说明，优先消除会导致重复请求的反馈。
+
 ## preview.9 · 游戏资源自动更新
 
 - 用 AA# 的启动钩子在主窗口加载前接入 MAA。保持原更新源和自动下载开关。复用 MAA 的启动检查、定时检查和资源更新入口。检测到新资源后，在没有 CDK 的情况下也能完成更新。
