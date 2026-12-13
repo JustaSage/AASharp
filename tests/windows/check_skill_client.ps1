@@ -64,6 +64,11 @@ function Invoke-GuideCase([string] $Invocation) {
 }
 $status = Invoke-GuideCase "'maa_desktop_status' '{}'"
 if ($status.ok -or $status.code -ne 'DESKTOP_REQUIRED') { throw 'Offline status was lost.' }
+$recent = Invoke-GuideCase "'maa_status' '{`"view`":`"recent`"}'"
+if (!$recent.ok -or $recent.view -ne 'recent' -or $recent.confirmed -ne 0 -or
+    $recent.aa_confirmed -ne 0 -or $recent.timer_confirmed -ne 0) {
+    throw 'Offline history did not return an empty view from this isolated installation.'
+}
 $query = -join ([char[]](0x5e94,0x7528,0x4fdd,0x6d3b))
 $docs = Invoke-GuideCase ("'maa_docs' '{`"query`":`"" + $query + "`"}'")
 $section = -join ([char[]](0x89e6,0x63a7,0x589e,0x5f3a))
@@ -80,24 +85,50 @@ function Assert-InvalidGuideRecord {
     $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($testFile))
     [IO.File]::WriteAllText($testFile,'invalid fixture')
     $template = $snippet[0].Replace($location,'$badRoot')
-    foreach ($case in @(
-        @{ path=$testFile; sha256=@($record.sha256); message='Invalid AA# installation' }
-        @{ path=$testFile; sha256=$record.sha256+"`n"; message='Invalid AA# installation' }
-        @{ path=$testFile+'.other'; sha256=$record.sha256; message='Invalid AA# path' }
-        @{ path=$testFile; sha256=$record.sha256; message='Invalid AA# installation' }
+    $pointer = Join-Path $badApp 'current.json'
+    $expected = @{ path=$testFile; sha256=$record.sha256 }
+    $object = $expected | ConvertTo-Json -Compress
+    # Never invoke a program if the validators regress.
+    $template=$template.Replace('[Diagnostics.Process]::new()','$(throw "unexpected launch")')
+    function Test-InvalidEntry([string] $Code='MCP_ENTRY_INVALID') {
+        $answer=Invoke-GuideCase "'maa_desktop_status' '{}'"
+        $next=if ($Code -eq 'PERMISSION_DENIED') { 'review_host_policy' } else { 'inspect' }
+        $raw=$answer | ConvertTo-Json -Compress
+        if ($answer.code -cne $Code -or $answer.ok -ne $false -or $answer.next_action -cne $next -or
+            $answer.stage -cne 'verify_installation' -or $answer.retryable -ne $false -or
+            $answer.submitted -ne $false -or $raw -match 'private probe|AA# path|current\.json|guide-negative' -or
+            $raw.Contains($record.sha256)) { throw 'An installation error leaked details or crossed the dispatch boundary.' }
+    }
+    Test-InvalidEntry
+    foreach ($data in @(
+        '{'
+        '[]'
+        "[$object]"
+        (' '*131073 + $object)
+        (@{path=$testFile;sha256=@($record.sha256)} | ConvertTo-Json)
+        (@{path=$testFile;sha256=$record.sha256+"`n"} | ConvertTo-Json)
+        (@{path=$testFile+'.other';sha256=$record.sha256} | ConvertTo-Json)
+        $object
     )) {
-        [IO.File]::WriteAllText((Join-Path $badApp 'current.json'),($case | ConvertTo-Json))
-        try {
-            $null = Invoke-GuideCase "'maa_desktop_status' '{}'"
-            throw 'Invalid installation accepted.'
-        } catch {
-            if ($_.Exception.Message -cne $case.message) { throw }
-        }
+        [IO.File]::WriteAllText($pointer,$data)
+        Test-InvalidEntry
+    }
+    [IO.File]::WriteAllText($pointer,(@{path=(Join-Path $badApp ('versions\'+('a'*64)+'\aa#.exe'));sha256=('a'*64)} | ConvertTo-Json))
+    Test-InvalidEntry
+    [IO.File]::WriteAllText($pointer,$object)
+    $locked=[IO.File]::Open($pointer,'Open','Read','None')
+    try { Test-InvalidEntry } finally { $locked.Dispose() }
+    # Simulate a denial at each read without touching any real ACLs.
+    $original=$template
+    foreach ($token in @('[IO.File]::Open("$root\current.json", ''Open'', ''Read'', ''Read,Delete'')','[IO.File]::OpenRead($exe)')) {
+        $template=$original.Replace($token,'$(throw [UnauthorizedAccessException]::new("private probe details"))')
+        if ($template -ceq $original) { throw 'Review the guide read probe.' }
+        Test-InvalidEntry 'PERMISSION_DENIED'
     }
 }
 Assert-InvalidGuideRecord
 function Assert-GuideDelivery {
-    # Only replace the process object and the wait budget. This test never
+    # Replace the process and time budget, then simulate a denied read. This never
     # launches a program, even if the timeout or the input guard regresses.
     Add-Type -TypeDefinition @'
 using System;
@@ -113,7 +144,8 @@ public sealed class GuideClientProbe : IDisposable {
     public ProcessStartInfo StartInfo { get; } = new ProcessStartInfo();
     public StreamWriter StandardInput { get; } = new StreamWriter(Sent = new MemoryStream());
     public StreamReader StandardOutput { get; } = new StreamReader(new MemoryStream(
-        System.Text.Encoding.UTF8.GetBytes(Mode=="broken" ? "{bad json}" : "")));
+        System.Text.Encoding.UTF8.GetBytes(Mode=="broken" ? "{bad json}" : Mode=="empty" ? "{}" :
+            Mode=="wrongType" ? "{\"ok\":\"yes\"}" : "")));
     public StreamReader StandardError { get; } = new StreamReader(new MemoryStream());
     public bool Start() {
         Interlocked.Increment(ref Attempts);
@@ -129,7 +161,14 @@ public sealed class GuideClientProbe : IDisposable {
         if ([regex]::Matches($template,[regex]::Escape($key)).Count -ne 1) { throw 'Review the guide probe.' }
         $template=$template.Replace($key,$replacements[$key])
     }
-    foreach ($mode in 'blocked','denied','unavailable','lost','broken') {
+    $original=$template
+    foreach ($mode in 'blocked','denied','unavailable','lost','broken','empty','wrongType','deniedAfter') {
+        $template=$original
+        if ($mode -eq 'deniedAfter') {
+            $template=$template.Replace('$output.GetAwaiter().GetResult().Trim()',
+                '$(throw [UnauthorizedAccessException]::new("private probe details"))')
+            if ($template -ceq $original) { throw 'Review the output probe.' }
+        }
         [GuideClientProbe]::Attempts=0
         [GuideClientProbe]::Mode=$mode
         [GuideClientProbe]::Closed.Reset()
@@ -142,27 +181,35 @@ public sealed class GuideClientProbe : IDisposable {
             throw "A delayed launch blocked the caller, leaked the client or repeated the request. $mode"
         }
         $wire=[Text.Encoding]::UTF8.GetString([GuideClientProbe]::Sent.ToArray())
-        if ($mode -notin 'lost','broken' -and $wire.Length) { throw 'Payload delivered despite failed launch.' }
+        if ($mode -notin 'lost','broken','empty','wrongType','deniedAfter' -and $wire.Length) { throw 'Payload delivered despite failed launch.' }
         switch ($mode) {
             'blocked' { if ($result.code -ne 'COMMAND_TIMEOUT' -or $result.submitted -ne $false) { throw 'Timeout lost.' } }
-            'denied' { if ($result.code -ne 'PERMISSION_DENIED' -or $result.next_action -ne 'review_host_policy' -or
+            'denied' { if ($result.submitted -ne $false -or $result.stage -ne 'launch' -or
+                $result.code -ne 'PERMISSION_DENIED' -or $result.next_action -ne 'review_host_policy' -or
                 ($result | ConvertTo-Json) -match 'private probe') { throw 'Denial lost or improperly disclosed.' } }
             'unavailable' { if ($result.code -ne 'CLIENT_UNAVAILABLE' -or $result.submitted -ne $false) { throw 'Invalid start.' } }
-            { $_ -in 'lost','broken' } { if ($result.code -ne 'RECEIPT_UNKNOWN' -or $result.next_action -ne 'check_status' -or
+            'deniedAfter' { if ($result.code -ne 'PERMISSION_DENIED' -or $result.stage -ne 'tool' -or
+                'submitted' -notin $result.PSObject.Properties.Name -or $null -ne $result.submitted -or
+                $wire -cne '{"query":"a''b"}' -or $result.next_action -ne 'review_host_policy' -or
+                ($result | ConvertTo-Json) -match 'private probe') { throw 'A delivery in doubt was reported as unsent.' } }
+            { $_ -in 'lost','broken','empty','wrongType' } { if ($result.code -ne 'RECEIPT_UNKNOWN' -or
+                $result.stage -ne 'tool' -or 'submitted' -notin $result.PSObject.Properties.Name -or
+                $null -ne $result.submitted -or $result.next_action -ne 'check_status' -or
                 $wire -cne '{"query":"a''b"}') { throw 'Unknown receipt or payload changed.' } }
         }
     }
-    try {
-        $null=Invoke-GuideCase "'maa_docs extra' '{}'"
+    $invalid=Invoke-GuideCase "'maa_docs extra' '{}'"
+    if ($invalid.code -cne 'INVALID_ARGUMENT' -or $invalid.submitted -ne $false -or $invalid.stage -ne 'input') {
         throw 'Unexpected extra argument accepted.'
-    } catch { if ($_.Exception.Message -ne 'Invalid AA# tool name') { throw } }
+    }
     if ([GuideClientProbe]::Attempts -ne 1) { throw 'A malformed tool name reached the client.' }
 }
 Assert-GuideDelivery
 if ([IO.File]::ReadAllText($manifest) -cne $before -or
     (Test-Path -LiteralPath (Join-Path $base 'workflow.json')) -or
+    (Test-Path -LiteralPath (Join-Path $base 'timer-history-v1.json')) -or
     (Test-Path -LiteralPath (Join-Path $base 'Programs\AASharp\MAA'))) {
     throw 'A read-only guide check changed the installation or started a task.'
 }
-Write-Output 'Installed guide verified offline status, UTF-8 results, invalid input and four damaged installs.'
-Write-Output 'Late or denied launches received no bytes. A missing receipt did not cause a replay.'
+Write-Output 'Installed guide verified offline status, UTF-8 results, invalid input, unreadable and malformed installation records.'
+Write-Output 'Late or denied launches received no bytes. Uncertain delivery and denied reads did not cause a replay.'

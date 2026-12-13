@@ -6,7 +6,14 @@ Windows 版只连接 `%LOCALAPPDATA%\Programs\AASharp\MAA\MAA.exe`，使用独�
 
 安装器会为已检测到的豆包添加技能。宿主缺少原生连接器且已获准运行本机 PowerShell 时，按[技能里的完整调用模板](../SKILL.md#连接)操作。模板默认查询 `maa_desktop_status`，预览全部账号时只将末行替换为 `} 'maa_plan' '{"scope":"all"}'`。`aa# call` 使用同一套 MCP 工具，输出 JSON，不向宿主注册服务。遇到权限拒绝时停止。
 
-开发版模板为本机进程的启动预留 30 秒，启动完成后才向标准输入写入 JSON。这段时间不包括工具执行或游戏任务。`stage=launch` 且 `submitted=false` 说明本次没有发送参数，先检查程序是否能正常启动。`RECEIPT_UNKNOWN` 表示可能已经送达，请先核对状态。遇到 `PERMISSION_DENIED` 时停止，请用户检查权限。不要改用其他通道重发。
+开发版模板为本机进程的启动预留 30 秒，启动完成后才向标准输入写入 JSON。这段时间不包括工具执行或游戏任务。失败时按阶段给玩家说明情况。
+
+| 回执 | 含义与处理 |
+| --- | --- |
+| `stage=verify_installation`，`MCP_ENTRY_INVALID` | 安装记录或程序未能核实，参数未发出。请先检查安装状态。仅凭这个错误无法判断程序是否已经卸载。 |
+| `stage=launch`，`submitted=false` | 客户端没有及时启动或未能启动，本次未发送参数。先检查本机启动情况。 |
+| `stage=tool`，`RECEIPT_UNKNOWN` | 写入已经开始，未收到可信回执。请先核对状态，不要重复提交。 |
+| 任何阶段的 `PERMISSION_DENIED` | 停止操作，请玩家检查本机与助手权限。`submitted=false` 表示尚未发送，`submitted=null` 表示送达情况未知。权限恢复后先只读核对，勿改用其他通道重发。 |
 
 `maa_plan` 不会扫描账号。双号日常在 `maa_start` 后扫描并逐号唤醒，可用 `expected_accounts` 限定名单。`preserve_inventory=true` 会跳过可能消耗库存交付订单的基建任务。提交后用 `maa_status {}` 核对 `workflow.id` 和每个序号的 `receipts`，不要向 `maa_status` 传入 ID。
 

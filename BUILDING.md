@@ -70,7 +70,7 @@ python -B tests/windows/check_hosted_flow.py (Get-Command dotnet).Source
 
 在隔离目录测试 GUI 时先用 `-p:AASharpFixture=true` 发布测试程序和桥接。测试程序只用于验证，用 `--bundle-info` 检查 `fixture`，切勿分发。对真实发布包运行 `tests/windows/check_cli_bundle.py`。可选的[持续集成示例](tests/check.yml.example)仅使用 Windows 运行器。真实 MAA 完整包测试可运行 `dotnet run --project tests/windows/install-native -c Release -- --official-maa <完整包绝对路径>`。
 
-`check_skill_client.ps1` 默认解析 README、安装说明、技能和 MCP 手册里的每个完整 PowerShell 代码块，检查技能换成 CRLF 后仍在 16 KiB 以内。跨版本测试还会用 PowerShell 7 执行与仓库原文一致的技能模板，将安装根目录指向临时副本，核对中文搜索、离线回执、参数错误及安装记录损坏。延迟启动测试只替换进程对象和等待时限，检查写入字节、启动次数、资源释放、损坏回执和拒绝后的行为。测试不读取用户的技能脚本。
+`check_skill_client.ps1` 默认解析 README、安装说明、技能和 MCP 手册里的每个完整 PowerShell 代码块，检查技能换成 CRLF 后仍在 16 KiB 以内。跨版本测试还会用 PowerShell 7 执行与仓库原文一致的技能模板，将安装根目录指向临时副本，核对中文搜索、离线回执和参数错误。用缺失、超长、损坏、被占用或路径不符的安装记录检查启动前的错误。用测试替身模拟启动延迟、读取被拒绝和发送后的回执丢失，检查写入字节、启动次数、资源释放、错误脱敏与 `submitted` 的取值。测试不读取用户的技能脚本，也不更改系统权限。
 
 在准备新版本时，用上一版安装脚本锁定的源码和待发布源码分别执行 `dotnet publish maa-arknights-assistant/cli -c Release -r win-x64 -p:AASharpFixture=true -o <独立目录>`，再运行 `python -B tests/windows/check_skill_upgrade.py <旧测试程序> <新测试程序>`。该测试先核对两个程序均为测试版，在临时用户目录里检查三种宿主、回退、本地修改和删除文件。确认 `Installation.cs` 认识上一版的官方说明，并更新 [Windows 手动验收流程](tests/check.yml.example)中的上一版源码提交。测试构建禁止发行。
 
